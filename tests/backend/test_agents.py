@@ -43,12 +43,12 @@ class RegistryTests(PanelCase):
             chats.mkdir(parents=True)
             (chats / f'{sid}.jsonl').write_text('{}\n')
             self.assertEqual(agents.command('qwen', sid, True, False, home), f'{qwen} --resume {sid}')
-            gemini = install(home, 'gemini')
-            self.assertEqual(agents.command('gemini', sid, True, False, home), f'{gemini} --session-id {sid}')
-            chats = Path(home) / '.gemini/tmp/app/chats'
-            chats.mkdir(parents=True)
-            (chats / f'session-2026-10-12T10-00-{sid[:8]}.jsonl').write_text('{}\n')
-            self.assertEqual(agents.command('gemini', sid, True, True, home), f'{gemini} --resume {sid} --yolo')
+            cursor = install(home, 'cursor')
+            self.assertEqual(agents.command('cursor', sid, True, False, home), f'{cursor} --new-session-id {sid}')
+            store = Path(home) / f'.cursor/chats/abc/{sid}'
+            store.mkdir(parents=True)
+            (store / 'store.db').write_text('')
+            self.assertEqual(agents.command('cursor', sid, True, True, home), f'{cursor} --resume {sid} --force')
             copilot = install(home, 'copilot')
             for resume in (False, True):  # One switch creates and returns: an empty conversation is not resumable.
                 self.assertEqual(agents.command('copilot', sid, resume, False, home), f'{copilot} --session-id={sid}')
@@ -73,15 +73,12 @@ class RegistryTests(PanelCase):
     def test_sign_in_is_read_from_each_program_s_own_folder(self):
         with tempfile.TemporaryDirectory() as home:
             root = Path(home)
-            self.assertEqual([agents.signed_in(a, home) for a in ('qwen', 'gemini', 'copilot', 'opencode')], [False, False, False, True])
+            self.assertEqual([agents.signed_in(a, home) for a in ('qwen', 'antigravity', 'copilot', 'opencode')], [False, False, False, True])
             (root / '.qwen').mkdir()
             (root / '.qwen/settings.json').write_text('not json')
             self.assertFalse(agents.signed_in('qwen', home))
             (root / '.qwen/settings.json').write_text('{ // chosen in /auth\n "security": {"auth": {"selectedType": "openai"}} }')
             self.assertTrue(agents.signed_in('qwen', home))
-            (root / '.gemini').mkdir()
-            (root / '.gemini/oauth_creds.json').write_text('{}')
-            self.assertTrue(agents.signed_in('gemini', home))
             self.assertFalse(agents.signed_in('antigravity', home))
             folder = root / '.gemini/antigravity-cli'
             folder.mkdir(parents=True)
@@ -102,8 +99,8 @@ class RegistryTests(PanelCase):
 
     def test_the_panel_builds_commands_ids_and_status_from_the_registry(self):
         sid = str(uuid.uuid4())
-        with patch.object(agents, 'executable', return_value='/opt/tools/gemini'):
-            self.assertEqual(self.panel.agent_cmd('gemini', sid, False, True), f'/opt/tools/gemini --session-id {sid} --yolo')
+        with patch.object(agents, 'executable', return_value='/opt/tools/qwen'):
+            self.assertEqual(self.panel.agent_cmd('qwen', sid, False, True), f'/opt/tools/qwen --session-id {sid} --yolo')
         self.assertTrue(self.panel.is_running('qwen', 'node'))
         self.assertTrue(self.panel.is_running('opencode', 'opencode'))
         self.assertFalse(self.panel.is_running('copilot', 'bash'))
@@ -134,10 +131,10 @@ class RegistryTests(PanelCase):
         note.assert_called_once_with(hosts=('codex',))
         # A program that does not answer --version is still installed; the list of agents is not held up twice.
         with tempfile.TemporaryDirectory() as home:
-            binary = install(home, 'gemini')
-            run = Mock(side_effect=self.panel.subprocess.TimeoutExpired('gemini', 10))
+            binary = install(home, 'antigravity')
+            run = Mock(side_effect=self.panel.subprocess.TimeoutExpired('agy', 10))
             with patch.object(agents, 'executable', return_value=str(binary)), patch.object(self.panel.subprocess, 'run', run):
-                self.panel._version_cache.pop('gemini', None)
-                first, second = self.panel.agent_status('gemini'), self.panel.agent_status('gemini')
+                self.panel._version_cache.pop('antigravity', None)
+                first, second = self.panel.agent_status('antigravity'), self.panel.agent_status('antigravity')
             self.assertEqual((first['installed'], first['version'], second['version'], run.call_count), (True, None, None, 1))
 

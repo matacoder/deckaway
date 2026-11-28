@@ -1,4 +1,4 @@
-"""Subscription limits of Claude, Codex and Kimi, normalized to windows the panel shows.
+"""Subscription limits of Claude, Codex, Kimi and Antigravity, normalized to windows the panel shows.
 
 Network access and credentials come from the caller, so this module stays free of side effects.
 """
@@ -109,3 +109,41 @@ def kimi(key, http_json):
         # Calendar months vary in length. Do not invent a 30-day pace/forecast.
         windows.append({"label": label, "percent": ratio * 100, "resets_at": reset, "secs": secs, "period": period})
     return {"windows": windows} if windows else {"error": "Kimi не вернул данные о квотах"}
+
+
+ANTIGRAVITY_WINDOWS = {"weekly": ("неделя", 7 * 86400), "5h": ("5 ч", 5 * 3600)}
+
+
+def antigravity_group(name):
+    return "Gemini" if name.startswith("Gemini") else "Claude и GPT" if "Claude" in name else name
+
+
+def antigravity(output):
+    """What Antigravity's own `/usage` printed as JSON (`agy -p /usage --output-format json`).
+
+    The program is asked rather than Google's service with its sign-in: reading that token from another
+    program is what gets accounts suspended. Each model group has a weekly and a five-hour window; the
+    groups keep their order, Gemini first, so the weekly Gemini window is the one the limits line shows.
+    An untouched window reports a reset at the epoch, which is no reset time at all."""
+    try:
+        groups = ((json.loads(output).get("command") or {}).get("data") or {}).get("groups") or []
+    except (ValueError, AttributeError):
+        return {"error": "Antigravity не вернул лимиты"}
+    windows = []
+    for group in groups:
+        if not isinstance(group, dict):
+            continue
+        name = antigravity_group(str(group.get("name") or ""))
+        buckets = [b for b in group.get("buckets") or [] if isinstance(b, dict) and b.get("window") in ANTIGRAVITY_WINDOWS]
+        for bucket in sorted(buckets, key=lambda b: -ANTIGRAVITY_WINDOWS[b["window"]][1]):
+            label, secs = ANTIGRAVITY_WINDOWS[bucket["window"]]
+            try:
+                left = float(bucket["remaining_fraction"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if not math.isfinite(left):
+                continue
+            reset = epoch(bucket.get("reset_time"))
+            windows.append({"label": f"{label} {name}", "percent": (1 - min(1.0, max(0.0, left))) * 100,
+                            "resets_at": reset if reset and reset > 0 else None, "secs": secs})
+    return {"windows": windows} if windows else {"error": "Antigravity не вернул лимиты"}

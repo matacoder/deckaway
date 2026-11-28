@@ -6,15 +6,13 @@ const FORGETS="Агент забудет весь разговор этой се
 const AGENT_LIST=[
   {id:"claude",label:"Claude",glyph:"✻",skip:"--dangerously-skip-permissions",compact:"/compact",fresh:"/clear"},
   {id:"codex",label:"Codex",glyph:"◎",skip:"--dangerously-bypass-approvals-and-sandbox",compact:"/compact",fresh:"/new"},
+  {id:"antigravity",label:"Antigravity CLI",glyph:"▲",skip:"--dangerously-skip-permissions",compact:"/compact",fresh:"/clear",cli:true,main:true,short:"Antigravity",
+    hint:"Для аккаунта Google с подпиской Google AI. «Войти» запускает Antigravity в терминале: откройте ссылку, которую он покажет, войдите в Google и вставьте полученный код обратно в терминал. После перезапуска продолжает последний разговор в папке."},
   {id:"claude-kimi",label:"Claude · Kimi",glyph:"✻",skip:"--dangerously-skip-permissions",compact:"/compact",fresh:"/clear",hidden:true},
   {id:"claude-provider",label:"Claude",glyph:"✻",skip:"--dangerously-skip-permissions",compact:"/compact",fresh:"/clear",hidden:true},
   {id:"kimi",label:"Kimi Code",glyph:"◈",skip:"--auto"},
   {id:"cursor",label:"Cursor",glyph:"❖",skip:"--force",compact:"/summarize",fresh:"/clear",cli:true,
     hint:"Нужна подписка Cursor: «Войти» открывает вход в браузере."},
-  {id:"gemini",label:"Gemini CLI",glyph:"✦",skip:"--yolo",compact:"/compress",fresh:"/clear",cli:true,
-    hint:"Google больше не пускает в Gemini CLI по аккаунту и подписке Google AI — только с платным ключом API. Для подписки поставьте Antigravity CLI."},
-  {id:"antigravity",label:"Antigravity CLI",glyph:"▲",skip:"--dangerously-skip-permissions",compact:"/compact",fresh:"/clear",cli:true,short:"Antigravity",
-    hint:"Для аккаунта Google с подпиской Google AI. «Войти» запускает Antigravity в терминале: откройте ссылку, которую он покажет, войдите в Google и вставьте полученный код обратно в терминал. После перезапуска продолжает последний разговор в папке."},
   {id:"copilot",label:"GitHub Copilot",glyph:"◉",skip:"--allow-all",compact:"/compact",fresh:"/new",cli:true,short:"Copilot",
     hint:"Использует вход GitHub CLI, если он есть; иначе — «Войти»."},
   {id:"opencode",label:"OpenCode",glyph:"▣",skip:"--auto",compact:"/compact",fresh:"/new",cli:true,always:true,
@@ -29,10 +27,10 @@ function agentCommands(agent){
   if(!spec||!spec.compact)return [];
   return [{label:spec.compact,text:spec.compact,compact:true},{label:spec.fresh,text:spec.fresh,confirm:FORGETS}];
 }
-// What the new session dialog offers: the built-in agents always, a terminal-only one once it is installed.
-// Pure for tests.
+// What the new session dialog offers: the built-in agents and the main ones (`main`, beside Claude and Codex)
+// always, another terminal-only one once it is installed. Pure for tests.
 function pickableAgents(status){
-  return AGENT_LIST.filter(a=>!a.hidden&&(!a.cli||status?.[a.id]?.installed));
+  return AGENT_LIST.filter(a=>!a.hidden&&(!a.cli||a.main||status?.[a.id]?.installed));
 }
 function renderAgentPicker(){
   // The agent chosen on another computer may not be installed on this one: nothing would be highlighted.

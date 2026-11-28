@@ -2,6 +2,11 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 1.94.0
+
+- Antigravity is a main agent beside Claude and Codex: the new session dialog always offers it (with an Install step until it is installed), and its limits are in the limits line under the message field: the weekly Gemini window first, the five-hour one and the Claude and GPT group in the full list. They come from Antigravity's own `/usage` (`agy -p /usage --output-format json`, every five minutes, never updating itself in between), not from Google's service with its sign-in.
+- Gemini CLI is gone from the panel: Google no longer lets Google accounts and their subscriptions into it. A session left with it reads as a plain terminal.
+
 ## 1.93.1
 
 - A long address an agent cuts into lines is one link again, in the live terminal and in the screen view: indented pieces and pieces with empty lines between them (Antigravity's sign-in link) are joined, and a tap on any piece opens the whole address. A piece is joined only after a line that filled the terminal's width, or after an empty line when it is clearly part of an address, so text under a short link stays apart.

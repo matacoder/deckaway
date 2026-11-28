@@ -14,7 +14,7 @@ function compactDuration(minutes){
   const days=Math.floor(minutes/1440),hours=Math.floor(minutes%1440/60);
   return days?tr("{0}д {1}ч",[days,hours]):hours?tr("{0}ч {1}м",[hours,minutes%60]):tr("{0}м",[minutes]);
 }
-const QUOTA_OF={claude:"claude",codex:"codex","claude-kimi":"kimi",kimi:"kimi"};
+const QUOTA_OF={claude:"claude",codex:"codex",antigravity:"antigravity","claude-kimi":"kimi",kimi:"kimi"};
 // Days while days are left, then hours: the line holds every subscription, so each gets a few characters.
 function shortReset(ts){
   const minutes=Math.max(0,Math.round((ts*1000-Date.now())/60000));
@@ -32,7 +32,7 @@ function quotaItem(name,w,used){
 // Under the message field: what is left of every subscription, the one this session spends standing out.
 function sessionStatus(session){
   const used=QUOTA_OF[agentOf(session)];
-  const items=["claude","codex","kimi"].map(name=>[name,primaryQuota(usageData[name])]).filter(([,w])=>w).map(([name,w])=>quotaItem(name,w,name===used));
+  const items=["claude","codex","antigravity","kimi"].map(name=>[name,primaryQuota(usageData[name])]).filter(([,w])=>w).map(([name,w])=>quotaItem(name,w,name===used));
   if(!items.length)return null;
   const more=el("button","quota-more","…");more.type="button";more.hidden=true;more.title=tr("Все лимиты");more.setAttribute("aria-label",more.title);
   more.onclick=()=>{quotaOpen=!quotaOpen;fitQuotas()};

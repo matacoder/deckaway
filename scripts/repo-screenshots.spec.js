@@ -47,7 +47,7 @@ test('desktop',async({app,page},info)=>{
    session('shop-api',{agent:'claude',group:'shop',preview:HERO,path:'/home/demo/projects/shop'}),
    session('shop-tests',{agent:'codex',group:'shop',activity:Date.now()/1000,path:'/home/demo/projects/shop'}),
    session('terminal',{agent:'shell',group:'shop',command:'bash',path:'/home/demo/projects/shop'}),
-   session('landing',{agent:'gemini',group:'website',path:'/home/demo/projects/website'}),
+   session('landing',{agent:'antigravity',group:'website',path:'/home/demo/projects/website'}),
    session('mobile-ui',{agent:'cursor',group:'website',activity:Date.now()/1000,path:'/home/demo/projects/website'})];
   await page.route('**/deck/'+DECK+'/api/**',json({}));
   await page.route('**/deck/'+DECK+'/api/sessions*',json({sessions:[session('ml-train',{agent:'claude',group:'ml',path:'/Users/demo/dev/ml',activity:Date.now()/1000}),session('notebook',{agent:'codex',group:'ml',path:'/Users/demo/dev/ml'})]}));

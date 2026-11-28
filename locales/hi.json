@@ -837,7 +837,6 @@
     "Имя модели — как в вашем тарифе у этого сервиса.": "The model name, as your plan with this service calls it.",
     "Пустое поле сохраняет текущий ключ, если адрес не менялся.": "An empty field keeps the current key if the address has not changed.",
     "Нужна подписка Cursor: «Войти» открывает вход в браузере.": "Needs a Cursor subscription: Sign in opens the sign-in in a browser.",
-    "Google больше не пускает в Gemini CLI по аккаунту и подписке Google AI — только с платным ключом API. Для подписки поставьте Antigravity CLI.": "Google no longer lets Google accounts and Google AI subscriptions into Gemini CLI, only a paid API key. For a subscription, install Antigravity CLI.",
     "Для аккаунта Google с подпиской Google AI. «Войти» запускает Antigravity в терминале: откройте ссылку, которую он покажет, войдите в Google и вставьте полученный код обратно в терминал. После перезапуска продолжает последний разговор в папке.": "For a Google account with a Google AI subscription. Sign in starts Antigravity in a terminal: open the link it shows, sign in to Google and paste the code you get back into the terminal. After a restart it continues the last conversation in the folder.",
     "Использует вход GitHub CLI, если он есть; иначе — «Войти».": "Uses the GitHub CLI sign-in when there is one; otherwise press Sign in.",
     "Работает без аккаунта на бесплатной модели; «Войти» подключает ваших провайдеров. После перезапуска продолжает последний разговор в папке.": "Works without an account on a free model; Sign in connects your providers. After a restart it continues the last conversation in the folder.",
@@ -1043,6 +1042,10 @@
     "Каждый агент работает на той версии, с которой запущен. Раз в сутки агент перезапускается с тем же разговором, когда три часа ничего не делает, и получает установленную версию. Агент, который простоял без работы дольше заданного, останавливается: сессия остаётся, кнопка «Разбудить» или любое сообщение продолжают разговор. Сессии с открытым вопросом, отложенным сообщением или набранным текстом не трогаются.": "हर एजेंट उसी संस्करण पर चलता है जिससे वह शुरू हुआ था। दिन में एक बार, तीन घंटे तक कुछ न करने के बाद, एजेंट उसी बातचीत के साथ फिर से शुरू होता है और इंस्टॉल किया गया संस्करण लेता है। तय समय से ज़्यादा खाली रहा एजेंट रोक दिया जाता है: सत्र बना रहता है, और «जगाएँ» या कोई भी संदेश बातचीत जारी रखता है। खुले सवाल, रोके गए संदेश या टाइप किए गए टेक्स्ट वाले सत्रों को छुआ नहीं जाता।",
     "Токенов сегодня: {0}. Ввод {1}, запись в кэш {2}, чтение из кэша {3}, ответы {4}. Вчера: {5}": "आज के टोकन: {0}. इनपुट {1}, कैश में लिखना {2}, कैश से पढ़ना {3}, आउटपुट {4}. कल: {5}",
     "Агент запущен {0}": "एजेंट शुरू हुआ: {0}",
-    "На этот вопрос уже ответили: с другого устройства или из Telegram": "इस प्रश्न का उत्तर किसी अन्य डिवाइस या Telegram से पहले ही दिया जा चुका है"
+    "На этот вопрос уже ответили: с другого устройства или из Telegram": "इस प्रश्न का उत्तर किसी अन्य डिवाइस या Telegram से पहले ही दिया जा चुका है",
+    "неделя Gemini": "सप्ताह · Gemini",
+    "5 ч Gemini": "5 घं · Gemini",
+    "неделя Claude и GPT": "सप्ताह · Claude · GPT",
+    "5 ч Claude и GPT": "5 घं · Claude · GPT"
   }
 }

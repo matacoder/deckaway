@@ -1824,16 +1824,26 @@ def kimi_usage():
     return usage_limits.kimi(kimi_config.read().get("key"), http_json)
 
 
+def antigravity_usage():
+    # Its own `/usage`, a few seconds, no conversation and no model call; never an update in the middle.
+    program = cli_agents.executable('antigravity')
+    done = subprocess.run([program, '-p', '/usage', '--output-format', 'json'], input='', capture_output=True, text=True,
+                          timeout=60, cwd=os.path.expanduser('~'), env={**os.environ, 'AGY_CLI_DISABLE_AUTO_UPDATE': 'true'})
+    return usage_limits.antigravity(done.stdout)
+
+
 def usage():
     out = {}
-    for agent, fn in (("claude", claude_usage), ("codex", codex_usage), ("kimi", kimi_usage)):
+    for agent, fn in (("claude", claude_usage), ("codex", codex_usage), ("kimi", kimi_usage), ("antigravity", antigravity_usage)):
         if agent_status(agent)["logged_in"]:
             cache_key = f"usage-{agent}"
             if agent == "kimi":
                 cache_key += "-" + hashlib.sha256(kimi_config.read().get("key", "").encode()).hexdigest()
             # Anthropic rate-limits the usage endpoint (HTTP 429) that Claude Code itself also polls.
             # Claude quotas are weekly, so a 10-minute view is current enough.
-            out[agent] = cached(cache_key, 600 if agent == "claude" else 60, fn, persist=agent != "kimi")
+            # Antigravity is a program run, not a request: five minutes keep it rare.
+            ttl = {"claude": 600, "antigravity": 300}.get(agent, 60)
+            out[agent] = cached(cache_key, ttl, fn, persist=agent != "kimi")
     return out
 
 
@@ -2495,7 +2505,7 @@ _containers = None
 
 def limit_window_reset(agent):
     """When the provider's full limit window resets, for a limit notice that names no time."""
-    provider = {'claude': 'claude', 'codex': 'codex', 'kimi': 'kimi', 'claude-kimi': 'kimi'}.get(agent)
+    provider = {'claude': 'claude', 'codex': 'codex', 'kimi': 'kimi', 'claude-kimi': 'kimi', 'antigravity': 'antigravity'}.get(agent)
     try:
         windows = (usage().get(provider) or {}).get('windows') or []
     except (OSError, ValueError):

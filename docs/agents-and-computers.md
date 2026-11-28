@@ -110,10 +110,10 @@ is configured using the installer's `PUBLIC_DOMAIN` and proxy options.
 New installs use `~/dev`. Existing explicit project directories are retained;
 older default `~/projects` settings pick up `~/dev` when that directory exists.
 
-## Cursor, Antigravity CLI, Gemini CLI, GitHub Copilot, OpenCode, Qwen Code
+## Antigravity CLI, Cursor, GitHub Copilot, OpenCode, Qwen Code
 
 Each is installed from **Settings → Agents** with its vendor's own command and, once installed, appears in
-the new session dialog. **Sign in** opens the program's own sign-in in a terminal; the panel never reads
+the new session dialog (Antigravity is offered there beside Claude and Codex even before, with an Install step). **Sign in** opens the program's own sign-in in a terminal; the panel never reads
 its key. A restart continues the session's conversation (OpenCode and Antigravity make their own ids, so they
 continue the last conversation of the folder). `/compact` (or the program's name for it) and "new conversation" sit
 behind the **…** chip. Context size, summaries and subscription limits are not shown for these agents yet,
@@ -123,7 +123,6 @@ so their sessions have no bottom status line.
 | --- | --- | --- |
 | Cursor (`cursor-agent`) | `--force` | Cursor account, in a browser |
 | Antigravity CLI (`agy`) | `--dangerously-skip-permissions` | Google account (Google AI Pro/Ultra included): open the link it prints, paste the code back |
-| Gemini CLI | `--yolo` | a paid Gemini API key only: since June 2026 Google accounts go to Antigravity CLI |
 | GitHub Copilot CLI | `--allow-all` | the GitHub CLI sign-in, or `copilot login` |
 | OpenCode | `--auto` | optional: `opencode auth login` |
 | Qwen Code | `--yolo` | `/auth` and `/model` inside the program |
@@ -139,7 +138,7 @@ Summaries are not written for such sessions: the conversation is not sent to any
 ## Claude Code as the lead
 
 A Claude Code or Codex session started by the panel is told, in one line, which other agents on this
-computer take a task in one command (`codex exec`, `gemini -p`, `cursor-agent -p`, `copilot -p`,
+computer take a task in one command (`codex exec`, `agy -p`, `cursor-agent -p`, `copilot -p`,
 `opencode run`, `qwen -p`) — only those installed and signed in. Ask it for a second opinion or to hand a
 task over, and it runs that agent in the project folder and reads the answer.
 

@@ -15,7 +15,7 @@ SELECTED = re.compile(r'"selectedType"\s*:\s*"[\w-]+"')
 
 
 def chose_provider(folder):
-    """Qwen Code and Gemini CLI write the chosen sign-in into settings.json, which may carry comments."""
+    """Qwen Code writes the chosen sign-in into settings.json, which may carry comments."""
     def check(home):
         try:
             text = (home / folder / 'settings.json').read_text(encoding='utf-8', errors='replace')
@@ -68,20 +68,7 @@ def files(*patterns):
 # recorded   (id, home) -> bool, whether the conversation reached the disk; None: not checked
 # headless   how another agent asks it one question without a terminal
 CLI = {
-    'qwen': dict(
-        label='Qwen Code', binary='qwen', processes=('qwen', 'node'), skip=' --yolo',
-        install='curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash',
-        login='qwen', start=' --session-id {sid}', resume=' --resume {sid}',
-        signed_in=chose_provider('.qwen'), recorded=files('.qwen/projects/*/chats/{sid}.jsonl', '.qwen/tmp/*/chats/{sid}.jsonl'),
-        headless='qwen -p'),
-    'gemini': dict(
-        label='Gemini CLI', binary='gemini', processes=('gemini', 'node'), skip=' --yolo',
-        install='npm install --global --prefix "$HOME/.local" @google/gemini-cli --no-audit --no-fund',
-        login='gemini', start=' --session-id {sid}', resume=' --resume {sid}',
-        signed_in=either(has_file('.gemini/oauth_creds.json'), chose_provider('.gemini')),
-        recorded=files('.gemini/tmp/*/chats/session-*-{short}.jsonl'),
-        headless='gemini -p'),
-    # Google's successor to Gemini CLI for Google accounts (AI Pro/Ultra included); it makes its own ids.
+    # Google's agent for Google accounts (successor to Gemini CLI) (AI Pro/Ultra included); it makes its own ids.
     # The sign-in is in the system keyring where there is one, else a file of its folder; a conversation on
     # disk also proves it, since nothing is answered without one.
     'antigravity': dict(
@@ -93,6 +80,12 @@ CLI = {
                                '.gemini/antigravity-cli/conversations/*'),
                          mentions('.gemini/antigravity-cli/settings.json', '"modelProvider"')),
         recorded=None, headless='agy -p'),
+    'qwen': dict(
+        label='Qwen Code', binary='qwen', processes=('qwen', 'node'), skip=' --yolo',
+        install='curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash',
+        login='qwen', start=' --session-id {sid}', resume=' --resume {sid}',
+        signed_in=chose_provider('.qwen'), recorded=files('.qwen/projects/*/chats/{sid}.jsonl', '.qwen/tmp/*/chats/{sid}.jsonl'),
+        headless='qwen -p'),
     'opencode': dict(
         label='OpenCode', binary='opencode', places=('.opencode/bin',), processes=('opencode',), skip=' --auto',
         install='curl -fsSL https://opencode.ai/install | bash',
