@@ -26,6 +26,12 @@ $forwarding = Merge-WslConfig "[wsl2]`r`nlocalhostForwarding=true"
 Check 'localhostForwarding is commented out under mirrored networking' ($forwarding -eq "[wsl2]`r`n# localhostForwarding=true  (ignored with networkingMode=mirrored)`r`nnetworkingMode=mirrored`r`n`r`n[experimental]`r`nhostAddressLoopback=true`r`n")
 Check 'commenting it is idempotent' ((Merge-WslConfig $forwarding) -eq $forwarding)
 
+$virt = Get-DistroFailure 'Ubuntu-24.04' "`nWslRegisterDistribution failed with error: 0x80370102`nPlease enable the Virtual Machine Platform Windows feature`n"
+Check 'a failing distribution names what WSL said' ($virt -match '0x80370102' -and $virt -match 'BIOS')
+$other = Get-DistroFailure 'Ubuntu-24.04' 'Catastrophic failure'
+Check 'an unknown failure shows the text and how to retry' ($other -match 'Catastrophic failure' -and $other -match 'wsl -d Ubuntu-24.04' -and $other -notmatch 'BIOS')
+Check 'an empty answer still says so' ((Get-DistroFailure 'Ubuntu-24.04' '') -match 'no message')
+
 Check 'tailscale address is picked from CLI output' ((Select-TailscaleIPv4 @('', '100.101.12.7 ')) -eq '100.101.12.7')
 Check 'non-tailnet addresses are ignored' ($null -eq (Select-TailscaleIPv4 @('192.168.1.5', '100.128.0.1', '100.63.1.1')))
 

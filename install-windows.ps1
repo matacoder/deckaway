@@ -177,6 +177,22 @@ function Set-WslNetworking {
     return $true
 }
 
+# What WSL itself said when the distribution would not start: the same advice for every cause hid the real one.
+function Get-DistroFailure([string]$Distro, [string]$Output) {
+    $lines = @($Output -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $said = ($lines | Select-Object -Last 6) -join ' '
+    if ($said.Length -gt 600) { $said = $said.Substring($said.Length - 600) }
+    if ($said -match 'HCS_E_HYPERV_NOT_INSTALLED|Virtual Machine Platform|virtualization|0x80370102') {
+        $advice = 'Turn on virtualization (SVM / Intel VT-x) in the BIOS or UEFI settings, run "wsl --install --no-distribution" as administrator, restart Windows, and run the command again.'
+    } elseif ($said -match 'restart|reboot|0x80370114|0x8007019e') {
+        $advice = 'Restart Windows and run the command again.'
+    } else {
+        $advice = "Run 'wsl -d $Distro' to see whether it starts; if it does not, 'wsl --shutdown' and run the command again, or remove it with 'wsl --unregister $Distro' (this deletes its files) and rerun."
+    }
+    if (-not $said) { $said = 'no message' }
+    return "'$Distro' does not start. WSL said: $said. $advice"
+}
+
 function Install-Distribution($Options) {
     $distro = $Options.Distro
     $names = (Invoke-Wsl @('--list', '--quiet')).Output -split "`n" | ForEach-Object { $_.Trim() }
@@ -189,9 +205,8 @@ function Install-Distribution($Options) {
         $launcher = 'ubuntu' + ($distro -replace '[^0-9]', '') + '.exe'
         if (Get-Command $launcher -ErrorAction SilentlyContinue) { & $launcher install --root | Out-Host }
     }
-    if ((Invoke-Wsl @('-d', $distro, '-u', 'root', '--', 'true')).Code -ne 0) {
-        throw "Open '$distro' from the Start menu once, create a user when asked, close it, and run the command again."
-    }
+    $check = Invoke-Wsl @('-d', $distro, '-u', 'root', '--', 'true')
+    if ($check.Code -ne 0) { throw (Get-DistroFailure $distro $check.Output) }
     # The Linux installer runs Agent Deck as systemd user services.
     if ((Invoke-Wsl @('-d', $distro, '-u', 'root', '--', 'sh', '-c', 'grep -qs "^systemd=true" /etc/wsl.conf')).Code -ne 0) {
         Invoke-Wsl @('-d', $distro, '-u', 'root', '--', 'sh', '-c', 'printf "\n[boot]\nsystemd=true\n" >> /etc/wsl.conf') | Out-Null

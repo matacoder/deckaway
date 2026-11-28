@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 1.94.1
+
+- Windows installer: when the Linux distribution does not start, it shows what WSL itself said and advice for that cause (virtualization off, a restart pending, otherwise how to check and retry) instead of always asking to create a user in it.
+
 ## 1.94.0
 
 - Antigravity is a main agent beside Claude and Codex: the new session dialog always offers it (with an Install step until it is installed), and its limits are in the limits line under the message field: the weekly Gemini window first, the five-hour one and the Claude and GPT group in the full list. They come from Antigravity's own `/usage` (`agy -p /usage --output-format json`, every five minutes, never updating itself in between), not from Google's service with its sign-in.
