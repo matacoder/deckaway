@@ -143,6 +143,29 @@ enter submit   ctrl+] skip   shift+→ main prompt
         # Only a line that begins with the hint is a footer; the words inside other text are not.
         self.assertIsNone(parse_question('demo', 'claude', '%1:123', screen.replace(' Esc to cancel', ' Press Esc to cancel')))
 
+    def test_antigravity_permission_dialog_is_detected_and_tracks_cursor(self):
+        # Captured from Antigravity CLI (agy): numbered options with `>` cursor and `esc to cancel` footer.
+        screen = ('> previous message\n\nCommand\n' + '─' * 48 + '\n\n'
+                  'Requesting permission for:\n  cd /tmp/app && git status -sb\n\n'
+                  'Run this command?\n'
+                  '> 1. Yes, run command\n'
+                  '  2. Yes, and always allow in this conversation\nfor commands that start with \'git status\'\n'
+                  '  3. Yes, and always allow for commands that start\nwith \'git status\' (Persist to settings.json)\n'
+                  '  4. No, cancel\n\n'
+                  '  ↑/↓ Navigate · tab Amend · ctrl+g edit/expand\ncommand\n'
+                  'esc to cancel\n'
+                  'accept-edits · Gemini 4 Neon · high\n')
+        found = parse_question('demo', 'antigravity', '%1:123', screen)
+        self.assertIsNotNone(found)
+        self.assertEqual(found.title, 'Requesting permission for:\ncd /tmp/app && git status -sb\nRun this command?')
+        self.assertEqual((found.options[0], found.options[3], found.selected), ('Yes, run command', 'No, cancel', 0))
+        moved = parse_question('demo', 'antigravity', '%1:123',
+                               screen.replace('> 1.', '  1.').replace('  4.', '> 4.'))
+        self.assertEqual((moved.fingerprint, moved.selected), (found.fingerprint, 3))
+        # A composer prompt below means the dialog is history and must not be answered.
+        self.assertIsNone(parse_question('demo', 'antigravity', '%1:123', screen + '> next prompt\n'))
+        self.assertIsNone(parse_question('demo', 'antigravity', '%1:123', screen.replace('> 1.', '  1.')))
+
     def transcript(self, records, agent='codex'):
         with tempfile.TemporaryDirectory(dir='/tmp') as directory:
             path = Path(directory)/'session.jsonl'

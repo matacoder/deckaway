@@ -146,6 +146,22 @@ class BackupTests(unittest.TestCase):
         self.assertEqual(safety['deck/kimi.json'], b'{"key":"newer"}')
         self.assertEqual((alpha.home / '.config/cc-panel/kimi.json').read_text(), '{"key":"kimi-secret"}')
 
+    def test_restore_with_new_code_snapshots_under_old_key_and_preserves_key_on_failure(self):
+        alpha, beta = machine(self, 'alpha'), machine(self, 'beta')
+        alpha.setup()
+        old_key, old_origin = alpha.key(), alpha.instance_id()
+        new_code = beta.setup()['code']
+        blob = beta.create()
+        with patch.object(alpha, 'create', side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                alpha.restore(blob, new_code)
+        self.assertEqual(alpha.key(), old_key)
+        with patch.object(B.time, 'time', return_value=4_000_000_001):
+            alpha.restore(blob, new_code)
+        # Pre-restore snapshot stays encrypted under the key that owned that state.
+        B.unseal(old_key, alpha.read(old_origin, 4_000_000_001))
+        self.assertEqual(alpha.key(), beta.key())
+
     def test_archive_with_unexpected_paths_is_rejected_even_with_a_valid_tag(self):
         alpha = machine(self); alpha.setup()
         buffer = io.BytesIO()

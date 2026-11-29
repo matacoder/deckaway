@@ -348,15 +348,20 @@ class Containers:
             pass
 
     def dial(self, identity):
-        stale = None
-        for _ in range(2):
+        stale, tried, auth_retries = None, set(), 0
+        for _ in range(6):
             profile, cookie = self.decks().authentication(identity, 'en', stale)
             stale = cookie.split('; cc_lang=', 1)[0]
+            tried.add(profile['url'])
             target = urlsplit(profile['url'])
             try:
                 link = socket.create_connection((target.hostname, target.port or 80), timeout=10)
             except OSError:
                 self.decks().fail(identity, profile['url'])  # Its other address, if it has one, is tried next.
+                alternatives = {u for u in (profile.get('urls') or ()) if u not in tried}
+                if alternatives:
+                    stale = None
+                    continue
                 raise
             try:
                 link.sendall('\r\n'.join([f'GET {TUNNEL} HTTP/1.1', 'Host: ' + target.netloc, 'Origin: ' + profile['url'],
@@ -377,6 +382,9 @@ class Containers:
                 # 404 is a panel before this feature; anything else means the machine was unmarked or has no Docker.
                 raise ValueError('it needs a newer DeckAway' if code == '404' else
                                  'it is not marked for containers or its Docker is not running')
+            auth_retries += 1
+            if auth_retries >= 2:
+                break
         raise ValueError('its saved login expired; reconnect it in the DeckAway settings')
 
     # ----- what a session gets -----
@@ -416,7 +424,9 @@ class Containers:
         """One Docker context per machine marked for containers, named after it; ours are told by their description."""
         with self.lock:
             wanted = {m['id']: m['name'] for m in self.machines.values() if m['host'] and m['id'] in self.listeners}
-        if wanted == self.contexts or not shutil.which('docker', path=self.environ.get('PATH')):
+            if wanted == self.contexts:
+                return
+        if not shutil.which('docker', path=self.environ.get('PATH')):
             return
         try:
             listed = self.docker_cli('ls', '--format', '{{json .}}')
@@ -436,7 +446,8 @@ class Containers:
                     self.docker_cli('create', name, '--description', MARK + machine, '--docker', 'host=' + endpoint)
                 elif ours[name].get('DockerEndpoint') != endpoint:
                     self.docker_cli('update', name, '--description', MARK + machine, '--docker', 'host=' + endpoint)
-            self.contexts = wanted
+            with self.lock:
+                self.contexts = wanted
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
             pass  # Contexts are a convenience; sessions use the socket directly.
 

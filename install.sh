@@ -238,7 +238,8 @@ as_user install -d -m 755 "$PREFIX/integrations"
 as_user find "$SRC/integrations" -maxdepth 1 -type f -name '*.py' -exec install -m 644 {} "$PREFIX/integrations"/ \;
 # Pinned cryptography wheels (SHA-256 checked) for backups and notifications; the panel retries on its own if offline.
 say "encryption components (cryptography) -> ~$DEV_USER/.local/share/agent-deck"
-as_user /usr/bin/python3 -c "import sys; sys.path.insert(0, '$PREFIX'); from integrations import dependencies; sys.exit(0 if dependencies.ensure(background=False, prune_old=False) else 1)" \
+PYTHON_BIN=$(command -v python3)
+as_user "$PYTHON_BIN" -c "import sys; sys.path.insert(0, '$PREFIX'); from integrations import dependencies; sys.exit(0 if dependencies.ensure(background=False, prune_old=False) else 1)" \
     || say "encryption components could not be downloaded now; the panel will retry automatically"
 as_user install -d -m 755 "$PREFIX/locales"
 as_user find "$SRC/locales" -maxdepth 1 -type f \( -name '*.py' -o -name '*.json' \) -exec install -m 644 {} "$PREFIX/locales"/ \;
@@ -251,7 +252,7 @@ NEW_PASS=""
 [ ! -L "$ENV" ] || die "panel env must not be a symbolic link"
 if [ ! -f "$ENV" ]; then
     NEW_PASS=$(python3 -I -c 'import secrets; print(secrets.token_urlsafe(18))')
-    as_user tee "$ENV" >/dev/null <<EOF
+    as_user sh -c 'umask 077; cat > "$1"' sh "$ENV" <<EOF
 BIND_HOST=$BIND_HOST
 BIND_PORT=$PANEL_PORT
 PANEL_LANGUAGE=${PANEL_LANGUAGE:-en}
@@ -384,6 +385,8 @@ as_user systemctl --user is-active -q cc-tmux cc-ttyd cc-panel || die "a service
 exec 9>&-  # Release the update lock; nothing started later may inherit it.
 
 if [ -n "$PUBLIC_DOMAIN" ]; then
+    [[ "$PUBLIC_DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)+$ ]] \
+        && [ ${#PUBLIC_DOMAIN} -le 253 ] || die "invalid PUBLIC_DOMAIN: $PUBLIC_DOMAIN"
     [ "$PUBLIC_PROXY" != auto ] || { [ -d "$TRAEFIK_DYNAMIC" ] && PUBLIC_PROXY=traefik || PUBLIC_PROXY=caddy; }
     say "public HTTPS: $PUBLIC_DOMAIN via $PUBLIC_PROXY"
     [ -n "$(getent ahostsv4 "$PUBLIC_DOMAIN")" ] \

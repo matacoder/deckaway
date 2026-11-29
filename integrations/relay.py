@@ -185,6 +185,10 @@ class Relay:
             class Handler(BaseHTTPRequestHandler):
                 protocol_version = 'HTTP/1.1'
 
+                def setup(self):
+                    super().setup()
+                    self.connection.settimeout(30)
+
                 def log_message(self, *args):
                     pass
 

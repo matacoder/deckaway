@@ -75,6 +75,20 @@ class SpendTests(unittest.TestCase):
         self.assertIsNone(self.spend.of('duty', 1))
         self.assertIsNone(self.spend.of('duty', 2))
 
+    def test_forgetting_a_session_evicts_deleted_subagent_tallies(self):
+        main = self.root / 'a.jsonl'
+        sub = self.root / 'a' / 'subagents' / 'agent-1.jsonl'
+        self.write(main, [answer('m1', 22)])
+        self.write(sub, [answer('s1', 22)])
+        self.files['a'] = main
+        self.list = [{'name': 'duty', 'created': 1, 'agent': 'claude', 'sid': 'a'}]
+        self.spend.check()
+        self.assertIn(sub, self.spend.tallies)
+        sub.unlink()
+        self.list = []
+        self.spend.check()
+        self.assertEqual(self.spend.tallies, {})
+
     def test_a_session_carries_when_its_agent_was_last_started(self):
         self.spend.starts = lambda: {'duty': 1700, 'other': 5}
         self.list = [{'name': 'duty', 'created': 1, 'agent': 'shell', 'sid': None}]

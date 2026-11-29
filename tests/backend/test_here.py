@@ -39,5 +39,51 @@ class HereTests(unittest.TestCase):
         self.assertIsNone(here.start('100.64.0.1', 8790, lambda: ID, serve=taken))
 
 
+class PanelHereTests(unittest.TestCase):
+    def test_panel_handler_serves_here_and_options_only_on_loopback(self):
+        import threading
+        from unittest.mock import patch
+        from support import PanelCase
+
+        class Case(PanelCase):
+            def runTest(self):
+                pass
+        case = Case()
+        case.setUp()
+        try:
+            with patch.object(case.panel.Handler, 'log_message'), \
+                 patch.object(case.panel, 'own_instance', return_value=ID):
+                server = case.panel.PanelHTTPServer(('127.0.0.1', 0), case.panel.Handler)
+                server.daemon_threads = True
+                thread = threading.Thread(target=server.serve_forever, daemon=True)
+                thread.start()
+                try:
+                    def ask(method, path, headers=None):
+                        link = http.client.HTTPConnection('127.0.0.1', server.server_address[1], timeout=5)
+                        try:
+                            link.request(method, path, headers=headers or {})
+                            ans = link.getresponse()
+                            return ans.status, ans.getheader('Access-Control-Allow-Origin'), ans.getheader('Access-Control-Allow-Private-Network'), ans.read()
+                        finally:
+                            link.close()
+                    self.assertEqual(ask('GET', '/api/here?id=' + ID), (200, '*', 'true', b'{"same": true}'))
+                    self.assertEqual(ask('OPTIONS', '/api/here?id=' + ID)[:3], (204, '*', 'true'))
+                    self.assertEqual(ask('OPTIONS', '/api/sessions')[0], 405)
+                    # Via a proxy header it is refused even on loopback.
+                    self.assertEqual(ask('GET', '/api/here?id=' + ID, {'X-Forwarded-For': '1.2.3.4'})[0], 401)
+                    self.assertEqual(ask('OPTIONS', '/api/here?id=' + ID, {'X-Forwarded-For': '1.2.3.4'})[0], 405)
+                    # Non-loopback clients must never receive /api/here answers.
+                    with patch.object(case.panel.Handler, 'is_loopback_client', return_value=False):
+                        self.assertEqual(ask('GET', '/api/here?id=' + ID)[0], 401)
+                        self.assertEqual(ask('OPTIONS', '/api/here?id=' + ID)[0], 405)
+                finally:
+                    server.shutdown()
+                    server.server_close()
+                    thread.join(timeout=5)
+        finally:
+            case.tearDown()
+            case.doCleanups()
+
+
 if __name__ == '__main__':
     unittest.main()

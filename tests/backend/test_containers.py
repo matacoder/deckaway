@@ -181,6 +181,32 @@ class TunnelTests(PanelCase):
         self.assertEqual((machine['state'], machine['host']), ('offline', True))
         self.assertTrue(self.gateway.socket_path(DECK).exists())
 
+    def test_tunnel_dial_fails_over_to_an_alternative_address_on_connect_error(self):
+        self.host.save({'host': True})
+        self.gateway.refresh()
+        dead = 'http://127.0.0.1:1'
+        live = self.decks.url
+        failed = []
+
+        class MultiDecks:
+            def __init__(self, cookie):
+                self.cookie = cookie
+                self.calls = 0
+
+            def authentication(self, identity, language='en', stale=None):
+                self.calls += 1
+                url = dead if self.calls == 1 else live
+                return {'url': url, 'urls': [dead, live]}, self.cookie
+
+            def fail(self, identity, url):
+                failed.append((identity, url))
+
+        multi = MultiDecks(self.decks.cookie)
+        self.gateway.decks = lambda: multi
+        link = self.gateway.dial(DECK)
+        link.close()
+        self.assertEqual(failed, [(DECK, dead)])
+
     def test_tunnel_needs_login_same_origin_and_the_mark(self):
         origin = 'http://%s:%d' % self.server.server_address
         headers = {'Cookie': self.decks.cookie, 'Upgrade': containers.UPGRADE, 'Connection': 'Upgrade', 'Origin': origin}

@@ -2,6 +2,12 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 1.94.2
+
+- Antigravity CLI: idle sessions stop blinking as busy (the panel now ignores terminal-mode keepalives that leave the visible screen unchanged), and permission dialogs / numbered prompts are detected for the question card, Questions tab, push notifications and Telegram.
+- Installers: replaced remaining user-facing "Agent Deck" labels and ttyd window titles in the Windows, Linux/systemd, macOS and Docker installers with "DeckAway", while keeping existing service, task and file names intact for upgrades.
+- Hardening and concurrency fixes: prevented the schedule loop from holding locks across usage checks and sends; tightened SSRF and timeout enforcement for image fetching (rejecting multicast and CGNAT/Tailscale ranges on Python 3.10+, enforcing total transfer deadlines, and falling back across IPv4/IPv6 addresses); restricted `/api/here?` to loopback with CORS preflight support; added symlink, path-containment and atomic-update guards for uploads, Windows folders, skills and backup restore; fixed container socket failover and thread-safe caches across the panel.
+
 ## 1.94.1
 
 - Windows installer: when the Linux distribution does not start, it shows what WSL itself said and advice for that cause (virtualization off, a restart pending, otherwise how to check and retry) instead of always asking to create a user in it.

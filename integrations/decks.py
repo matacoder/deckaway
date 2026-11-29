@@ -451,7 +451,7 @@ class UnavailableDecks:
     def unavailable(self, *args, **kwargs):
         raise ValueError(self.message)
 
-    get = save = remove = discover = request = terminal_socket = authentication = direct = unavailable
+    get = save = remove = discover = request = request_stream = terminal_socket = authentication = direct = unavailable
 
     def fail(self, *args):
         pass

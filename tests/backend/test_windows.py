@@ -133,6 +133,15 @@ class WindowsTests(unittest.TestCase):
         with patch.object(windows.os, 'makedirs') as made, patch.object(windows.os.path, 'exists', return_value=False):
             self.assertEqual(service.folder('C:\\Users\\me\\win11'), '/mnt/c/Users/me/win11')
         made.assert_called_once_with('/mnt/c/Users/me/win11', exist_ok=True)
+        # An intermediate symlink inside home pointing outside must be rejected.
+        with tempfile.TemporaryDirectory(dir='/tmp') as base:
+            home = Path(base, 'home'); outside = Path(base, 'outside')
+            home.mkdir(); outside.mkdir()
+            (home / 'escape').symlink_to(outside)
+            service.found = (0, {'available': True, 'ready': True, 'home': str(home), 'windows_home': 'C:\\Users\\me'})
+            with patch.object(windows, 'to_linux', return_value=str(home / 'escape' / 'sub')):
+                with self.assertRaises(ValueError):
+                    service.folder('C:\\Users\\me\\escape\\sub')
         service.found = (0, {'available': True, 'ready': False, 'error': 'WSL could not start Windows programs (WSL interop)'})
         with self.assertRaisesRegex(ValueError, 'WSL interop'):
             service.folder('C:\\Users\\me\\win11')

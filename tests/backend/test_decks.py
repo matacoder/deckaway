@@ -83,6 +83,8 @@ class RemoteDeckTests(PanelCase):
                 self.decks.direct(ID)
         with self.assertRaises(ValueError):
             UnavailableDecks('off').direct(ID)
+        with self.assertRaises(ValueError):
+            UnavailableDecks('off').request_stream(ID, '/api/upload_raw', None, 1)
 
     def test_successful_connection_stores_credentials_privately_without_exposing_them(self):
         self.transport.side_effect = [(303,{'Set-Cookie':'cc_auth=signed.cookie; HttpOnly','Location':'/'},b''),(200,{},b'{"version":"1.0.7"}'),(404,{},b'{}')]

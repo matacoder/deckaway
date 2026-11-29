@@ -1,4 +1,4 @@
-# Agent Deck for Windows 11, running in WSL2 (Ubuntu) with the regular Linux installer.
+# DeckAway for Windows 11, running in WSL2 (Ubuntu) with the regular Linux installer.
 #
 # Run in PowerShell opened with "Run as administrator":
 #   irm https://raw.githubusercontent.com/matacoder/deckaway/main/install-windows.ps1 | iex
@@ -207,7 +207,7 @@ function Install-Distribution($Options) {
     }
     $check = Invoke-Wsl @('-d', $distro, '-u', 'root', '--', 'true')
     if ($check.Code -ne 0) { throw (Get-DistroFailure $distro $check.Output) }
-    # The Linux installer runs Agent Deck as systemd user services.
+    # The Linux installer runs DeckAway as systemd user services.
     if ((Invoke-Wsl @('-d', $distro, '-u', 'root', '--', 'sh', '-c', 'grep -qs "^systemd=true" /etc/wsl.conf')).Code -ne 0) {
         Invoke-Wsl @('-d', $distro, '-u', 'root', '--', 'sh', '-c', 'printf "\n[boot]\nsystemd=true\n" >> /etc/wsl.conf') | Out-Null
         return $true
@@ -219,11 +219,11 @@ function Set-Firewall($Options) {
     $port = $Options.Port
     # The panel listens only on the Tailscale address; allow nothing but the tailnet range.
     Remove-NetFirewallRule -Name 'AgentDeck-Tailscale' -ErrorAction SilentlyContinue
-    New-NetFirewallRule -Name 'AgentDeck-Tailscale' -DisplayName 'Agent Deck (Tailscale)' -Direction Inbound -Action Allow `
+    New-NetFirewallRule -Name 'AgentDeck-Tailscale' -DisplayName 'DeckAway (Tailscale)' -Direction Inbound -Action Allow `
         -Protocol TCP -LocalPort $port -RemoteAddress '100.64.0.0/10' | Out-Null
     if (Get-Command New-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {
         Remove-NetFirewallHyperVRule -Name 'AgentDeck-WSL' -ErrorAction SilentlyContinue
-        New-NetFirewallHyperVRule -Name 'AgentDeck-WSL' -DisplayName 'Agent Deck (WSL)' -Direction Inbound -Action Allow `
+        New-NetFirewallHyperVRule -Name 'AgentDeck-WSL' -DisplayName 'DeckAway (WSL)' -Direction Inbound -Action Allow `
             -VMCreatorId $Options.WslCreator -Protocol TCP -LocalPorts $port -RemoteAddresses '100.64.0.0/10' | Out-Null
     }
 }
@@ -247,7 +247,7 @@ function Register-KeepAlive($Options) {
     $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive `
         -RunLevel (Get-KeepAliveRunLevel $Options (Get-ScheduledTask -TaskName $Options.TaskName -ErrorAction SilentlyContinue))
     Register-ScheduledTask -TaskName $Options.TaskName -Action $action -Trigger $trigger -Settings $settings `
-        -Principal $principal -Description 'Keeps the Agent Deck WSL distribution running while you are signed in.' -Force | Out-Null
+        -Principal $principal -Description 'Keeps the DeckAway WSL distribution running while you are signed in.' -Force | Out-Null
     Start-ScheduledTask -TaskName $Options.TaskName
 }
 
@@ -277,7 +277,7 @@ function Show-PanelLogin($Options) {
     $login = if ($found.Code -eq 0) { Read-PanelLogin $found.Output } else { @{} }
     Write-Host ''
     Write-Host '  ========================================================' -ForegroundColor Green
-    Write-Host '    Sign in to Agent Deck with'
+    Write-Host '    Sign in to DeckAway with'
     if ($login['USER'] -and $login['PASSWORD']) {
         Write-Host "      login:     $($login['USER'])" -ForegroundColor Yellow
         Write-Host "      password:  $($login['PASSWORD'])" -ForegroundColor Yellow
@@ -290,7 +290,7 @@ function Show-PanelLogin($Options) {
 }
 
 function Install-AgentDeck($Options) {
-    Write-Step 'Agent Deck for Windows 11 (WSL2)'
+    Write-Step 'DeckAway for Windows 11 (WSL2)'
     Test-InstallOptions $Options
     Assert-Prerequisites $Options
     if (-not (Install-Wsl)) { return }
@@ -302,14 +302,14 @@ function Install-AgentDeck($Options) {
         & wsl.exe --shutdown
     }
     Set-Firewall $Options
-    Write-Step "Installing Agent Deck inside $($Options.Distro)"
+    Write-Step "Installing DeckAway inside $($Options.Distro)"
     & wsl.exe -d $Options.Distro -u root -- bash -c (Get-LinuxCommand $Options $address)
     if ($LASTEXITCODE -ne 0) { throw 'The Linux installer inside WSL failed; the message above explains why. Fix it and run the command again.' }
     Register-KeepAlive $Options
     $url = "http://$($address):$($Options.Port)"
     Add-StartMenuShortcut $url
     Write-Host ''
-    Write-Host "Agent Deck is running: $url" -ForegroundColor Green
+    Write-Host "DeckAway is running: $url" -ForegroundColor Green
     Write-Host 'Open it from the Start menu (Agent Deck) or on your phone over Tailscale.'
     Show-PanelLogin $Options
     Start-Process $url

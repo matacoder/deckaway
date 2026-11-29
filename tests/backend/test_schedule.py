@@ -267,6 +267,47 @@ class ScheduleTests(unittest.TestCase):
         self.tick()
         self.assertEqual(held, [])
 
+    def test_slow_limit_check_and_send_do_not_hold_the_global_schedule_lock(self):
+        import threading
+        held, checks = [], []
+
+        @contextmanager
+        def input_lock(name):
+            held.append(name)
+            try:
+                yield
+            finally:
+                held.pop()
+
+        def lock_free():
+            acquired = [False]
+            def probe():
+                if self.schedule.lock.acquire(blocking=False):
+                    acquired[0] = True
+                    self.schedule.lock.release()
+            worker = threading.Thread(target=probe)
+            worker.start()
+            worker.join(timeout=2)
+            return acquired[0]
+
+        def slow_window(agent):
+            checks.append(('window', list(held), lock_free()))
+            return self.now - 120
+
+        def slow_send(name, text):
+            checks.append(('send', list(held), lock_free()))
+            self.sent.append((name, text))
+
+        self.schedule.input_lock = input_lock
+        self.schedule.window_reset = slow_window
+        self.schedule.send = slow_send
+        self.schedule.set_auto('api', True)
+        self.screens['api'] = 'Usage limit reached\n'
+        self.tick()
+        self.tick(10)
+        self.assertEqual(checks, [('window', [], True), ('send', ['api'], True)])
+        self.assertEqual(self.sent, [('api', 'continue')])
+
     def test_failed_add_does_not_leave_a_prompt_or_clear_an_error_in_memory(self):
         self.schedule.errors['api'] = 'RuntimeError'
         with patch('integrations.schedule.write_private', side_effect=OSError('disk full')):

@@ -113,10 +113,14 @@ def uploads_root(home):
 
 def share(paths, home, name):
     """Windows paths to copies of the attachments in paths, kept per session under the Windows home."""
-    folder = os.path.join(uploads_root(home), name)
-    os.makedirs(folder, exist_ok=True)
+    root = uploads_root(home)
+    if os.path.islink(root):
+        raise ValueError('папка вложений Windows не должна быть символической ссылкой')
+    os.makedirs(root, exist_ok=True)
+    folder = os.path.join(root, name)
     if os.path.islink(folder):
         raise ValueError('папка вложений Windows не должна быть символической ссылкой')
+    os.makedirs(folder, exist_ok=True)
     shared = []
     for path in paths:
         target = os.path.join(folder, os.path.basename(path))
@@ -274,6 +278,13 @@ class Windows:
             raise ValueError(f"Windows недоступен с этого компьютера: {status.get('error') or 'not WSL'}")
         path, home = to_linux(text), status.get('home')
         if not home or not (path == home or path.startswith(home + '/')):
+            raise ValueError('Папка должна быть внутри ' + (status.get('windows_home') or 'C:\\Users'))
+        real_home = os.path.realpath(home)
+        probe = path
+        while not os.path.lexists(probe) and probe != home and probe.startswith(home + '/'):
+            probe = os.path.dirname(probe)
+        real_probe = os.path.realpath(probe)
+        if not (real_probe == real_home or real_probe.startswith(real_home + '/')):
             raise ValueError('Папка должна быть внутри ' + (status.get('windows_home') or 'C:\\Users'))
         if os.path.islink(path) or (os.path.exists(path) and not os.path.isdir(path)):
             raise ValueError('Это не папка')

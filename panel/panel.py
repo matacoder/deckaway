@@ -449,7 +449,7 @@ def end_sign_in(token):
 CAPABILITY_TTL = 2 * 3600  # Every terminal opening mints a new one; a leaked link soon stops working.
 CAPABILITY_IN_LOG = re.compile(r'/c/[^/\s]+/')
 ISOLATED_ROUTE = re.compile(r'^/deck/([0-9a-f]{24})/c/([0-9a-f]{1,12}\.[0-9a-f]{64})(/t(?:/.*)?)$')
-SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads"
+SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; frame-ancestors 'self'"
 
 
 TERMINAL_EPOCH = os.path.expanduser("~/.config/cc-panel/terminal-epoch")
@@ -534,7 +534,8 @@ def list_sessions(preview_name=None, preview_revision=None, question_metadata=Fa
         title = owner_title(name, title) or (auto if named else "")
         group = session_group(path)
         agent = agent or "claude"
-        activity = session_activity().shown((name, created), size, int(activity or 0), time.time())
+        screen = (lambda target=f"={sname}:": tmux("capture-pane", "-p", "-t", target, check=False)) if cli_agents.noisy_activity(agent) else None
+        activity = session_activity().shown((name, created), size, int(activity or 0), time.time(), screen=screen)
         item = {
             "name": name, "title": title or name, "created": int(created or 0), "attached": int(attached or 0),
             "activity": activity, "group": group, "agent": agent,
@@ -1054,6 +1055,12 @@ def action_kill(d):
             from integrations.windows import uploads_root
             shutil.rmtree(os.path.join(uploads_root(windows_service().home()), name), ignore_errors=True)
         schedule_service().forget(name)  # A new session with this name must not inherit waiting prompts.
+        with input_locks_lock:
+            lock = input_locks.get(name)
+            if lock is not None and not lock.locked():
+                input_locks.pop(name, None)
+        with _windows_looks_lock:
+            _windows_looks.pop(name, None)
 
 
 _spend = None
@@ -1153,14 +1160,16 @@ def action_upkeep_save(d):
 
 
 _leftovers = None
+_leftovers_lock = threading.Lock()
 
 
 def leftovers_service():
     global _leftovers
-    if _leftovers is None:
-        from integrations.leftovers import Leftovers
-        _leftovers = Leftovers(lambda *args: tmux(*args, check=False))
-    return _leftovers
+    with _leftovers_lock:
+        if _leftovers is None:
+            from integrations.leftovers import Leftovers
+            _leftovers = Leftovers(lambda *args: tmux(*args, check=False))
+        return _leftovers
 
 
 def stop_session_leftovers(panes):
@@ -1247,7 +1256,11 @@ def upload_folder(name, filename):
     if filename is not None and (not isinstance(filename, str) or not filename or len(filename) > 255
                                  or any(c in filename for c in ("/", "\\", "\0", "\n", "\r"))):
         raise ValueError("неверное имя файла")
+    if os.path.islink(UPLOAD_DIR):
+        raise ValueError("папка загрузок не должна быть символической ссылкой")
     os.makedirs(UPLOAD_DIR, mode=0o700, exist_ok=True)  # makedirs gives the mode to the last folder only.
+    if os.path.islink(folder):
+        raise ValueError("папка загрузок не должна быть символической ссылкой")
     os.makedirs(folder, mode=0o700, exist_ok=True)
     if os.path.islink(UPLOAD_DIR) or os.path.islink(folder):
         raise ValueError("папка загрузок не должна быть символической ссылкой")
@@ -1383,15 +1396,18 @@ def cleanup_folder(root, max_age):
 
 
 _paste_raw_supported = None
+_paste_lock = threading.Lock()
 
 
 def paste_to_tmux(name, text, bracketed=True):
     global _paste_raw_supported
-    if _paste_raw_supported is None:
-        # tmux 3.7 sanitizes control bytes unless -S is supplied; older tmux
-        # rejects that flag. Detect the capability from its command synopsis.
-        commands = tmux("list-commands")
-        _paste_raw_supported = bool(re.search(r"^paste-buffer[^\n]*\[[^]\n]*S", commands, re.M))
+    with _paste_lock:
+        if _paste_raw_supported is None:
+            # tmux 3.7 sanitizes control bytes unless -S is supplied; older tmux
+            # rejects that flag. Detect the capability from its command synopsis.
+            commands = tmux("list-commands")
+            _paste_raw_supported = bool(re.search(r"^paste-buffer[^\n]*\[[^]\n]*S", commands, re.M))
+        paste_raw = _paste_raw_supported
     # stdin avoids tmux's option and command-separator parsing of user text.
     buffer = "cc-input-" + uuid.uuid4().hex
     # Paste markers inside the text would end the paste early and turn the rest into keystrokes
@@ -1406,7 +1422,7 @@ def paste_to_tmux(name, text, bracketed=True):
     if result.returncode:
         raise RuntimeError(result.stderr.strip() or "не удалось подготовить ввод")
     try:
-        tmux("paste-buffer", "-d", "-b", buffer, "-t", f"={PREFIX}{name}:", "-r", *(["-S"] if _paste_raw_supported else []))
+        tmux("paste-buffer", "-d", "-b", buffer, "-t", f"={PREFIX}{name}:", "-r", *(["-S"] if paste_raw else []))
     finally:
         tmux("delete-buffer", "-b", buffer, check=False)
     time.sleep(0.2)
@@ -1511,6 +1527,7 @@ def wait_for_quiet_screen(name, limit):
 
 
 _gh_cache = {"t": 0, "repos": None}
+_gh_cache_lock = threading.Lock()
 
 
 def gh(*args, timeout=30):
@@ -1527,8 +1544,9 @@ def _github_status():
 
 
 def github_repos(refresh=False):
-    if not refresh and _gh_cache["repos"] is not None and time.time() - _gh_cache["t"] < 120:
-        return _gh_cache["repos"]
+    with _gh_cache_lock:
+        if not refresh and _gh_cache["repos"] is not None and time.time() - _gh_cache["t"] < 120:
+            return list(_gh_cache["repos"])
     r = gh("api", "--paginate", "user/repos?per_page=100&sort=pushed&affiliation=owner,collaborator,organization_member",
            "--jq", ".[] | [.full_name, .private, .pushed_at, (.description // \"\")] | @tsv", timeout=60)
     if r.returncode:
@@ -1538,7 +1556,8 @@ def github_repos(refresh=False):
         full, private, pushed, desc = (line.split("\t") + [""] * 4)[:4]
         repos.append({"full_name": full, "private": private == "true", "pushed_at": pushed, "description": desc})
     repos.sort(key=lambda x: x["pushed_at"], reverse=True)
-    _gh_cache.update(t=time.time(), repos=repos)
+    with _gh_cache_lock:
+        _gh_cache.update(t=time.time(), repos=repos)
     return repos
 
 
@@ -1575,6 +1594,7 @@ def action_agent_login(d):
 
 
 _version_cache = {}
+_version_cache_lock = threading.Lock()
 
 
 def agent_status(agent):
@@ -1595,7 +1615,9 @@ def agent_status(agent):
     if installed:
         real = os.path.realpath(path)
         key = (real, os.path.getmtime(real))
-        if _version_cache.get(agent, (None,))[0] != key:  # re-run --version only after an install/update
+        with _version_cache_lock:
+            hit = _version_cache.get(agent)
+        if hit is None or hit[0] != key:  # re-run --version only after an install/update
             try:
                 said = subprocess.run([path, "--version"], input="", capture_output=True, text=True, timeout=10).stdout
             except (OSError, subprocess.SubprocessError):
@@ -1605,8 +1627,11 @@ def agent_status(agent):
             if agent in cli_agents.CLI:  # "GitHub Copilot CLI 1.0.95." and the like: the number is what matters
                 found = re.search(r'\d+\.\d+\.\d+[\w-]*', said)
                 v = found.group(0) if found else None
-            _version_cache[agent] = (key, v)
-        version = _version_cache[agent][1]
+            with _version_cache_lock:
+                _version_cache[agent] = (key, v)
+            version = v
+        else:
+            version = hit[1]
     if agent == "kimi":
         return {"installed": installed, "version": version, "logged_in": kimi_config.status()["configured"]}
     if agent == "pi":
@@ -1729,7 +1754,11 @@ def version_info(force=False, fresh=False):
                       {"Accept": "application/vnd.github+json"}, timeout=8)
         return {"latest": (r.get("tag_name") or "").lstrip("v"), "url": r.get("html_url")}
     with _release_lock:
-        if force or (fresh and time.time() - _cache.get("release", (0, None))[0] > 60):_cache.pop("release", None)
+        if force or (fresh and time.time() - _cache.get("release", (0, None))[0] > 60):
+            with _cache_locks_lock:
+                release_lock = _cache_locks.setdefault("release", threading.Lock())
+            with release_lock:
+                _cache.pop("release", None)
         rel = cached("release", 1800, fetch)
     if rel.get("latest"):
         cur, new = _semver(VERSION), _semver(rel["latest"])
@@ -1917,28 +1946,35 @@ transcript_models_lock = threading.Lock()
 
 
 transcript_misses = {}
+transcript_paths_lock = threading.Lock()
 
 
 def transcript_path(agent, sid):
     key = (agent, sid)
-    path = transcript_paths.get(key)
+    with transcript_paths_lock:
+        path = transcript_paths.get(key)
     if path and not path.exists():
-        path = transcript_paths.pop(key, None) and None
+        with transcript_paths_lock:
+            transcript_paths.pop(key, None)
+        path = None
     # A miss (new session, deleted file) would otherwise walk every project directory on each 2 s scan.
-    if not path and time.monotonic() - transcript_misses.get(key, -60) >= 30:
+    with transcript_paths_lock:
+        missed_at = transcript_misses.get(key, -60)
+    if not path and time.monotonic() - missed_at >= 30:
         from pathlib import Path
         tail = '.codex/sessions' if agent == 'codex' else '.claude/projects'
         # An agent running in Windows keeps its conversations in the Windows user's folder.
         roots = [Path(os.path.expanduser('~')) / tail] + ([Path(windows_service().home()) / tail] if windows_service().home() else [])
         path = next((found for root in roots for found in root.rglob('*' + sid + '*.jsonl')), None)
-        for cache in (transcript_paths, transcript_misses):
-            if len(cache) > 1000:
-                cache.clear()  # Ended sessions; the live ones are found again on the next scan.
-        if path:
-            transcript_paths[key] = path
-            transcript_misses.pop(key, None)
-        else:
-            transcript_misses[key] = time.monotonic()
+        with transcript_paths_lock:
+            for cache in (transcript_paths, transcript_misses):
+                if len(cache) > 1000:
+                    cache.clear()  # Ended sessions; the live ones are found again on the next scan.
+            if path:
+                transcript_paths[key] = path
+                transcript_misses.pop(key, None)
+            else:
+                transcript_misses[key] = time.monotonic()
     return path
 
 
@@ -3299,17 +3335,19 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_body(self, code, body, ctype, headers=None):
         self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(body)))
+        if code != 204:
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         for name, value in (headers or {}).items():
             self.send_header(name, value)
-        if ctype.startswith("text/html"):
+        if code != 204 and ctype.startswith("text/html"):
             for name, value in FRAME_HEADERS:
                 self.send_header(name, value)
         self.end_headers()
-        self.wfile.write(body)
+        if code != 204 and body:
+            self.wfile.write(body)
 
     def send_json(self, code, obj):
         if locales is not None:
@@ -3350,6 +3388,25 @@ class Handler(BaseHTTPRequestHandler):
             if getattr(self, "body_pending", False):
                 self.close_connection = True
 
+    def is_loopback_client(self):
+        try:
+            return ipaddress.ip_address(self.client_address[0]).is_loopback
+        except (ValueError, IndexError, TypeError):
+            return False
+
+    def do_OPTIONS(self):
+        return self.handle_safely(self.options_request)
+
+    def options_request(self):
+        if self.path.startswith('/api/here?') and self.is_loopback_client() and 'X-Forwarded-For' not in self.headers:
+            from integrations import here
+            self.send_response(204)
+            for name, value in {**here.OPEN, 'Access-Control-Allow-Methods': 'GET'}.items():
+                self.send_header(name, value)
+            self.end_headers()
+            return
+        self.send_json(405, {"error": "method not allowed"})
+
     def do_GET(self):
         return self.handle_safely(self.get_request)
 
@@ -3369,7 +3426,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.pair_challenge()
         if self.path == '/direct':
             return self.direct_page()
-        if self.path.startswith('/api/here?') and 'X-Forwarded-For' not in self.headers:
+        if self.path.startswith('/api/here?') and self.is_loopback_client() and 'X-Forwarded-For' not in self.headers:
             return self.here()  # A panel listening on every address answers the loopback question itself.
         if ISOLATED_ROUTE.match(self.path):
             return self.proxy_isolated_terminal()  # Authorized by its signed path, not by the cookie.
@@ -3583,7 +3640,10 @@ class Handler(BaseHTTPRequestHandler):
                     with action_lock:
                         actions_in_progress -= 1
             self.send_json(200, {"ok": True, **(result or {})})
-        except (ValueError, RuntimeError, subprocess.TimeoutExpired) as e:
+        except subprocess.TimeoutExpired:
+            self.close_connection = True
+            self.send_json(400, {"error": "не удалось выполнить операцию"})
+        except (ValueError, RuntimeError) as e:
             self.close_connection = True
             self.send_json(400, {"error": str(e)})
         except Exception as error:

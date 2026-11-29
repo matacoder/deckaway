@@ -195,7 +195,7 @@ def prepare_install(home, target, config, settings):
     python = str(target.parent / 'venv/bin/python3')
     definitions = {
         LABELS[0]: launch_agent(LABELS[0], [ttyd, '-i', socket_path, '-b', '/t', '-W', '-a', '-O',
-                            '-t', 'fontSize=13', '-t', 'disableLeaveAlert=true', '-t', 'titleFixed=AgentDeck',
+                            '-t', 'fontSize=13', '-t', 'disableLeaveAlert=true', '-t', 'titleFixed=DeckAway',
                             '--', tmux, '-L', 'agent-deck', 'attach', '-t'],
                             {key: env[key] for key in ('HOME', 'PATH', 'LANG', 'TMUX_SOCKET_NAME')}, logs),
         LABELS[1]: launch_agent(LABELS[1], panel_command(python, target / 'panel.py'), env, logs),

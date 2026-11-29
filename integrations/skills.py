@@ -48,9 +48,19 @@ def write(root, name, version, files):
         (stage / MARKER).write_text(version + '\n')
         stage.chmod(0o755)
         old = root / name
+        backup = None
         if old.exists():
-            shutil.rmtree(old)
-        stage.rename(old)
+            # Rename the previous folder aside first so a failed swap can put it back intact.
+            backup = root / f'.{name}-old-{os.urandom(4).hex()}'
+            old.rename(backup)
+        try:
+            stage.rename(old)
+        except OSError:
+            if backup and backup.exists() and not old.exists():
+                backup.rename(old)
+            raise
+        if backup and backup.exists():
+            shutil.rmtree(backup, ignore_errors=True)
     finally:
         if stage.exists():
             shutil.rmtree(stage, ignore_errors=True)

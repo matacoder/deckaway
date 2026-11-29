@@ -71,11 +71,13 @@ CLI = {
     # Google's agent for Google accounts (successor to Gemini CLI) (AI Pro/Ultra included); it makes its own ids.
     # The sign-in is in the system keyring where there is one, else a file of its folder; a conversation on
     # disk also proves it, since nothing is answered without one.
+    # `idle_noise`: agy writes terminal-mode keepalives (\x1b[?2004h\x1b[>4;2m) every ~2 s while idle, which
+    # bumps tmux's window_activity without changing the screen.
     'antigravity': dict(
         label='Antigravity CLI', binary='agy', processes=('agy', 'antigravity'), skip=' --dangerously-skip-permissions',
         # The vendor script stops at an installed binary; `agy update` is how that one is brought up to date.
         install='curl -fsSL https://antigravity.google/cli/install.sh | bash && "$HOME/.local/bin/agy" update',
-        login='agy', start='', resume=' --continue',
+        login='agy', start='', resume=' --continue', idle_noise=True,
         signed_in=either(found('.gemini/antigravity-cli/*token*', '.gemini/antigravity-cli/*oauth*',
                                '.gemini/antigravity-cli/conversations/*'),
                          mentions('.gemini/antigravity-cli/settings.json', '"modelProvider"')),
@@ -123,6 +125,11 @@ def executable(agent, home=None):
 def keeps_id(agent):
     """Whether the panel gives the conversation its id; otherwise the program continues its last one."""
     return agent in CLI and bool(CLI[agent]['start'])
+
+
+def noisy_activity(agent):
+    """Whether the agent writes invisible control sequences while idle, bumping tmux's window_activity."""
+    return bool(CLI.get(agent, {}).get('idle_noise'))
 
 
 def signed_in(agent, home=None):

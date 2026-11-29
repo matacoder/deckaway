@@ -42,9 +42,9 @@ def _same(path, other):
         return False
 
 
-def _blocked(real, home):
+def _blocked(real, home, private=None):
     """By identity as well as by name: a file system that ignores case reaches the folder as ~/.Config too."""
-    private = _private(home)
+    private = _private(home) if private is None else private
     if any(real == blocked or blocked in real.parents for blocked in private):
         return True
     inside = [folder for folder in (real, *real.parents) if home in folder.parents]
@@ -71,7 +71,7 @@ def listing(home, path):
     home, real = _resolve(home, path)
     if not real.is_dir():
         raise FileNotFoundError('Папка не найдена')
-    entries = []
+    entries, private = [], _private(home)
     with os.scandir(real) as items:
         for item in items:
             if len(entries) >= MAX_ENTRIES:
@@ -81,9 +81,10 @@ def listing(home, path):
             except OSError:
                 continue  # Broken symlink or no permission: not shown.
             child = real / item.name
-            if child.resolve() != home and home not in child.resolve().parents:
+            resolved = child.resolve()
+            if resolved != home and home not in resolved.parents:
                 continue  # A symlink out of home is not followed.
-            if _blocked(child, home) or _blocked(child.resolve(), home):
+            if _blocked(child, home, private) or _blocked(resolved, home, private):
                 continue
             entries.append({'name': item.name, 'dir': stat.S_ISDIR(info.st_mode), 'size': info.st_size,
                             'mtime': int(info.st_mtime)})

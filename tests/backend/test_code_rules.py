@@ -93,6 +93,41 @@ class FailureLogTests(PanelCase):
         for secret in ('secret-token-123', 'signed-path', 'token=abc'):
             self.assertNotIn(secret, line)
 
+    def test_protocol_and_timeout_hardening(self):
+        from unittest.mock import Mock
+        import subprocess
+        # Isolated terminal CSP forbids foreign framing.
+        self.assertIn("frame-ancestors 'self'", self.panel.SANDBOX)
+        # 204 responses must not send Content-Length (RFC 9110).
+        sent = []
+        fake = SimpleNamespace(
+            send_response=lambda code: sent.append(('status', code)),
+            send_header=lambda k, v: sent.append(('header', k, v)),
+            end_headers=lambda: sent.append(('end',)),
+            wfile=SimpleNamespace(write=lambda b: sent.append(('body', b))),
+        )
+        self.panel.Handler.send_body(fake, 204, b'', 'application/json')
+        self.assertFalse(any(item[0] == 'header' and item[1].lower() == 'content-length' for item in sent))
+        self.assertFalse(any(item[0] == 'body' for item in sent))
+        # Action timeouts must not leak subprocess argv in the JSON error body.
+        sent_json = []
+        handler = SimpleNamespace(
+            path='/api/check_update',
+            headers={'Content-Type': 'application/json', 'Content-Length': '2'},
+            close_connection=False,
+            authorized=lambda: True,
+            same_origin=lambda: True,
+            read_body=lambda n: b'{}',
+            language=lambda: 'en',
+            send_json=lambda code, obj: sent_json.append((code, obj)),
+            log_failure=Mock(),
+        )
+        with unittest.mock.patch.dict(self.panel.ACTIONS, {'check_update': Mock(side_effect=subprocess.TimeoutExpired(['secret-cmd', '--token=xyz'], 5))}):
+            self.panel.Handler.post_request(handler)
+        self.assertEqual(sent_json[0][0], 400)
+        self.assertNotIn('secret-cmd', sent_json[0][1]['error'])
+        self.assertNotIn('token=xyz', sent_json[0][1]['error'])
+
 
 if __name__ == '__main__':
     unittest.main()

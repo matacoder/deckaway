@@ -11,9 +11,11 @@ import ipaddress
 import socket
 import ssl
 import threading
+import time
 from urllib.parse import urljoin, urlsplit
 
 from .images import image_type
+from .lan import TAILNET
 
 MAX_BYTES = 12 * 1024 * 1024
 TIMEOUT = 10
@@ -25,6 +27,15 @@ AGENT = 'Mozilla/5.0 (compatible; DeckAway picture fetch)'
 NAT64 = ipaddress.ip_network('64:ff9b::/96')
 
 
+def _public_single(address):
+    # Python 3.10 treats 100.64.0.0/10 (Tailscale) as global, and every Python treats multicast as global.
+    if address.version == 4 and address in TAILNET:
+        return False
+    return (address.is_global and not address.is_multicast and not address.is_private
+            and not address.is_reserved and not address.is_loopback and not address.is_link_local
+            and not address.is_unspecified)
+
+
 def public(address):
     """An IPv6 address that only carries an IPv4 one is judged by that one: it is where the connection ends."""
     if address.version == 6:
@@ -32,8 +43,8 @@ def public(address):
         if address in NAT64:
             inner = ipaddress.ip_address(int(address) & 0xffffffff)
         if inner is not None:
-            return inner.is_global
-    return address.is_global
+            return _public_single(inner)
+    return _public_single(address)
 
 
 def public_addresses(host, resolve=socket.getaddrinfo):
@@ -44,7 +55,7 @@ def public_addresses(host, resolve=socket.getaddrinfo):
         raise ValueError('The picture address could not be found') from None
     if not found or not all(public(ipaddress.ip_address(address.split('%')[0])) for address in found):
         raise ValueError('The picture address is not on the public internet')
-    return sorted(found)
+    return sorted(found, key=lambda address: (':' in address, address))
 
 
 def target(url):
@@ -72,15 +83,25 @@ class Pinned(http.client.HTTPSConnection):
 
 
 def exchange(host, address, path, timeout=TIMEOUT):
-    """(status, location, body) of one GET; the body is read only for a 200 and never past the cap."""
+    """(status, location, body) of one GET; bounded in bytes and total transfer time."""
     connection = Pinned(host, address, timeout)
     try:
         connection.request('GET', path, headers={'User-Agent': AGENT, 'Accept': 'image/*', 'Accept-Encoding': 'identity'})
         response = connection.getresponse()
         if response.status != 200:
             return response.status, response.getheader('Location'), b''
-        body = response.read(MAX_BYTES + 1)
-        return 200, None, body
+        deadline, chunks, size = time.monotonic() + timeout * 4, [], 0
+        while True:
+            chunk = response.read1(min(65536, MAX_BYTES + 1 - size))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+            if size > MAX_BYTES:
+                break
+            if time.monotonic() > deadline:
+                raise TimeoutError('The picture download was too slow')
+        return 200, None, b''.join(chunks)
     finally:
         connection.close()
 
@@ -90,11 +111,17 @@ def fetch(url, resolve=socket.getaddrinfo, ask=exchange):
     with SLOTS:
         for _ in range(REDIRECTS + 1):
             host, path = target(url)
-            address = public_addresses(host, resolve)[0]
-            try:
-                status, location, body = ask(host, address, path)
-            except (OSError, http.client.HTTPException):
-                raise ValueError('The picture could not be downloaded') from None
+            addresses = public_addresses(host, resolve)
+            answer = None
+            for address in addresses:
+                try:
+                    answer = ask(host, address, path)
+                    break
+                except (OSError, http.client.HTTPException):
+                    continue
+            if answer is None:
+                raise ValueError('The picture could not be downloaded')
+            status, location, body = answer
             if status in (301, 302, 303, 307, 308) and location:
                 url = urljoin(url, location)
                 continue

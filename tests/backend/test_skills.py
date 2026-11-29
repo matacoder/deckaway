@@ -67,6 +67,22 @@ class InstallTests(unittest.TestCase):
         self.assertTrue((root / 'deck-mine').is_dir())
         self.assertEqual([p.name for p in root.iterdir() if p.name.startswith('.')], [])
 
+    def test_a_failed_skill_swap_keeps_the_previous_folder_intact(self):
+        root = self.home / '.claude' / 'skills'
+        old = root / 'deck-support'
+        old.mkdir(parents=True)
+        (old / skills.MARKER).write_text('old\n')
+        (old / 'SKILL.md').write_text('previous')
+        real_rename = Path.rename
+        def fail_second(path, target):
+            if path.name.startswith('.deck-support-') and '-old-' not in path.name:
+                raise OSError('rename failed')
+            return real_rename(path, target)
+        with mock.patch.object(Path, 'rename', fail_second):
+            with self.assertRaises(OSError):
+                skills.write(root, 'deck-support', 'new', {'SKILL.md': 'updated'})
+        self.assertEqual((old / 'SKILL.md').read_text(), 'previous')
+
     def test_codex_home_is_honoured_and_the_note_names_the_skills(self):
         codex = self.home / 'cx'
         codex.mkdir()

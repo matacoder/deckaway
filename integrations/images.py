@@ -159,6 +159,8 @@ def find_by_name(name, cwd, home=None, depth=SEARCH_DEPTH, limit=SEARCH_ENTRIES)
 
 
 def read_image(path, cwd, home, screen, cache=None):
+    if not isinstance(path, str) or not path or len(path) > 4096 or '\x00' in path:
+        raise ValueError('Неверный путь к картинке')
     if not path.lower().endswith(EXTENSIONS):
         raise ValueError('Показываются только PNG, JPEG, WebP и GIF')
     if not visible(path, screen):

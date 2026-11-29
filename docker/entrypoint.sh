@@ -55,7 +55,7 @@ tmux has-session -t _keep 2>/dev/null || tmux new-session -d -s _keep
     rm -f "$SOCK"
     ttyd -i "$SOCK" -b /t -W -a -O -t fontSize=13 -t "fontFamily=Menlo, SF Mono, monospace" \
         -t disableLeaveAlert=true -t macOptionClickForcesSelection=true -t rightClickSelectsWord=true \
-        -t titleFixed=AgentDeck -- tmux attach -t || true
+        -t titleFixed=DeckAway -- tmux attach -t || true
     sleep 3
   done ) &
 ( while :; do

@@ -27,7 +27,8 @@ UNIT_DIR="$HOME/.config/systemd/user"
 UNIT="$UNIT_DIR/agent-deck.service"
 
 # The service file is the whole installation state; values are checked before they reach it.
-[[ "$BIND" =~ ^[0-9.]+$ ]] || die "AGENT_DECK_BIND must be an IPv4 address"
+python3 -I -c 'import ipaddress, sys; ip = ipaddress.ip_address(sys.argv[1]); sys.exit(ip.version != 4)' "$BIND" 2>/dev/null \
+    || die "AGENT_DECK_BIND must be an IPv4 address"
 [[ "$PORT" =~ ^[0-9]+$ ]] && [ "$PORT" -ge 1024 ] && [ "$PORT" -le 65535 ] || die "AGENT_DECK_PORT must be 1024-65535"
 if [ -n "$PROJECTS" ]; then
     PROJECTS=$(cd "$PROJECTS" 2>/dev/null && pwd) || die "AGENT_DECK_PROJECTS: folder not found"

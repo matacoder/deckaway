@@ -135,11 +135,12 @@ class Schedule:
             self.waiting.discard(name)
 
     def idle(self, session, now):
-        state = self.activity.get(session["name"])
-        if state is None or state[0] != session.get("activity"):
-            self.activity[session["name"]] = [session.get("activity"), now]
-            return False
-        return now - state[1] >= IDLE
+        with self.lock:
+            state = self.activity.get(session["name"])
+            if state is None or state[0] != session.get("activity"):
+                self.activity[session["name"]] = [session.get("activity"), now]
+                return False
+            return now - state[1] >= IDLE
 
     def limit(self, session, now):
         """The limit notice on an idle screen, with the reset time from the screen or the provider's counters."""
@@ -161,14 +162,14 @@ class Schedule:
                     self.save(resumed={k: v for k, v in self.resumed.items() if k != name})
         return found
 
-    def due(self, session, now):
-        """Claim at most one prompt; only a durable removal permits terminal input."""
+    def candidate(self, session, now):
+        """Decide whether anything is due for this session without holding the global or session input lock."""
         name, free = session["name"], self.idle(session, now)
-        if name in self.waiting and not free:
-            return []
-        if free:
-            self.waiting.discard(name)
         with self.lock:
+            if name in self.waiting and not free:
+                return None, None
+            if free:
+                self.waiting.discard(name)
             mine = [p for p in self.prompts if p["session"] == name]
             waits_for_limit = name in self.auto or any(p["trigger"] == "limit" for p in mine)
         lifted = None
@@ -176,14 +177,20 @@ class Schedule:
             found = self.limit(session, now)
             # A notice without a date reads as today's hour again tomorrow: it is acted on once, by its text.
             if found and found["at"] and now >= found["at"] + AFTER_RESET:
-                if self.resumed.get(name) != found["notice"] or any(p["trigger"] == "limit" for p in mine):
-                    lifted = found["notice"]
+                with self.lock:
+                    if self.resumed.get(name) != found["notice"] or any(p["trigger"] == "limit" for p in mine):
+                        lifted = found["notice"]
         chosen = [p for p in mine if p["trigger"] == "time" and now >= p["at"]]
         if lifted:
             chosen += [p for p in mine if p["trigger"] == "limit"]
         if free and not chosen:
             chosen = [p for p in mine if p["trigger"] == "idle"][:1]  # One at a time: the next waits for this one.
         chosen = min(chosen, key=lambda p: p["created"]) if chosen else None
+        return chosen, lifted
+
+    def claim(self, session, chosen, lifted):
+        """Called under input_lock(name) only: re-check questions and remove the prompt durably before typing."""
+        name = session["name"]
         if chosen is None and not lifted:
             return []
         if not session.get("running") or self.blocked(name):
@@ -202,6 +209,11 @@ class Schedule:
             self.save(prompts=kept, resumed=resumed)
         return [chosen["text"] if chosen else CONTINUE]
 
+    def due(self, session, now):
+        """Claim at most one prompt; only a durable removal permits terminal input."""
+        chosen, lifted = self.candidate(session, now)
+        return self.claim(session, chosen, lifted)
+
     def tick(self, now=None):
         now = self.clock() if now is None else now
         with self.lock:
@@ -216,17 +228,25 @@ class Schedule:
                     if now - self.missing.setdefault(name, now) >= GONE_AFTER:
                         self.forget(name)
                 continue
-            with self.input_lock(name), self.lock:
+            with self.lock:
                 self.missing.pop(name, None)
-                for text in self.due(session, now):
+            # Limit checks (screen + provider counters) run outside both locks so slow usage calls never stall the panel.
+            chosen, lifted = self.candidate(session, now)
+            if chosen is None and not lifted:
+                continue
+            with self.input_lock(name):
+                for text in self.claim(session, chosen, lifted):
                     # Even a partial failed input must get a quiet period before another prompt.
-                    self.activity[name] = [session.get("activity"), now]
-                    self.waiting.add(name)
+                    with self.lock:
+                        self.activity[name] = [session.get("activity"), now]
+                        self.waiting.add(name)
                     try:
                         self.send(name, text)
-                        self.errors.pop(name, None)
+                        with self.lock:
+                            self.errors.pop(name, None)
                     except Exception as error:  # Never retried: part of the text may already be typed.
-                        self.errors[name] = str(error) if isinstance(error, ValueError) else type(error).__name__
+                        with self.lock:
+                            self.errors[name] = str(error) if isinstance(error, ValueError) else type(error).__name__
 
     def start(self):
         with self.lock:

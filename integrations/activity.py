@@ -3,8 +3,11 @@
 tmux counts any output as activity, and an agent redraws its whole screen when its window changes size,
 which happens whenever a terminal attaches somewhere (a phone, another tab, a page coming back). Pages
 read activity as "working", so every attach looked like a short burst of work that had just finished.
+Some TUIs (such as Antigravity CLI) also emit invisible terminal-mode sequences every couple of seconds
+while idle; for those, a bumped tmux timestamp counts only when the visible screen actually changed.
 A restart the panel makes by itself (integrations/upkeep.py) is held the same way.
 """
+import hashlib
 import threading
 
 # A redraw follows the resize within moments, but a scan may land between the two.
@@ -14,19 +17,41 @@ REDRAW_GRACE = 3
 class Activity:
     def __init__(self):
         self.lock = threading.Lock()
-        self.seen = {}  # (name, created) -> {'size', 'shown', 'until'}
+        self.seen = {}  # (name, created) -> {'size', 'shown', 'until', ...}
 
-    def shown(self, key, size, activity, now):
-        """The activity to report: tmux's own, unless it came from a resize seen at or just before this scan."""
+    def shown(self, key, size, activity, now, screen=None):
+        """The activity to report: tmux's own, unless it came from a resize or invisible keepalive output."""
         with self.lock:
             seen = self.seen.get(key)
             if seen is None:
-                self.seen[key] = {'size': size, 'shown': activity, 'until': 0}
+                if screen is None:
+                    self.seen[key] = {'size': size, 'shown': activity, 'until': 0}
+                    return activity
+            elif size != seen['size']:
+                seen.update(size=size, until=now + REDRAW_GRACE, raw=activity, screen=None)
+                return seen['shown']
+            elif screen is None:
+                if activity > seen['shown'] and activity > seen['until']:
+                    seen['shown'] = activity
+                return seen['shown']
+            elif activity <= seen.get('raw', seen['shown']) or activity <= seen['until']:
+                return seen['shown']
+        # Capture outside self.lock: tmux calls must not stall other sessions' polls.
+        digest = hashlib.sha256(screen().encode('utf-8', 'replace')).hexdigest()
+        with self.lock:
+            seen = self.seen.get(key)
+            if seen is None:
+                self.seen[key] = {'size': size, 'shown': activity, 'until': 0, 'raw': activity, 'screen': digest}
                 return activity
-            if size != seen['size']:
-                seen.update(size=size, until=now + REDRAW_GRACE)
-            elif activity > seen['shown'] and activity > seen['until']:
-                seen['shown'] = activity
+            if size != seen['size'] or activity <= seen['until']:
+                return seen['shown']
+            seen['raw'] = max(seen.get('raw', 0), activity)
+            if seen.get('screen') is None:
+                seen['screen'] = digest
+            elif digest != seen['screen']:
+                seen['screen'] = digest
+                if activity > seen['shown']:
+                    seen['shown'] = activity
             return seen['shown']
 
     def hold(self, key, until):
@@ -34,6 +59,7 @@ class Activity:
         with self.lock:
             if key in self.seen:
                 self.seen[key]['until'] = max(self.seen[key]['until'], until)
+                self.seen[key]['screen'] = None
 
     def forget(self, live):
         with self.lock:

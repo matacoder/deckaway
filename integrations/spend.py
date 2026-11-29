@@ -7,7 +7,7 @@ keeps every conversation it had since the panel started (a `/clear`, a restart),
 Days are this computer's local dates. The same pass notes when each session's agent was last started
 (a restart, a wake), which tells whether it runs the installed version.
 """
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 import threading
 import time
@@ -92,7 +92,7 @@ class Spend:
         starts(): {session name: when its agent's process started}, one look at the processes for all."""
         self.sessions, self.transcript, self.starts, self.clock = sessions, transcript, starts, clock
         self.lock = threading.Lock()
-        self.tallies, self.files, self.shown = {}, {}, {}
+        self.tallies, self.files, self.tracked, self.shown = {}, {}, {}, {}
         self.started = False
 
     def files_of(self, kind, path):
@@ -123,8 +123,10 @@ class Spend:
 
     def days_of(self, key):
         days = {}
+        seen = self.tracked.setdefault(key, set())
         for kind, main in self.files.get(key, ()):
             for file in self.files_of(kind, main):
+                seen.add(file)
                 tally = self.tallies.setdefault(file, FileTally(kind))
                 try:
                     tally.update(file)
@@ -139,6 +141,8 @@ class Spend:
             for kind, main in self.files.pop(key):
                 for file in self.files_of(kind, main):
                     self.tallies.pop(file, None)
+            for file in self.tracked.pop(key, ()):
+                self.tallies.pop(file, None)
 
     def of(self, name, created):
         """{day, today: {input, cache_write, cache_read, output}, yesterday: total, running: when its agent was
@@ -149,7 +153,7 @@ class Spend:
             return None
         days = days or {}
         today = datetime.fromtimestamp(self.clock()).date()
-        yesterday = datetime.fromtimestamp(self.clock() - 86400).date().isoformat()
+        yesterday = (today - timedelta(days=1)).isoformat()
         parts = days.get(today.isoformat(), [0, 0, 0, 0])
         return {'day': today.isoformat(), 'today': dict(zip(PARTS, parts)), 'yesterday': sum(days.get(yesterday, [])),
                 'running': started}

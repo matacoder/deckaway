@@ -306,15 +306,24 @@ class Backups:
 
     def restore(self, blob, code=None):
         with self.lock:
-            key = decode_code(code) if code else self.key()
+            existing_key = self.key()
+            key = decode_code(code) if code else existing_key
             if not key:
                 raise ValueError('Введите код восстановления')
             meta, data = unseal(key, blob)
             files = unpack(data)
-            if code:
+            if existing_key:
+                # Snapshot the current state under its existing key before replacing backup-key.
+                self.create()
+                if code and key != existing_key:
+                    write_private(self.key_path, key)
+            elif code:
                 write_private(self.key_path, key)
-            if self.key():
-                self.create()  # The state being replaced stays recoverable.
+                try:
+                    self.create()  # The state being replaced stays recoverable.
+                except Exception:
+                    self.key_path.unlink(missing_ok=True)
+                    raise
             warnings = []
             for name, content in files.items():
                 if name == CLAUDE_FILE and self.mac:
