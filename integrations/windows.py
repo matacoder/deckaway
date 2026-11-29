@@ -63,6 +63,29 @@ PROBE = ("$ProgressPreference = 'SilentlyContinue'; " + FRESH_PATH +
          "ConvertTo-Json -Compress; "
          "'DECKAWAY_B64:' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))")
 
+USAGE_ANTIGRAVITY = (
+    "$ProgressPreference = 'SilentlyContinue'; "
+    "$env:AGY_CLI_DISABLE_AUTO_UPDATE = 'true'; "
+    + FRESH_PATH + "; "
+    "try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}; "
+    "$agent = (Get-Command agy -CommandType Application -ErrorAction Stop | " + RUNNABLE + " | Select-Object -First 1).Source; "
+    "if (-not $agent) { exit 2 }; "
+    "$out = (& $agent -p '/usage' --output-format json) -join \"`n\"; "
+    "'DECKAWAY_B64:' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($out))"
+)
+
+
+def parse_raw_output(stdout):
+    """Extract UTF-8 text from DECKAWAY_B64:<base64> or return plain stdout (BOM-stripped)."""
+    if isinstance(stdout, bytes):
+        stdout = stdout.decode('utf-8', 'replace')
+    for line in reversed((stdout or '').splitlines()):
+        text = line.strip().lstrip('\ufeff')
+        if 'DECKAWAY_B64:' in text:
+            payload = text.split('DECKAWAY_B64:', 1)[1].strip()
+            return base64.b64decode(payload).decode('utf-8', 'replace')
+    return (stdout or '').lstrip('\ufeff')
+
 
 def parse_probe_output(stdout):
     """Parse PROBE stdout: supports ASCII-safe DECKAWAY_B64:<base64> and plain JSON lines (BOM-safe)."""
@@ -462,3 +485,25 @@ class Windows:
         if not status.get('ready') or not status.get('windows_home'):
             raise ValueError(f"Windows недоступен с этого компьютера: {status.get('error') or 'not WSL'}")
         return self._powershell_line(login_script(agent, status['windows_home']))
+
+    def antigravity_usage(self):
+        """Run Windows `agy -p /usage --output-format json` through PowerShell without letting it update."""
+        program = self.program()
+        if not program:
+            return ''
+        with self.lock:
+            socket = self.socket if self.socket and os.path.exists(self.socket) else None
+        env = {**os.environ, **({'WSL_INTEROP': socket} if socket else interop())}
+        try:
+            done = self.run([program, '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand',
+                             encoded(USAGE_ANTIGRAVITY)],
+                            input='', capture_output=True, text=True, encoding='utf-8', errors='replace',
+                            timeout=60, env=env)
+        except (OSError, subprocess.SubprocessError):
+            return ''
+        if done.returncode != 0:
+            return ''
+        try:
+            return parse_raw_output(done.stdout)
+        except ValueError:
+            return ''

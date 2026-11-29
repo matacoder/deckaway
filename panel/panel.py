@@ -1882,24 +1882,69 @@ def server_info():
 _epoch = usage_limits.epoch
 
 
-def claude_credentials():
+def _read_json_file(path):
     try:
-        with open(os.path.expanduser("~/.claude/.credentials.json")) as stream:
-            return json.load(stream)
-    except FileNotFoundError:
-        if sys.platform != "darwin":
-            return {}
+        with open(path) as stream:
+            data = json.load(stream)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def claude_credentials():
+    candidates = []
+    local_path = os.path.expanduser("~/.claude/.credentials.json")
+    if os.path.isfile(local_path):
+        candidates.append(_read_json_file(local_path))
+    elif sys.platform == "darwin":
         result = subprocess.run(["security", "find-generic-password", "-s", "Claude Code-credentials", "-w"],
                                 capture_output=True, text=True, timeout=5, input="")
-        return json.loads(result.stdout) if result.returncode == 0 else {}
+        if result.returncode == 0:
+            try:
+                candidates.append(json.loads(result.stdout))
+            except ValueError:
+                pass
+    win_home = windows_home_dir()
+    if win_home:
+        win_path = os.path.join(win_home, ".claude", ".credentials.json")
+        if os.path.isfile(win_path):
+            candidates.append(_read_json_file(win_path))
+    valid = [c for c in candidates if isinstance(c, dict) and (c.get("claudeAiOauth") or {}).get("accessToken")]
+    if valid:
+        return max(valid, key=lambda c: (c.get("claudeAiOauth") or {}).get("expiresAt") or 0)
+    return next((c for c in candidates if c), {})
 
 
 def claude_usage():
     return usage_limits.claude(claude_credentials(), http_json)
 
 
+def codex_auth_path():
+    local_path = os.path.expanduser("~/.codex/auth.json")
+    candidates = [local_path]
+    win_home = windows_home_dir()
+    if win_home:
+        candidates.append(os.path.join(win_home, ".codex", "auth.json"))
+    with_token = []
+    existing = []
+    for path in candidates:
+        if not os.path.isfile(path):
+            continue
+        existing.append(path)
+        data = _read_json_file(path)
+        if (data.get("tokens") or {}).get("access_token"):
+            try:
+                mtime = os.path.getmtime(path)
+            except OSError:
+                mtime = 0
+            with_token.append((mtime, path))
+    if with_token:
+        return max(with_token)[1]
+    return existing[0] if existing else local_path
+
+
 def codex_usage():
-    return usage_limits.codex(http_json, os.path.expanduser("~/.codex/auth.json"))
+    return usage_limits.codex(http_json, codex_auth_path())
 
 
 def kimi_usage():
@@ -1909,15 +1954,34 @@ def kimi_usage():
 def antigravity_usage():
     # Its own `/usage`, a few seconds, no conversation and no model call; never an update in the middle.
     program = cli_agents.executable('antigravity')
-    done = subprocess.run([program, '-p', '/usage', '--output-format', 'json'], input='', capture_output=True, text=True,
-                          timeout=60, cwd=os.path.expanduser('~'), env={**os.environ, 'AGY_CLI_DISABLE_AUTO_UPDATE': 'true'})
-    return usage_limits.antigravity(done.stdout)
+    wsl_result = None
+    if program:
+        done = subprocess.run([program, '-p', '/usage', '--output-format', 'json'], input='', capture_output=True, text=True,
+                              timeout=60, cwd=os.path.expanduser('~'), env={**os.environ, 'AGY_CLI_DISABLE_AUTO_UPDATE': 'true'})
+        wsl_result = usage_limits.antigravity(done.stdout)
+        if wsl_result.get("windows"):
+            return wsl_result
+    win_service = windows_service()
+    if win_service.program():
+        win_out = win_service.antigravity_usage()
+        if win_out:
+            win_result = usage_limits.antigravity(win_out)
+            if win_result.get("windows") or wsl_result is None:
+                return win_result
+    return wsl_result or {"error": "Antigravity не вернул лимиты"}
 
 
 def usage():
     out = {}
+    from integrations import windows as win_mod
+    win_status = windows_service().status() if win_mod.in_wsl() else {}
+    win_signed = win_status.get("signed_in") or {}
+    win_agents = win_status.get("agents") or ()
     for agent, fn in (("claude", claude_usage), ("codex", codex_usage), ("kimi", kimi_usage), ("antigravity", antigravity_usage)):
-        if agent_status(agent)["logged_in"]:
+        ready = (agent_status(agent)["logged_in"]
+                 or bool(win_signed.get(agent))
+                 or (agent == "antigravity" and "antigravity" in win_agents))
+        if ready:
             cache_key = f"usage-{agent}"
             if agent == "kimi":
                 cache_key += "-" + hashlib.sha256(kimi_config.read().get("key", "").encode()).hexdigest()

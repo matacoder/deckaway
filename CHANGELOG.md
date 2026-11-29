@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 1.96.2
+
+- Windows subscription limits: `/api/usage` now checks Windows agent sign-in alongside WSL so Claude, Codex, and Antigravity limits show up on Windows PCs where agents run in Windows (not WSL) — reading Claude and Codex credentials from the Windows profile (preferring the fresher token when both exist) and running Windows `agy.exe -p /usage --output-format json` via PowerShell when WSL has no signed-in Antigravity CLI.
+
 ## 1.96.1
 
 - Windows sessions in the file browser: fixed home (`~`) and parent navigation so Windows sessions use the Windows user folder (`C:\Users\<user>`) instead of Linux `$HOME`, stop at a Windows Drives view (`C:\`, `D:\`, …) instead of ascending into Linux `/mnt` and `/`, and never flash Linux folders in the new-session dialog while Windows folders are loading.
