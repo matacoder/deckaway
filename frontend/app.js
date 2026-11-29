@@ -22,6 +22,7 @@ let deckLocalStorage=instanceStorage(localStore,selectedDeck);
 let deckSessionStorage=instanceStorage(sessionStore,selectedDeck);
 // Bumped on every computer switch; responses started for the previous computer are dropped.
 let deckEpoch=0;
+let currentHost=null;
 const STALE="stale DeckAway response";
 function activePath(path){return instancePath(selectedDeck,path)}
 async function gatewayApi(path,body){return api(path,body,true)}
@@ -306,9 +307,10 @@ function renderCurrentSessions(box,list){
     const dot=el("span","dot "+st);dot.title=stateText(s);
     // State is spelled out next to the path so it does not depend on the dot colour alone.
     const word=waitingFor(selectedDeck,s.name)?["ask",tr("ждёт ответа")]:attention.has(s.name)?["ready",tr("готово")]:st==="busy"?["busy",tr("работает")]:st==="off"?["off",s.slept?tr("спит"):tr("остановлен")]:null;
-    const sub=el("div","s",...(word?[el("span","state "+word[0],word[1])," · "]:[]),shortPath(s.path));
+    const runtimePrefix=s.runtime==="windows"?[el("span","runtime-pill","Windows")," · "]:[];
+    const sub=el("div","s",...(word?[el("span","state "+word[0],word[1])," · "]:[]),...runtimePrefix,sessionShortPath(s));
     t.append(dot,agentIcon(s),el("div","t",el("div","n",sessionTitle(s),...(s.decisions?[decisionBadge(s.decisions)]:[])),...(isLocal(s)?[el("div","s session-source",agentLabel(s))]:[]),sub));
-    t.title=isLocal(s)?s.source.model+" · "+localComputer(s):s.name;
+    t.title=isLocal(s)?s.source.model+" · "+localComputer(s):sessionWhereTooltip(s,currentDeckName(),currentHost,tr);
     t.append(...rowMeta(s));
     if(attention.has(s.name))t.append(el("span","bell"));
     else if(i<10)t.append(el("span","k",modKey()+i));
@@ -343,9 +345,12 @@ function renderTitle(){
   // Claude Code on another service's model says so where the message is typed.
   $("msg").placeholder=s?tr("Сообщение в ")+(s.source?.kind==="provider"&&s.source.label?s.source.label:agentLabel(s))+"…":tr("Сообщение агенту…");
   $("bar_tools").hidden=!s;
-  if(!s){t.textContent=isMobile()?"DeckAway":"";return}
-  t.append(el("b","",sessionTitle(s)),el("span","path"," — "+s.path.replace(/^\/(?:home|Users)\/[^/]+/,"~")),// The model's source goes before the folder: a narrow header cuts the end, and "which model" matters more.
-    el("span","st",stateText(s)+(s.source?.label?" · "+s.source.label:"")+" · "+shortPath(s.path)));
+  if(!s){t.textContent=isMobile()?"DeckAway":"";t.title="";return}
+  const tag=sessionRuntimeTag(s,currentHost);
+  const shownPath=sessionDisplayPath(s);
+  t.title=sessionWhereTooltip(s,currentDeckName(),currentHost,tr);
+  t.append(el("b","",sessionTitle(s)),...(tag?[el("span","runtime-tag"+(tag==="WSL"?" wsl":""),tag)]:[]),el("span","path"," — "+shownPath),// The model's source goes before the folder: a narrow header cuts the end, and "which model" matters more.
+    el("span","st",stateText(s)+(s.source?.label?" · "+s.source.label:"")+" · "+shownPath));
 }
 
 // The active terminal plus the ones warmTerminals opens ahead; anything older is closed with its tmux client.
@@ -462,8 +467,11 @@ async function loadSessions(){
   try{
     const revision=previewCache.get(requested)?.preview_revision;
     const preview=requested?"?preview="+encodeURIComponent(requested)+(revision?"&preview_revision="+encodeURIComponent(revision):""):"";
-    const{sessions:list}=await api("/api/sessions"+preview);
+    const{sessions:list,host}=await api("/api/sessions"+preview);
     if(!Array.isArray(list))throw new OfflineError(tr("Панель вернула неожиданный ответ"));
+    const hostChanged=host&&JSON.stringify(host)!==JSON.stringify(currentHost);
+    if(host)currentHost=host;
+    if(hostChanged){renderTitle();renderSessionContainers();if(projectTab==="files"&&files.listing)renderFiles()}
     setConnection("online");
     for(const s of list){
       if(s.preview!==undefined||s.preview_ansi!==undefined)previewCache.set(s.name,{preview:s.preview,preview_ansi:s.preview_ansi,model:s.model,preview_revision:s.preview_revision});
@@ -525,7 +533,9 @@ async function kill(){
 async function duplicateSession(){
   const s=cur();if(!s)return;
   const source=s.source&&["kimi","lmstudio","provider"].includes(s.source.kind)?{kind:s.source.kind,profile:s.source.profile,provider:s.source.provider,model:s.source.model}:undefined;
-  const created=await post("/api/new",{name:s.name,path:s.path,agent:["claude-kimi","claude-provider"].includes(s.agent)?"claude":s.agent||"claude",skip:s.skip,source});
+  const base={name:s.name,agent:["claude-kimi","claude-provider"].includes(s.agent)?"claude":s.agent||"claude",skip:s.skip};
+  const payload=s.runtime==="windows"?{...base,runtime:"windows",windows_path:mntToWindowsPath(s.path)||s.path}:{...base,path:s.path,source};
+  const created=await post("/api/new",payload);
   if(created)select(created.name);
 }
 let uploading=false,choosingImages=false;
@@ -866,7 +876,7 @@ async function loadDeckSettings(){
   const names=()=>populateDeckSelector($("deck_select"),data.decks,selectedDeck,network.name,(name,id)=>hereName(name,id,here.found,tr));
   names();
   // The computer this browser runs on is named so: with it selected, nothing on screen is far away.
-  findHere(network,data.decks).then(found=>{if(found!==null&&deckDirectory.decks===data.decks){names();renderSessionContainers()}});
+  findHere(network,data.decks).then(found=>{if(found!==null&&deckDirectory.decks===data.decks){names();renderSessionContainers();renderTitle();if(projectTab==="files"&&files.listing)renderFiles()}});
   // Most installs have a single machine; the switcher appears once another DeckAway is connected.
   $("deck_switch").hidden=!data.decks.length&&!selectedDeck;$("deck_direct").hidden=!selectedDeck;
   deckDirectory={decks:data.decks,name:network.name,network};loadOtherDecks();
@@ -892,7 +902,7 @@ async function loadOtherDecks(){
     if(previous?.epoch===epoch&&(previous.pending||Date.now()<previous.retry))return;
     const request={epoch,pending:true,retry:0};otherRequests.set(d.id,request);
     let result;
-    try{result={...d,sessions:(await api(instancePath(d.id,"/api/sessions"),null,true)).sessions};if(!Array.isArray(result.sessions))throw new Error()}
+    try{const res=await api(instancePath(d.id,"/api/sessions"),null,true);result={...d,sessions:res.sessions,host:res.host||null};if(!Array.isArray(result.sessions))throw new Error()}
     catch(e){const known=otherDecks.find(x=>x.id===d.id);result={...d,sessions:[],error:true,lastCount:known?.error?known.lastCount:known?.sessions.length};request.retry=Date.now()+30000}
     finally{request.pending=false}
     if(epoch!==deckEpoch||otherRequests.get(d.id)!==request)return;
@@ -959,10 +969,11 @@ function renderDeckSection(box,deck,q){
     // Project headings as on this computer, so a session reads the same wherever you look from.
     if(s.group&&s.group!==grp){grp=s.group;box.append(groupHeader(deck.id,grp,list))}
     const st=state(s),word=waitingFor(deck.id,s.name)?["ask",tr("ждёт ответа")]:st==="busy"?["busy",tr("работает")]:st==="off"?["off",s.slept?tr("спит"):tr("остановлен")]:null;
+    const runtimePrefix=s.runtime==="windows"?[el("span","runtime-pill","Windows")," · "]:[];
     const t=el("div","tab remote",el("span","dot "+st),agentIcon(s),el("div","t",el("div","n",sessionTitle(s)),
-      el("div","s",...(word?[el("span","state "+word[0],word[1])," · "]:[]),shortPath(s.path))),...rowMeta(s));
+      el("div","s",...(word?[el("span","state "+word[0],word[1])," · "]:[]),...runtimePrefix,sessionShortPath(s))),...rowMeta(s));
     if(otherAttention.has(deck.id+"/"+s.name))t.append(el("span","bell"));
-    t.title=deck.name+" · "+s.name;t.tabIndex=0;t.setAttribute("role","button");
+    t.title=sessionWhereTooltip(s,deck.name,deck.host,tr);t.tabIndex=0;t.setAttribute("role","button");
     t.onclick=()=>openDeckSession(deck.id,s.name);
     t.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openDeckSession(deck.id,s.name)}};
     box.append(t);
@@ -986,12 +997,12 @@ function switchDeck(identity){
   drawer(false);sheet(false);hideToast();closeViewer();
   // The computer we leave stays in the sidebar right away; the one we enter shows its known list.
   const target=otherDecks.find(d=>d.id===identity&&!d.error);
-  otherDecks=[...otherDecks.filter(d=>d.id!==identity),{id:selectedDeck,name:currentDeckName(),sessions:sessions.map(({preview,preview_ansi,...rest})=>rest)}];
+  otherDecks=[...otherDecks.filter(d=>d.id!==identity),{id:selectedDeck,name:currentDeckName(),host:currentHost,sessions:sessions.map(({preview,preview_ansi,...rest})=>rest)}];
   deckEpoch++;selectedDeck=identity;
   deckLocalStorage=instanceStorage(localStore,identity);deckSessionStorage=instanceStorage(sessionStore,identity);
   history.replaceState(null,"","#");
   const previousMode=curMode();
-  resetInstanceState(target?target.sessions:[]);
+  resetInstanceState(target?target.sessions:[],target?.host||null);
   restoreInstance();showRemembered();
   if(mode===null)mode=previousMode;  // A computer without its own choice keeps the current view.
   renderTabs();show();
@@ -999,13 +1010,13 @@ function switchDeck(identity){
   loadDeckSettings().catch(e=>{if(!e.offline)toast(e.message)});
 }
 // Everything below belongs to one computer; a switch must not carry any of it to the next.
-function resetInstanceState(known){
+function resetInstanceState(known,host=null){
   for(const key of [...otherAttention,...otherBusy.keys()])if(key.startsWith(selectedDeck+"/")){otherAttention.delete(key);otherBusy.delete(key)}
   // The same session name on another computer is another repository: its panel starts over.
   hist.session=null;if(!filesDirty())files.session=null;
   for(const frame of frames.values())frame.remove();
   frames.clear();wasBusy.clear();attention.clear();previewCache.clear();sendStates.clear();
-  sessions=known;
+  sessions=known;currentHost=host;
   question={name:null,data:null,expanded:false,busy:null,textIndex:null};loadingQuestion=false;
   loadingSessions=null;queuedSessions=null;sessionsQueued=false;load.done=false;
   lastAg={};usageData={};ghLogin=null;lastGh=0;repos=[];integReady.usage=integReady.lm=false;
@@ -1158,8 +1169,12 @@ async function openNew(preset){
 }
 async function createSession(){
   const name=$("n_name").value.trim();$("n_go").disabled=true;$("n_go").textContent=tr("Создаю…");
-  const project=$("n_proj").value.trim()||name,path=newPreset&&project===newPreset.project&&!$("n_git").value.trim()?newPreset.path:undefined;
-  const ok=await post("/api/new",{name,path,project,git:$("n_git").value.trim(),
+  const rawProj=$("n_proj").value.trim();
+  const customPath=rawProj==="~"||rawProj.startsWith("~/")||rawProj.startsWith("/")||/^[A-Za-z]:[\\/]/.test(rawProj);
+  const project=customPath?undefined:(rawProj||name);
+  const path=customPath?rawProj:(newPreset&&project===newPreset.project&&!$("n_git").value.trim()?newPreset.path:undefined);
+  const create=customPath?true:undefined;
+  const ok=await post("/api/new",{name,path,create,project,git:$("n_git").value.trim(),
     worktree:$("n_wt").checked,branch:$("n_branch").value.trim(),skip:$("n_skip").checked,agent:newAgent,containers:$("n_containers_row").hidden?undefined:$("n_containers").value,source:["claude","kimi","pi"].includes(newAgent)&&$("n_source").value?JSON.parse($("n_source").value):undefined,...newRuntimeFields()});
   $("n_go").disabled=false;$("n_go").textContent=tr("Создать");
   if(ok){$("dlg").close();newPreset=null;for(const i of["n_name","n_proj","n_winpath","n_git","n_branch"])$(i).value="";$("n_wt").checked=false;$("n_adv").open=false;renderAdvanced();select(ok.name||name)}

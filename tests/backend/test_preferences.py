@@ -1,6 +1,7 @@
 import io
 import json
 from pathlib import Path
+import tempfile
 from unittest.mock import Mock
 
 from support import PanelCase
@@ -19,15 +20,18 @@ class ProjectDirectoryTests(PanelCase):
         self.assertEqual(restored.path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(restored.save('~/dev'), str(self.home / 'dev'))
 
-    def test_invalid_paths_and_symlink_escape_do_not_change_setting(self):
+    def test_invalid_paths_and_panel_secrets_do_not_change_setting(self):
         original = self.panel.project_directory.get()
         file = self.home / 'file'
         file.write_text('test')
-        (self.home / 'escape').symlink_to('/tmp')
-        for invalid in ('', None, [], 'relative/path', '/tmp', str(file), str(self.home / 'escape')):
+        (self.home / '.config/cc-panel').mkdir(parents=True, exist_ok=True)
+        (self.home / 'secret-link').symlink_to(self.home / '.config/cc-panel')
+        for invalid in ('', None, [], 'relative/path', str(file), str(self.home / '.config/cc-panel'), str(self.home / 'secret-link')):
             with self.subTest(path=invalid), self.assertRaises(ValueError):
                 self.panel.project_directory.save(invalid)
             self.assertEqual(self.panel.project_directory.get(), original)
+        outside = self.enterContext(tempfile.TemporaryDirectory(dir='/tmp'))
+        self.assertEqual(self.panel.project_directory.save(outside), str(Path(outside).resolve()))
 
     def handler(self, authorized=True, same_origin=True):
         handler = object.__new__(self.panel.Handler)
@@ -57,8 +61,8 @@ class ProjectDirectoryTests(PanelCase):
         from contextlib import redirect_stderr
         from integrations.preferences import NetworkSettings
         path = self.home / '.config/cc-panel/projects.json'
-        (self.home / 'escape').symlink_to('/tmp')
-        for content in ('{broken', '[]', '{}', json.dumps({'directory': str(self.home / 'escape')})):
+        (self.home / 'secret-link').symlink_to(self.home / '.config/cc-panel')
+        for content in ('{broken', '[]', '{}', json.dumps({'directory': str(self.home / 'secret-link')})):
             with self.subTest(content=content):
                 path.write_text(content)
                 errors = io.StringIO()
@@ -67,7 +71,7 @@ class ProjectDirectoryTests(PanelCase):
                 self.assertEqual(settings.get(), str(self.home / 'projects'))
                 self.assertIn(str(path), errors.getvalue())
                 with self.assertRaises(ValueError):
-                    settings.save(str(self.home / 'escape'))
+                    settings.save(str(self.home / 'secret-link'))
         network = self.home / '.config/cc-panel/network.json'
         for content in ('{broken', '[["name", "x"]]', '{"name": 5}'):
             with self.subTest(content=content):

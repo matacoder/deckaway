@@ -1060,6 +1060,14 @@
     "Обновить статус": "Refresh status",
     "Проверить": "Check",
     "Папка проектов в Windows": "Windows projects folder",
-    "По умолчанию папка dev в вашем профиле Windows.": "Defaults to the dev folder in your Windows user profile."
+    "По умолчанию папка dev в вашем профиле Windows.": "Defaults to the dev folder in your Windows user profile.",
+    "Открыть папку на этом компьютере": "Open folder on this computer",
+    "имя или /полный/путь": "name or /full/path",
+    "Введите имя папки без слэшей": "Enter a folder name without slashes",
+    "/путь/к/папке или C:\\Users\\…": "/path/to/folder or C:\\Users\\…",
+    "Перейти к папке": "Go to folder",
+    "Перейти": "Go",
+    "Новая папка": "New folder",
+    "Показать в папке": "Reveal in folder"
   }
 }

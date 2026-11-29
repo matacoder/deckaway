@@ -38,14 +38,15 @@ class ProjectDirectory:
         return current
 
     def validate(self, raw):
+        from .files import _blocked
         if not isinstance(raw, str) or not raw.strip():
             raise ValueError('Project directory must be a non-empty path')
         path = self.home if raw == '~' else self.home / raw[2:] if raw.startswith('~/') else Path(raw).expanduser()
         if not path.is_absolute():
             raise ValueError('Project directory must be an absolute path or start with ~/')
         path = path.resolve()
-        if not path.is_relative_to(self.home):
-            raise ValueError('Project directory must be inside your home directory')
+        if _blocked(path, self.home):
+            raise ValueError('Эта папка хранит настройки и ключи панели и недоступна здесь')
         if path.exists() and not path.is_dir():
             raise ValueError('Project path is not a directory')
         return str(path)
@@ -84,10 +85,11 @@ class ProjectDirectory:
             self.custom = True
             return directory
 
-    def save_windows(self, raw, windows_home_linux, windows_home_label):
-        from .windows import inside_home, to_linux, to_windows
+    def save_windows(self, raw, windows_home_linux=None, windows_home_label=None):
+        from .windows import to_linux, to_windows, valid_folder
+        del windows_home_linux, windows_home_label
         with self.lock:
-            linux_path = inside_home(to_linux(raw), windows_home_linux, windows_home_label)
+            linux_path = valid_folder(to_linux(raw))
             os.makedirs(linux_path, exist_ok=True)
             win_path = to_windows(linux_path)
             payload = {'directory': self.current, 'custom': self.custom, 'windows_directory': win_path}

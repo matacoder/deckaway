@@ -44,13 +44,19 @@ function renderNewContainers(){
   containerOptions(select,hosts);
   select.value=hosts.some(m=>m.id===chosen)?chosen:"";
 }
-// Under the context: the computer the session runs on and, when another one may run containers, which one does.
+// Under the context: the computer the session runs on, its runtime, open-folder action (when local) and containers.
 function renderSessionContainers(){
   const session=cur(),hosts=session?containerHostsFor(agentOf(session)):[],select=$("session_containers");
-  // One computer and nobody marked: both names would say the obvious.
   const windows=session?.runtime==="windows";
-  $("session_where").hidden=!session||(!hosts.length&&!deckDirectory.decks.length&&!windows);
-  $("session_runtime_box").hidden=!windows;renderSessionMove();
+  const wsl=Boolean(!windows&&session&&(currentHost?.wsl||windowsOffered()));
+  const canOpen=Boolean(session&&typeof canOpenLocalFolder==="function"&&canOpenLocalFolder());
+  // One computer and nobody marked: show when there is a runtime, local open button, multiple computers, or container hosts.
+  $("session_where").hidden=!session||(!hosts.length&&!deckDirectory.decks.length&&!windows&&!wsl&&!canOpen);
+  $("session_runtime_box").hidden=!windows&&!wsl;
+  if($("session_runtime_label"))$("session_runtime_label").textContent=windows?"Windows":"Linux (WSL)";
+  if($("session_open_folder"))$("session_open_folder").hidden=!canOpen;
+  if($("s_open_folder"))$("s_open_folder").hidden=!canOpen;
+  renderSessionMove();
   $("session_computer").textContent=hereName(currentDeckName(),selectedDeck,here.found,tr);
   $("session_containers_box").hidden=!hosts.length;
   if(!hosts.length||document.activeElement===select)return;

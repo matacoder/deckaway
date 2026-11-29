@@ -255,13 +255,17 @@ class SessionTests(PanelCase):
         self.assertIsNone(self.panel.session_model("shell", sid))
         self.assertIsNone(self.panel.session_model("claude", "../escape"))
 
-    def test_project_names_and_paths_cannot_escape_home(self):
+    def test_project_names_stay_strict_and_custom_paths_allow_anywhere_except_panel_secrets(self):
         for project in ("../escape", "/tmp", "reserved.worktrees", "a..b"):
             with self.subTest(project=project), self.assertRaises(ValueError):
                 self.panel.resolve_path({"project": project}, "demo")
         outside = self.enterContext(tempfile.TemporaryDirectory())
+        self.assertEqual(self.panel.resolve_path({"path": outside}, "demo"), str(Path(outside).resolve()))
+        created = Path(outside) / "fresh-project"
+        self.assertEqual(self.panel.resolve_path({"path": str(created), "create": True}, "demo"), str(created.resolve()))
+        self.assertTrue(created.is_dir())
         with self.assertRaises(ValueError):
-            self.panel.resolve_path({"path": outside}, "demo")
+            self.panel.resolve_path({"path": str(self.home / ".config/cc-panel")}, "demo")
         inside = self.home / "safe"
         inside.mkdir()
         self.assertEqual(self.panel.resolve_path({"path": str(inside)}, "demo"), str(inside))

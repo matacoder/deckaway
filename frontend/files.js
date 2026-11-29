@@ -1,19 +1,42 @@
-// Project files of the open session: browse folders, open a text file, copy or paste into it and save.
-// The server keeps everything inside the home folder and refuses to overwrite a file changed meanwhile.
+// Project files of the open session: browse folders anywhere on the machine (except ~/.config/cc-panel),
+// open a text file, copy or paste into it and save. The server refuses to overwrite a file changed meanwhile.
 // seq: each opening and folder load gets a number; an answer for an older one (another session, a
 // folder left meanwhile) is dropped so it can never fill the dialog or decide where a new file goes.
-const files={session:null,listing:null,file:null,seq:0,error:"",path:"",picking:false,picked:new Set(),ready:null,busy:false};
+const files={session:null,listing:null,file:null,seq:0,error:"",path:"",picking:false,picked:new Set(),ready:null,busy:false,creating:false,creatingDir:false,navigating:false};
 
 function formatSize(bytes){
   return bytes<1024?bytes+" B":bytes<1048576?(bytes/1024).toFixed(1)+" KB":(bytes/1048576).toFixed(1)+" MB";
 }
-// Each folder on the way from home is one tap away instead of several "Up" taps.
+function joinFilePath(dir,name){return dir==="/"?"/"+name:dir+"/"+name}
+function displayFilePath(path,home){
+  if(/^\/mnt\/([a-z])(\/.*)?$/i.test(path||"")){
+    const m=/^\/mnt\/([a-z])(\/.*)?$/i.exec(path);
+    return m[1].toUpperCase()+":"+(m[2]||"\\").replace(/\//g,"\\");
+  }
+  return homeRelative(path,home);
+}
+// Each folder on the way is one tap away instead of several "Up" taps; works inside home, on Windows drives (/mnt/c) and from /.
+function breadcrumbParts(listing){
+  const path=listing.path||"/",home=listing.home||"";
+  if(home&&(path===home||path.startsWith(home+"/"))){
+    const rest=path===home?[]:path.slice(home.length+1).split("/");
+    return [["~",home],...rest.map((name,i)=>[name,home+"/"+rest.slice(0,i+1).join("/")])];
+  }
+  const drive=/^\/mnt\/([a-z])(\/.*)?$/i.exec(path);
+  if(drive){
+    const root="/mnt/"+drive[1].toLowerCase(),label=drive[1].toUpperCase()+":\\";
+    const rest=(drive[2]||"").split("/").filter(Boolean);
+    return [[label,root],...rest.map((name,i)=>[name,root+"/"+rest.slice(0,i+1).join("/")])];
+  }
+  const rest=path==="/"?[]:path.replace(/^\/+/,"").split("/").filter(Boolean);
+  return [["/", "/"],...rest.map((name,i)=>[name,"/"+rest.slice(0,i+1).join("/")])];
+}
 function breadcrumbs(listing){
   const nav=el("nav","files-crumbs");nav.setAttribute("aria-label",tr("Путь"));
-  const rest=listing.path===listing.home?[]:listing.path.slice(listing.home.length+1).split("/");
-  const parts=[["~",listing.home],...rest.map((name,i)=>[name,listing.home+"/"+rest.slice(0,i+1).join("/")])];
+  const parts=breadcrumbParts(listing);
+  const sep=parts[0]?.[0]?.endsWith(":\\")?"\\":"/";
   parts.forEach(([name,path],i)=>{
-    if(i)nav.append(el("span","sep","/"));
+    if(i&&!(i===1&&(parts[0][0]==="/"||parts[0][0].endsWith(":\\"))))nav.append(el("span","sep",sep));
     if(i===parts.length-1){nav.append(el("span","here",name));return}
     const link=el("button","",name);link.type="button";link.onclick=()=>loadFolder(path);nav.append(link);
   });
@@ -23,12 +46,13 @@ function homeRelative(path,home){return path===home?"~":path.startsWith(home+"/"
 function filesDirty(){return Boolean(files.file&&files.file.content!==files.file.saved)}
 
 async function startFiles(){
-  // The home folder as it was listed last time for this session stands in while it is read again.
-  dropPreview();files.session=active;files.key=sessionInfoKey();files.file=null;files.listing=knownAnswer(filesKnown,files.key);files.creating=false;
+  // The folder as it was listed last time for this session stands in while it is read again.
+  dropPreview();files.session=active;files.key=sessionInfoKey();files.file=null;files.listing=knownAnswer(filesKnown,files.key);
+  files.creating=false;files.creatingDir=false;files.navigating=false;
   await loadFolder("");
 }
 async function loadFolder(path){
-  const seq=++files.seq;files.error="";files.path=path;
+  const seq=++files.seq;files.error="";files.path=path;files.creating=false;files.creatingDir=false;files.navigating=false;
   // A folder listed before is shown at once and read again behind it.
   const known=path?knownAnswer(filesKnown,files.key+"|"+path):null;
   if(known){files.listing=known;files.file=null;renderFiles()}
@@ -91,9 +115,19 @@ async function saveFile(){
 }
 function newFile(name){
   name=name.trim();
-  if(!name||name.includes("/")||name==="."||name===".."){toast(tr("Введите имя файла без папок"));return}
+  if(!name||name.includes("/")||name.includes("\\")||name==="."||name===".."){toast(tr("Введите имя файла без папок"));return}
   const folder=files.listing.path;
-  files.creating=false;files.file={path:folder+"/"+name,content:"",saved:"",hash:null,isNew:true};renderFiles();
+  files.creating=false;files.file={path:joinFilePath(folder,name),content:"",saved:"",hash:null,isNew:true};renderFiles();
+}
+async function newFolder(name){
+  name=name.trim();
+  if(!name||name.includes("/")||name.includes("\\")||name==="."||name===".."){toast(tr("Введите имя папки без слэшей"));return}
+  const target=joinFilePath(files.listing.path,name);
+  try{
+    await api("/api/file_mkdir",{path:target});
+    files.creatingDir=false;
+    await loadFolder(files.listing.path);
+  }catch(e){if(e.message!==STALE)toast(e.message)}
 }
 function fileButton(label,cls,run,icon){
   const b=el("button",cls,...(icon?[svgIcon(icon)]:[]),el("span","",label));b.type="button";b.onclick=run;return b;
@@ -106,24 +140,47 @@ function renderFiles(){
   if(files.file)return renderEditor(box,listing);
   const crumbs=el("div","files-path",breadcrumbs(listing));
   if(listing.parent)crumbs.prepend(fileButton(tr("Вверх"),"files-up",()=>loadFolder(listing.parent),"arrow-up"));
+  const inHome=Boolean(listing.home)&&(listing.path===listing.home||listing.path.startsWith(listing.home+"/"));
+  if(listing.home&&!inHome)crumbs.append(fileButton("~","files-up",()=>loadFolder(listing.home)));
+  if(typeof canOpenLocalFolder==="function"&&canOpenLocalFolder()){
+    crumbs.append(fileButton(tr("Открыть"),"files-up files-open-local",()=>openLocalFolder(listing.path),"external"));
+  }
+  let inlineForm=null;
+  if(files.navigating){
+    inlineForm=el("form","files-new");
+    const input=el("input","");input.type="text";input.value=displayFilePath(listing.path,listing.home);
+    input.placeholder=tr("/путь/к/папке или C:\\Users\\…");
+    input.setAttribute("autocapitalize","none");input.setAttribute("autocorrect","off");input.spellcheck=false;input.setAttribute("aria-label",tr("Перейти к папке"));
+    const go=()=>{const target=input.value.trim();if(target)loadFolder(target)};
+    inlineForm.append(input,fileButton(tr("Перейти"),"",go));
+    inlineForm.onsubmit=e=>{e.preventDefault();go()};
+    setTimeout(()=>{input.focus();input.select()},0);
+  }else crumbs.append(fileButton(tr("Путь"),"files-up files-goto",()=>{files.navigating=true;files.creating=false;files.creatingDir=false;renderFiles()},"pencil"));
+  if(files.creatingDir){
+    inlineForm=el("form","files-new");
+    const input=el("input","");input.type="text";input.placeholder=tr("Новая папка");
+    input.setAttribute("autocapitalize","none");input.setAttribute("autocorrect","off");input.spellcheck=false;input.setAttribute("aria-label",tr("Новая папка"));
+    inlineForm.append(input,fileButton(tr("Создать"),"",()=>newFolder(input.value),"plus"));
+    inlineForm.onsubmit=e=>{e.preventDefault();newFolder(input.value)};
+    setTimeout(()=>input.focus(),0);
+  }else crumbs.append(fileButton(tr("Папка"),"files-up files-add-dir",()=>{files.creatingDir=true;files.creating=false;files.navigating=false;renderFiles()},"folder"));
   // Creating a file is occasional: a small button in the path row, the name field only once asked for.
-  let create;
   if(files.creating){
-    create=el("form","files-new");
+    inlineForm=el("form","files-new");
     const input=el("input","");input.type="text";input.placeholder=tr("Новый файл");
     input.setAttribute("autocapitalize","none");input.setAttribute("autocorrect","off");input.spellcheck=false;input.setAttribute("aria-label",tr("Новый файл"));
-    create.append(input,fileButton(tr("Создать"),"",()=>newFile(input.value),"plus"));
-    create.onsubmit=e=>{e.preventDefault();newFile(input.value)};
+    inlineForm.append(input,fileButton(tr("Создать"),"",()=>newFile(input.value),"plus"));
+    inlineForm.onsubmit=e=>{e.preventDefault();newFile(input.value)};
     setTimeout(()=>input.focus(),0);
-  }else crumbs.append(fileButton(tr("Файл"),"files-up files-add",()=>{files.creating=true;renderFiles()},"plus"));
-  const paths=listing.entries.filter(entry=>!entry.dir).map(entry=>listing.path+"/"+entry.name);
+  }else crumbs.append(fileButton(tr("Файл"),"files-up files-add",()=>{files.creating=true;files.creatingDir=false;files.navigating=false;renderFiles()},"plus"));
+  const paths=listing.entries.filter(entry=>!entry.dir).map(entry=>joinFilePath(listing.path,entry.name));
   // Picks belong to the folder on screen: another folder starts with none.
   files.picked=new Set(paths.filter(path=>files.picked.has(path)));
   if(paths.length)crumbs.append(fileButton(files.picking?tr("Готово"):tr("Выбрать"),"files-up files-pick-toggle",()=>{
     files.picking=!files.picking;files.picked.clear();files.ready=null;renderFiles()},"check"));
   const list=el("div","files-list");
   for(const entry of listing.entries){
-    const path=listing.path+"/"+entry.name;
+    const path=joinFilePath(listing.path,entry.name);
     if(files.picking&&!entry.dir){
       const picked=files.picked.has(path);
       const row=fileButton(entry.name,"files-row files-pickable"+(picked?" picked":""),()=>{
@@ -142,7 +199,7 @@ function renderFiles(){
   }
   if(!listing.entries.length)list.append(el("p","files-empty",tr("Папка пуста")));
   if(listing.truncated)list.append(el("p","files-empty",tr("Показаны первые 2000 элементов")));
-  box.append(...[crumbs,create,list,files.picking&&paths.length?pickBar(paths):null].filter(Boolean));
+  box.append(...[crumbs,inlineForm,list,files.picking&&paths.length?pickBar(paths):null].filter(Boolean));
 }
 
 // Several files at once, never zipped: shared together (the phone's sheet saves pictures to Photos or sends
@@ -208,7 +265,10 @@ async function downloadPicked(){
 // layout jumping. Editing is a separate step, and a new file starts in it.
 function renderEditor(box,listing){
   const file=files.file,name=file.path.split("/").pop();
-  const head=el("div","files-path",fileButton(tr("К папке"),"files-up",leaveFile,"arrow-up"),el("code","",homeRelative(file.path,listing.home)));
+  const head=el("div","files-path",fileButton(tr("К папке"),"files-up",leaveFile,"arrow-up"),el("code","",displayFilePath(file.path,listing.home)));
+  if(!file.isNew&&typeof canOpenLocalFolder==="function"&&canOpenLocalFolder()){
+    head.append(fileButton(tr("Показать в папке"),"files-up files-open-local",()=>openLocalFolder(file.path),"external"));
+  }
   applyCodeFont();
   if(file.preview)return renderPreview(box,head,file);
   if(file.download){box.append(head,el("p","files-empty",file.error),el("div","acts",fileButton(tr("Скачать"),"pri",()=>downloadFile(null,file.path))));return}
@@ -348,4 +408,4 @@ async function copyText(text){
   if(execCopy(text,document))toast(tr("Скопировано: {0} симв.",[text.length]),"success");else toast(tr("Браузер запретил копирование"));
 }
 
-if(typeof module!=="undefined")module.exports={formatSize,homeRelative,fileMatches,shareType};
+if(typeof module!=="undefined")module.exports={formatSize,homeRelative,displayFilePath,joinFilePath,breadcrumbParts,fileMatches,shareType};

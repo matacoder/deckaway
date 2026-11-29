@@ -31,12 +31,31 @@ class FileBrowserTests(unittest.TestCase):
             with self.subTest(path=path), self.assertRaisesRegex(ValueError, 'ключи панели'):
                 F.listing(self.home, path) if path.endswith('panel') else F.read_text(self.home, path)
 
-    def test_nothing_outside_home_is_reachable_even_through_symlinks(self):
-        (self.project / 'escape').symlink_to('/etc')
-        self.assertNotIn('escape', [e['name'] for e in F.listing(self.home, str(self.project))['entries']])
-        for path in ('/etc/passwd', str(self.project / 'escape/passwd'), str(self.home / '..'), ''):
-            with self.subTest(path=path), self.assertRaises(ValueError):
-                F.read_text(self.home, path)
+    def test_paths_outside_home_and_symlinks_are_reachable_except_panel_secrets(self):
+        outside = tempfile.TemporaryDirectory(dir='/tmp')
+        self.addCleanup(outside.cleanup)
+        outside_dir = Path(outside.name).resolve()
+        (outside_dir / 'notes.txt').write_text('outside ok\n')
+        (self.project / 'linked').symlink_to(outside_dir)
+        (self.project / 'secret-link').symlink_to(self.home / '.config/cc-panel')
+        names = [e['name'] for e in F.listing(self.home, str(self.project))['entries']]
+        self.assertIn('linked', names)
+        self.assertNotIn('secret-link', names)
+        self.assertEqual(F.read_text(self.home, str(outside_dir / 'notes.txt'))['content'], 'outside ok\n')
+        self.assertEqual(F.read_text(self.home, str(self.project / 'linked/notes.txt'))['content'], 'outside ok\n')
+        # Parent navigation reaches all the way up to filesystem root.
+        at_home = F.listing(self.home, str(self.home))
+        self.assertEqual(at_home['parent'], str(self.home.parent))
+        at_root = F.listing(self.home, '/')
+        self.assertIsNone(at_root['parent'])
+        # Creating a folder works anywhere outside ~/.config/cc-panel.
+        made = F.make_dir(self.home, str(outside_dir / 'sub'))
+        self.assertTrue(Path(made['path']).is_dir())
+        with self.assertRaises(FileExistsError):
+            F.make_dir(self.home, str(outside_dir / 'sub'))
+        for bad in (str(self.project / 'secret-link/env'), str(self.home / '.config/cc-panel/sub'), 'relative/path', ''):
+            with self.subTest(path=bad), self.assertRaises(ValueError):
+                F.make_dir(self.home, bad) if bad.endswith('/sub') else F.read_text(self.home, bad)
 
     def test_text_is_read_and_binary_or_large_files_are_refused(self):
         data = F.read_text(self.home, str(self.project / '.env'))
@@ -63,11 +82,16 @@ class FileBrowserTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '10 МБ'):
             F.read_preview(self.home, str(self.project / 'huge.pdf'))
 
-    def test_any_file_downloads_except_the_panel_settings_files_outside_home_and_huge_ones(self):
+    def test_any_file_downloads_except_the_panel_settings_and_huge_ones(self):
         (self.project / 'plan.zip').write_bytes(b'PK\x03\x04\x00')
         self.assertEqual(F.read_download(self.home, str(self.project / 'plan.zip')), ('plan.zip', b'PK\x03\x04\x00'))
-        (self.project / 'escape').symlink_to('/etc')
-        for path in (str(self.home / '.config/cc-panel/env'), '/etc/passwd', str(self.project / 'escape/passwd'), str(self.project)):
+        outside = tempfile.TemporaryDirectory(dir='/tmp')
+        self.addCleanup(outside.cleanup)
+        ext = Path(outside.name).resolve() / 'ext.bin'
+        ext.write_bytes(b'EXT')
+        self.assertEqual(F.read_download(self.home, str(ext)), ('ext.bin', b'EXT'))
+        (self.project / 'secret-link').symlink_to(self.home / '.config/cc-panel')
+        for path in (str(self.home / '.config/cc-panel/env'), str(self.project / 'secret-link/env'), str(self.project)):
             with self.subTest(path=path), self.assertRaises((ValueError, FileNotFoundError)):
                 F.read_download(self.home, path)
         with patch.object(F, 'MAX_DOWNLOAD', 4), self.assertRaisesRegex(ValueError, '40 МБ'):
@@ -174,5 +198,7 @@ class PanelFileTests(PanelCase):
         self.panel.tmux = Mock(return_value=home + '/projects/demo\n')
         data = self.panel.file_payload({'name': ['demo'], 'path': ['plans/db.md']})
         self.assertEqual((data['path'], data['content']), (str(Path(home, 'projects/demo/plans/db.md').resolve()), '# Plan\n'))
-        with self.assertRaisesRegex(ValueError, 'только внутри домашней папки'):
-            self.panel.file_payload({'name': ['demo'], 'path': ['../../../etc/passwd']})
+        Path(home, '.config/cc-panel').mkdir(parents=True, exist_ok=True)
+        Path(home, '.config/cc-panel/env').write_text('PANEL_PASSWORD=secret\n')
+        with self.assertRaisesRegex(ValueError, 'ключи панели'):
+            self.panel.file_payload({'name': ['demo'], 'path': ['../../.config/cc-panel/env']})

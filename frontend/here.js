@@ -10,6 +10,25 @@ function hereCandidates(network,decks){
 }
 // A computer's name as lists show it. Pure for tests.
 function hereName(name,id,found,translate){return found===id?name+" · "+translate("этот компьютер"):name}
+function isLoopbackHost(){
+  return typeof location!=="undefined"&&["127.0.0.1","localhost","[::1]"].includes(location.hostname);
+}
+function isOnSelectedComputer(){
+  if(typeof isMobile==="function"&&isMobile())return false;
+  if(typeof isTouch==="function"&&isTouch())return false;
+  const target=typeof selectedDeck==="string"?selectedDeck:"";
+  if(here.found!==undefined&&here.found!==null)return here.found===target;
+  return !target&&isLoopbackHost();
+}
+function canOpenLocalFolder(){
+  return isOnSelectedComputer()&&typeof currentHost!=="undefined"&&currentHost?.can_open_folder===true;
+}
+async function openLocalFolder(path,session){
+  try{
+    const body=path?{path}:{name:session||active};
+    await api("/api/open_folder",body);
+  }catch(e){if(e.message!==STALE)toast(e.message)}
+}
 async function askHere(candidate){
   const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),1500);
   try{
@@ -19,10 +38,14 @@ async function askHere(candidate){
   }catch(e){return false}  // No panel here, or the browser does not let a public page ask this machine.
   finally{clearTimeout(timer)}
 }
-// Asked once per page: the answer does not change while it is open. With one computer there is nothing to
-// tell apart, and no reason for the browser's "local network" question.
+// Asked once per page: the answer does not change while it is open. With one computer over HTTPS there is
+// nothing to tell apart and no reason for Chrome's "local network" prompt; localhost or plain HTTP still checks.
 function findHere(network,decks){
-  if(here.found!==undefined||!decks?.length||isMobile()||isTouch())return Promise.resolve(here.found??null);
+  if(here.found!==undefined||isMobile()||isTouch())return Promise.resolve(here.found??null);
+  if(!decks?.length){
+    if(isLoopbackHost()){here.found="";return Promise.resolve("")}
+    if(typeof location!=="undefined"&&location.protocol!=="http:"){here.found=manualHere();return Promise.resolve(here.found)}
+  }
   here.asking=here.asking||(async()=>{
     const candidates=hereCandidates(network,decks),answers=await Promise.all(candidates.map(askHere));
     const index=answers.indexOf(true);
@@ -49,4 +72,4 @@ function setManualHere(id){
   here.found=id;
 }
 
-if(typeof module!=="undefined")module.exports={hereCandidates,hereName};
+if(typeof module!=="undefined")module.exports={hereCandidates,hereName,isOnSelectedComputer};

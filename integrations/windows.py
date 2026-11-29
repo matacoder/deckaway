@@ -52,13 +52,36 @@ FRESH_PATH = ("$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine
 # Programs Windows can start by themselves: npm also leaves a .ps1, which the default execution policy refuses,
 # and an extensionless shell script, which PowerShell lists as an application but Windows only offers to open.
 RUNNABLE = "Where-Object { $_.Extension -in '.exe','.cmd','.bat' }"
-PROBE = (FRESH_PATH + "; $found = @(foreach ($p in @(@('claude','claude'),@('codex','codex'),@('antigravity','agy'))) { "
-         "if (Get-Command $p[1] -CommandType Application -ErrorAction SilentlyContinue | " + RUNNABLE + ") { $p[0] } }); "
-         "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+PROBE = ("$ProgressPreference = 'SilentlyContinue'; " + FRESH_PATH +
+         "; $map = [ordered]@{claude='claude'; codex='codex'; antigravity='agy'}; "
+         "$found = @(foreach ($k in $map.Keys) { "
+         "if (Get-Command $map[$k] -CommandType Application -ErrorAction SilentlyContinue | " + RUNNABLE + ") { $k } }); "
+         "try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}; "
          "$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole("
          "[Security.Principal.WindowsBuiltInRole]::Administrator); "
-         "@{version = $PSVersionTable.PSVersion.ToString(); home = $env:USERPROFILE; agents = $found; admin = $admin} | "
-         "ConvertTo-Json -Compress")
+         "$json = @{version = $PSVersionTable.PSVersion.ToString(); home = $env:USERPROFILE; agents = $found; admin = $admin} | "
+         "ConvertTo-Json -Compress; "
+         "'DECKAWAY_B64:' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))")
+
+
+def parse_probe_output(stdout):
+    """Parse PROBE stdout: supports ASCII-safe DECKAWAY_B64:<base64> and plain JSON lines (BOM-safe)."""
+    if isinstance(stdout, bytes):
+        stdout = stdout.decode('utf-8', 'replace')
+    for line in reversed((stdout or '').splitlines()):
+        text = line.strip().lstrip('\ufeff')
+        if not text:
+            continue
+        if 'DECKAWAY_B64:' in text:
+            payload = text.split('DECKAWAY_B64:', 1)[1].strip()
+            data = json.loads(base64.b64decode(payload).decode('utf-8'))
+            if isinstance(data, dict):
+                return data
+        if text.startswith('{'):
+            data = json.loads(text)
+            if isinstance(data, dict):
+                return data
+    return None
 
 
 def in_wsl():
@@ -232,6 +255,15 @@ def agent_signed_in(agent, home):
     return False
 
 
+def valid_folder(path):
+    """Validate that a Linux path is a valid folder on a Windows drive (any drive, not only C:\\Users)."""
+    if not isinstance(path, str) or not DRIVE.match(path):
+        raise ValueError('Папка сессии не на диске Windows')
+    if os.path.islink(path) or (os.path.exists(path) and not os.path.isdir(path)):
+        raise ValueError('Это не папка')
+    return path
+
+
 def inside_home(path, home, label):
     """Validate that a Linux path stays inside the Windows user's folder, never escaping through symlinks."""
     if not home or not (path == home or path.startswith(home + '/')):
@@ -249,16 +281,16 @@ def inside_home(path, home, label):
 
 
 def projects_root(home, windows_home, saved=None, create=True):
-    """The default Windows projects folder (C:\\Users\\<user>\\dev, or a saved folder inside home).
+    """The default Windows projects folder (C:\\Users\\<user>\\dev, or any saved folder on a Windows drive).
     Returns (linux_path, windows_path), creating the default dev folder when the Windows home exists."""
-    if not home or not windows_home:
-        return None, None
     if isinstance(saved, str) and saved.strip():
         try:
-            linux_path = inside_home(to_linux(saved), home, windows_home)
+            linux_path = valid_folder(to_linux(saved))
             return linux_path, to_windows(linux_path)
         except ValueError:
             pass
+    if not home or not windows_home:
+        return None, None
     linux_path = os.path.join(home, 'dev')
     if create and os.path.isdir(home) and not os.path.lexists(linux_path):
         try:
@@ -362,12 +394,13 @@ class Windows:
         env = {**os.environ, **({'WSL_INTEROP': socket} if socket else {})}
         try:
             done = self.run([program, '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded(PROBE)],
-                            input='', capture_output=True, text=True, timeout=30, env=env)
-            data = json.loads(done.stdout.strip().splitlines()[-1]) if done.returncode == 0 and done.stdout.strip() else None
+                            input='', capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30, env=env)
+            data = parse_probe_output(done.stdout) if done.returncode == 0 else None
         except (OSError, ValueError, IndexError, subprocess.SubprocessError) as error:
             return {'available': True, 'ready': False, 'error': f'{type(error).__name__} while starting PowerShell'}
         if not isinstance(data, dict):
-            vsock = 'UtilBindVsock' in (done.stderr or '')
+            stderr = done.stderr.decode('utf-8', 'replace') if isinstance(done.stderr, bytes) else (done.stderr or '')
+            vsock = 'UtilBindVsock' in stderr
             return {'available': True, 'ready': False, 'error': 'WSL could not start Windows programs (WSL interop)'
                     if vsock else f'PowerShell exited with code {done.returncode}'}
         agents = data.get('agents') or []
@@ -382,11 +415,11 @@ class Windows:
             return self.found[1].get('home') if self.found else None
 
     def folder(self, text):
-        """A folder for a new session: inside the Windows user's folder, made if missing."""
+        """A folder for a new session on any mounted Windows drive, made if missing."""
         status = self.status()
         if not status.get('ready'):
             raise ValueError(f"Windows недоступен с этого компьютера: {status.get('error') or 'not WSL'}")
-        path = inside_home(to_linux(text), status.get('home'), status.get('windows_home'))
+        path = valid_folder(to_linux(text))
         os.makedirs(path, exist_ok=True)
         return path
 

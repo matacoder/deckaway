@@ -507,7 +507,7 @@ def opt(name, key):
     return out or None
 
 
-WINDOWS_PROJECT_RE = re.compile(r'^/mnt/[a-z]/Users/[^/]+/(?:dev|projects)/([^/]+)', re.I)
+WINDOWS_PROJECT_RE = re.compile(r'^/mnt/[a-z]/(?:Users/[^/]+/(?:(?:dev|projects)/)?|(?:dev|projects)/)([^/]+)', re.I)
 
 
 def session_group(path):
@@ -515,13 +515,13 @@ def session_group(path):
     win_home = windows_service().home()
     if win_home:
         roots.update({os.path.join(win_home, 'dev'), os.path.join(win_home, 'projects'), win_home})
-        saved = project_directory.get_windows()
-        if saved:
-            from integrations.windows import to_linux
-            try:
-                roots.add(to_linux(saved))
-            except ValueError:
-                pass
+    saved = project_directory.get_windows()
+    if saved:
+        from integrations.windows import to_linux
+        try:
+            roots.add(to_linux(saved))
+        except ValueError:
+            pass
     for root in sorted(roots, key=len, reverse=True):
         root = root.rstrip(os.sep)
         if path.startswith(root + os.sep):
@@ -814,14 +814,33 @@ def add_worktree(repo, project, name, branch):
 
 
 def resolve_path(d, name):
-    """Either an existing folder under $HOME ("path") or ~/projects/<project> (+clone, +worktree)."""
-    home = os.path.realpath(os.path.expanduser("~"))
+    """Either any folder outside ~/.config/cc-panel ("path") or <projects>/<project> (+clone, +worktree)."""
+    from pathlib import Path
+    from integrations.files import _blocked
+    home = Path(os.path.realpath(os.path.expanduser("~")))
     if d.get("path"):
-        if not isinstance(d["path"], str):
+        raw = d["path"]
+        if not isinstance(raw, str) or not raw.strip() or "\x00" in raw:
             raise ValueError("неверный путь проекта")
-        path = os.path.realpath(d["path"])
-        if not (path == home or path.startswith(home + os.sep)) or not os.path.isdir(path):
-            raise ValueError("папка должна существовать и быть внутри домашнего каталога")
+        raw = normalize_fs_path(raw.strip())
+        expanded = str(home) if raw == "~" else str(home / raw[2:]) if raw.startswith("~/") else os.path.expanduser(raw)
+        if not os.path.isabs(expanded):
+            raise ValueError("укажите полный путь к папке (начинающийся с / или ~)")
+        path = os.path.realpath(expanded)
+        if _blocked(Path(path), home):
+            raise ValueError("Эта папка хранит настройки и ключи панели и недоступна здесь")
+        if os.path.exists(path):
+            if not os.path.isdir(path):
+                raise ValueError("Это не папка")
+        elif d.get("create"):
+            try:
+                os.makedirs(path, exist_ok=True)
+            except PermissionError:
+                raise ValueError("Нет прав на создание этой папки") from None
+            except OSError:
+                raise ValueError("Не удалось создать папку") from None
+        else:
+            raise ValueError("Папка не найдена")
         return path
     project = d.get("project") or name
     if not isinstance(project, str) or not PROJ_RE.fullmatch(project) or ".." in project or project.endswith(".worktrees"):
@@ -2668,6 +2687,15 @@ def file_errors(work):
         raise ValueError("Файл или папка недоступны") from None  # e.g. a name longer than the file system allows
 
 
+def normalize_fs_path(path):
+    """Accept Windows drive paths (C:\\...) in file and folder operations by translating them to /mnt/<drive>/..."""
+    if isinstance(path, str) and path.strip():
+        from integrations.windows import WINDOWS, to_linux
+        if WINDOWS.match(path.strip()):
+            return to_linux(path)
+    return path
+
+
 def file_extra_roots(path=None):
     home = windows_service().home()
     if not home and isinstance(path, str) and path.startswith("/mnt/"):
@@ -2677,7 +2705,8 @@ def file_extra_roots(path=None):
 
 def files_payload(query):
     from integrations import files
-    path = query.get("path", [""])[0] or session_folder(query.get("name", [""])[0])
+    raw = query.get("path", [""])[0]
+    path = normalize_fs_path(raw) if raw else session_folder(query.get("name", [""])[0])
     return file_errors(lambda: files.listing(os.path.expanduser("~"), path, extra_roots=file_extra_roots(path)))
 
 
@@ -2689,7 +2718,7 @@ def file_payload(query):
 
 def file_preview_payload(query):
     from integrations import files
-    path = query.get("path", [""])[0]
+    path = normalize_fs_path(query.get("path", [""])[0])
     return file_errors(lambda: files.read_preview(os.path.expanduser("~"), path, extra_roots=file_extra_roots(path)))
 
 
@@ -2703,9 +2732,9 @@ def screen_path(query):
     """A path from the session screen may be relative to where its agent works."""
     name, path = query.get("name", [""])[0], query.get("path", [""])[0]
     if isinstance(path, str) and path:
-        from integrations.windows import WINDOWS, to_linux
-        if WINDOWS.match(path.strip()):
-            return to_linux(path)
+        translated = normalize_fs_path(path)
+        if translated != path:
+            return translated
         if name and not path.startswith(("/", "~")):
             session_folder(name)  # Checks the session exists.
             cwd = tmux("display-message", "-p", "-t", f"={PREFIX}{name}:", "#{pane_current_path}", check=False).strip()
@@ -2730,9 +2759,29 @@ def action_file_save(d):
     expected = d.get("hash")
     if expected is not None and not isinstance(expected, str):
         raise ValueError("Неверная версия файла")
-    path = d.get("path")
+    path = normalize_fs_path(d.get("path"))
     return file_errors(lambda: files.save_text(os.path.expanduser("~"), path, d.get("content"), expected,
                                                extra_roots=file_extra_roots(path)))
+
+
+def action_file_mkdir(d):
+    from integrations import files
+    path = normalize_fs_path(d.get("path"))
+    return file_errors(lambda: files.make_dir(os.path.expanduser("~"), path))
+
+
+def action_open_folder(d):
+    from integrations import local_open
+    raw = d.get("path")
+    path = normalize_fs_path(raw) if isinstance(raw, str) and raw.strip() else session_folder(d.get("name", ""))
+    return file_errors(lambda: local_open.open_path(os.path.expanduser("~"), path))
+
+
+def host_capabilities():
+    from integrations import local_open, windows
+    wsl = windows.in_wsl()
+    platform = "macos" if sys.platform == "darwin" else ("wsl" if wsl else "linux")
+    return {"platform": platform, "wsl": wsl, "can_open_folder": local_open.supported()}
 
 
 _feature_groups = None
@@ -3031,7 +3080,8 @@ def action_git_fetch(d):
     return git.fetch(session_folder(d.get("name")))
 
 
-ACTIONS.update(file_save=action_file_save, git_group=action_git_group, git_fetch=action_git_fetch,
+ACTIONS.update(file_save=action_file_save, file_mkdir=action_file_mkdir, open_folder=action_open_folder,
+               git_group=action_git_group, git_fetch=action_git_fetch,
                telegram_config=lambda d: {'telegram': telegram_service().save(d)},
                telegram_pair=lambda d: {'telegram': telegram_service().pair()},
                answer=action_answer, fetch_picture=pictures.action,
@@ -3515,7 +3565,7 @@ class Handler(BaseHTTPRequestHandler):
         if parsed.path == "/api/sessions":
             preview_name = parse_qs(parsed.query).get("preview", [None])[0]
             revision = parse_qs(parsed.query).get("preview_revision", [None])[0]
-            return self.send_json(200, {"sessions": list_sessions(preview_name, revision)})
+            return self.send_json(200, {"sessions": list_sessions(preview_name, revision), "host": host_capabilities()})
         if parsed.path == "/api/board":
             # Through a gateway the page's language cookie stays behind, so the page names it.
             query = parse_qs(parsed.query)
@@ -4169,15 +4219,15 @@ def project_folders(root):
 
 def windows_project_folders():
     """Folders in the Windows projects directory (C:\\Users\\<user>\\dev by default) plus recent Windows
-    session folders inside the Windows home, sorted by last work."""
-    from integrations.windows import inside_home, to_windows
+    session folders on any Windows drive, sorted by last work."""
+    from integrations.windows import to_windows
     service = windows_service()
     saved = project_directory.get_windows()
     linux_root, win_root = service.projects_dir(saved=saved, create=True)
     if not linux_root or not win_root:
         return [], ""
     status = service.status(saved_projects=saved)
-    home, win_home = status.get("home"), status.get("windows_home") or ""
+    win_home = status.get("windows_home") or ""
     by_key = {}
     if os.path.isdir(linux_root):
         for item in project_folders(linux_root):
@@ -4200,11 +4250,7 @@ def windows_project_folders():
         pass
     skip_keys = {win_home.rstrip("\\").lower(), win_root.rstrip("\\").lower()}
     for raw_path, stamp in recent:
-        if not isinstance(raw_path, str) or not os.path.isdir(raw_path):
-            continue
-        try:
-            inside_home(raw_path, home, win_home)
-        except ValueError:
+        if not isinstance(raw_path, str) or os.path.islink(raw_path) or not os.path.isdir(raw_path):
             continue
         win_path = to_windows(raw_path)
         if not win_path:

@@ -2,6 +2,13 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 1.96.0
+
+- Windows PowerShell probe: fixed `UnicodeDecodeError while starting PowerShell` on non-English Windows (CP866/CP1251 stderr or BOM/console-encoding errors) by decoding subprocess output with `errors='replace'`, avoiding nested-array unrolling in the agent check, and emitting ASCII-safe base64 UTF-8 JSON (`DECKAWAY_B64:`).
+- Filesystem freedom: the file browser, project directory setting, new-session paths, and Windows sessions are no longer restricted to the home directory (or `C:\Users\<user>`); any folder the OS user can access (`/opt`, `/Volumes`, `/mnt/d`, `D:\...`, symlinks, etc.) can be browsed, created, or opened in a session while `~/.config/cc-panel` remains strictly blocked. The file browser now navigates all the way to `/`, supports Windows drive breadcrumbs (`C:\`), jumping to any path, and creating new folders (`/api/file_mkdir`).
+- Open folder on this computer: when the browser is on the same computer as the selected panel (`here.js` + `integrations/local_open.py`, `/api/open_folder`), an "Open folder" button in the status bar, session menu, and file browser (plus "Reveal in folder" when viewing a file) opens the directory directly in Finder (macOS), Windows File Explorer (WSL `explorer.exe`), or `xdg-open` (Linux desktop).
+- Clearer session runtime & path display: sessions running in Windows now show a `Windows` badge and real Windows paths (`C:\Users\...` instead of `/mnt/c/...`) in the header, sidebar, and tooltips; sessions on WSL hosts clearly distinguish `Windows` vs `WSL`, and duplicating a Windows session preserves its Windows runtime and folder.
+
 ## 1.95.0
 
 - Windows (PowerShell) sessions: added Antigravity CLI (`agy`) support (detection, launch, `--continue` resume, `--dangerously-skip-permissions`, install and sign-in via PowerShell from both the new session dialog and Settings → Agents), defaulted Windows projects to `C:\Users\<user>\dev` (auto-created and configurable in Settings → General), showed the searchable list of Windows `dev` folders and recent Windows projects in the new session dialog, remembered the chosen Windows/WSL runtime per computer, grouped Windows sessions by project folder, and enabled the file browser for files inside the Windows user folder.

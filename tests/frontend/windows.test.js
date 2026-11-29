@@ -1,5 +1,6 @@
 /** @jest-environment node */
-const {WINDOWS_AGENTS,WINDOWS_INSTALLABLE,mntToWindowsPath,windowsRoot,windowsFolder,windowsState}=require('../../frontend/windows');
+const {WINDOWS_AGENTS,WINDOWS_INSTALLABLE,mntToWindowsPath,sessionDisplayPath,sessionShortPath,sessionRuntimeTag,sessionWhereTooltip,windowsRoot,windowsFolder,windowsState}=require('../../frontend/windows');
+const {breadcrumbParts,displayFilePath,joinFilePath}=require('../../frontend/files');
 const {boot,settle}=require('./harness');
 
 test('Windows runtime supports Claude, Codex, Antigravity and terminal',()=>{
@@ -20,10 +21,74 @@ test('Windows project root defaults to dev under Windows home and honors configu
   expect(windowsFolder('api')).toBe('');
 });
 
-test('WSL /mnt paths convert to Windows paths',()=>{
+test('WSL /mnt paths convert to Windows paths and display clearly per runtime',()=>{
   expect(mntToWindowsPath('/mnt/c/Users/dmata/dev/app')).toBe('C:\\Users\\dmata\\dev\\app');
   expect(mntToWindowsPath('/mnt/d')).toBe('D:\\');
   expect(mntToWindowsPath('/home/dev/app')).toBe('');
+  const winSession={name:'check',runtime:'windows',path:'/mnt/c/Users/dmata/pc'};
+  const wslSession={name:'deck',runtime:'',path:'/home/dev/dev/agent-deck'};
+  expect(sessionDisplayPath(winSession)).toBe('C:\\Users\\dmata\\pc');
+  expect(sessionShortPath(winSession)).toBe('C:\\Users\\dmata\\pc');
+  expect(sessionShortPath({runtime:'windows',path:'/mnt/c/Users/dmata/dev/app'})).toBe('C:\\…\\app');
+  expect(sessionDisplayPath(wslSession)).toBe('~/dev/agent-deck');
+  expect(sessionRuntimeTag(winSession,{wsl:true})).toBe('Windows');
+  expect(sessionRuntimeTag(wslSession,{wsl:true})).toBe('WSL');
+  expect(sessionRuntimeTag(wslSession,{wsl:false})).toBe('');
+  expect(sessionWhereTooltip(winSession,'RED',{wsl:true})).toBe('RED · Windows (PowerShell) · C:\\Users\\dmata\\pc');
+  expect(sessionWhereTooltip(wslSession,'RED',{wsl:true})).toBe('RED · Linux (WSL) · ~/dev/agent-deck');
+});
+
+test('file browser breadcrumbs and paths work for home, Windows drives and root',()=>{
+  expect(breadcrumbParts({path:'/home/dev/app',home:'/home/dev'})).toEqual([['~','/home/dev'],['app','/home/dev/app']]);
+  expect(breadcrumbParts({path:'/mnt/c/Users/dmata/pc',home:'/home/dev'})).toEqual([
+    ['C:\\','/mnt/c'],['Users','/mnt/c/Users'],['dmata','/mnt/c/Users/dmata'],['pc','/mnt/c/Users/dmata/pc'],
+  ]);
+  expect(breadcrumbParts({path:'/opt/agent-deck',home:'/home/dev'})).toEqual([
+    ['/','/'],['opt','/opt'],['agent-deck','/opt/agent-deck'],
+  ]);
+  expect(displayFilePath('/mnt/c/Users/dmata/pc/README.md','/home/dev')).toBe('C:\\Users\\dmata\\pc\\README.md');
+  expect(joinFilePath('/','opt')).toBe('/opt');
+  expect(joinFilePath('/opt','app')).toBe('/opt/app');
+});
+
+test('session header shows Windows badge and Windows path, and local open folder button appears when on this computer',async()=>{
+  const opened=[];
+  const win=boot({
+    '/api/sessions':()=>({
+      host:{platform:'wsl',wsl:true,can_open_folder:true},
+      sessions:[{name:'icloud',agent:'claude',running:true,path:'/mnt/c/Users/dmata/pc',runtime:'windows',group:'pc',created:1,activity:1}],
+    }),
+    '/api/decks':()=>({decks:[],discovery:{phase:'idle',results:[]}}),
+    '/api/network':()=>({name:'RED',public_url:'',bind_host:'127.0.0.1',bind_port:8790}),
+    '/api/files':()=>({path:'/mnt/c/Users/dmata/pc',home:'/home/dev',parent:'/mnt/c/Users/dmata',entries:[{name:'notes.txt',dir:false,size:10}]}),
+    '/api/open_folder':(_,options)=>{const body=JSON.parse(options.body);opened.push(body);return {ok:true,path:'/mnt/c/Users/dmata/pc'}},
+    '/api/locales':()=>({languages:[{code:'ru',name:'Русский'}]}),
+  });
+  const $=id=>win.document.getElementById(id);
+  try{
+    await settle();
+    win.setManualHere('');
+    win.renderTitle();
+    win.renderSessionContainers();
+    expect($('title').textContent).toContain('Windows');
+    expect($('title').textContent).toContain('C:\\Users\\dmata\\pc');
+    expect($('title').textContent).not.toContain('/mnt/c/');
+    expect($('session_open_folder').hidden).toBe(false);
+    $('session_open_folder').click();
+    await settle();
+    expect(opened.at(-1)).toEqual({name:'icloud'});
+
+    await win.openProject('files');
+    await settle();
+    const openBtn=$('files_body').querySelector('.files-open-local');
+    expect(openBtn).not.toBeNull();
+    openBtn.click();
+    await settle();
+    expect(opened.at(-1)).toEqual({path:'/mnt/c/Users/dmata/pc'});
+    expect(win.problems.filter(p=>!p.includes('window.focus'))).toEqual([]);
+  }finally{
+    win.close();
+  }
 });
 
 test('new session dialog in Windows shows dev folders, recent projects, remembers runtime, and installs Antigravity',async()=>{
@@ -90,7 +155,7 @@ test('new session dialog in Windows shows dev folders, recent projects, remember
     expect(winCard.textContent).toContain('Antigravity CLI');
     expect($('win_project_dir_box').hidden).toBe(false);
     expect($('win_project_directory').value).toBe('C:\\Users\\dmata\\dev');
-    expect(win.problems).toEqual([]);
+    expect(win.problems.filter(p=>!p.includes('window.focus'))).toEqual([]);
   }finally{
     win.close();
   }

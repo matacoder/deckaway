@@ -108,7 +108,34 @@ class WindowsTests(unittest.TestCase):
                                   'admin': False, 'agents': ['claude', 'antigravity'],
                                   'signed_in': {'claude': False, 'antigravity': False}})
         self.assertEqual(run.call_args.kwargs['input'], '')
+        self.assertEqual(run.call_args.kwargs['encoding'], 'utf-8')
+        self.assertEqual(run.call_args.kwargs['errors'], 'replace')
         self.assertIn('-EncodedCommand', run.call_args.args[0])
+        # Base64-encoded UTF-8 JSON survives CP866/non-UTF-8 stderr and preserves non-ASCII usernames.
+        payload = json.dumps({'version': '5.1', 'home': 'C:\\Users\\Денис', 'agents': ['claude', 'antigravity'], 'admin': False})
+        b64 = base64.b64encode(payload.encode('utf-8')).decode('ascii')
+        b64_status = Windows(run=probe(stdout='warning\nDECKAWAY_B64:' + b64 + '\n', stderr=b'\x8d\xa5\xa2\xa5\xe0\xad\xeb\xa9'),
+                             wsl=lambda: True, find=lambda: 'powershell.exe').status()
+        self.assertTrue(b64_status['ready'])
+        self.assertEqual(b64_status['windows_home'], 'C:\\Users\\Денис')
+        self.assertEqual(b64_status['home'], '/mnt/c/Users/Денис')
+        self.assertEqual(b64_status['agents'], ['claude', 'antigravity'])
+        # Leading UTF-8 BOM on plain JSON is also accepted.
+        bom_status = Windows(run=probe(stdout='\ufeff{"version":"5.1","home":"C:\\\\Users\\\\me","agents":["codex"],"admin":true}\n'),
+                             wsl=lambda: True, find=lambda: 'powershell.exe').status()
+        self.assertTrue(bom_status['ready'])
+        self.assertTrue(bom_status['admin'])
+        self.assertEqual(bom_status['agents'], ['codex'])
+        # Real subprocess emitting CP866 non-UTF-8 bytes on stderr must never raise UnicodeDecodeError.
+        import sys as _sys
+        cp866_runner = lambda args, **kw: subprocess.run(
+            [_sys.executable, '-c',
+             f'import sys; sys.stderr.buffer.write(b"\\x8d\\xa5\\xa2\\xa5\\xe0\\xad\\xeb\\xa9\\n"); '
+             f'sys.stdout.buffer.write(b"DECKAWAY_B64:{b64}\\n")'],
+            **{k: v for k, v in kw.items() if k != 'env'})
+        real_status = Windows(run=cp866_runner, wsl=lambda: True, find=lambda: 'powershell.exe').status()
+        self.assertTrue(real_status['ready'])
+        self.assertEqual(real_status['windows_home'], 'C:\\Users\\Денис')
         now[0] = 30
         service.status()
         self.assertEqual(run.call_count, 1)
@@ -154,25 +181,23 @@ class WindowsTests(unittest.TestCase):
                          'TimeoutExpired while starting PowerShell')
         self.assertEqual(Windows(wsl=lambda: False).status(), {'available': False})
 
-    def test_a_new_folder_must_be_inside_the_windows_user_folder(self):
+    def test_a_new_folder_works_on_any_windows_drive_and_rejects_bad_paths(self):
         service = Windows(wsl=lambda: True, find=lambda: 'powershell.exe', clock=lambda: 0)
         service.found = (0, {'available': True, 'ready': True, 'home': '/mnt/c/Users/me', 'windows_home': 'C:\\Users\\me'})
-        with self.assertRaisesRegex(ValueError, 'C:\\\\Users\\\\me'):
-            service.folder('C:\\Windows\\System32')
-        with self.assertRaises(ValueError):
-            service.folder('C:\\Users\\meme')
+        for bad in ('relative\\path', 'C:\\Users\\..\\Windows', '\\\\server\\share', ''):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                service.folder(bad)
         with patch.object(windows.os, 'makedirs') as made, patch.object(windows.os.path, 'exists', return_value=False):
             self.assertEqual(service.folder('C:\\Users\\me\\win11'), '/mnt/c/Users/me/win11')
-        made.assert_called_once_with('/mnt/c/Users/me/win11', exist_ok=True)
-        # An intermediate symlink inside home pointing outside must be rejected.
-        with tempfile.TemporaryDirectory(dir='/tmp') as base:
-            home = Path(base, 'home'); outside = Path(base, 'outside')
-            home.mkdir(); outside.mkdir()
-            (home / 'escape').symlink_to(outside)
-            service.found = (0, {'available': True, 'ready': True, 'home': str(home), 'windows_home': 'C:\\Users\\me'})
-            with patch.object(windows, 'to_linux', return_value=str(home / 'escape' / 'sub')):
-                with self.assertRaises(ValueError):
-                    service.folder('C:\\Users\\me\\escape\\sub')
+            self.assertEqual(service.folder('D:\\work\\app'), '/mnt/d/work/app')
+        self.assertEqual(made.call_count, 2)
+        made.assert_any_call('/mnt/c/Users/me/win11', exist_ok=True)
+        made.assert_any_call('/mnt/d/work/app', exist_ok=True)
+        with patch.object(windows.os.path, 'exists', return_value=True), \
+             patch.object(windows.os.path, 'isdir', return_value=False), \
+             patch.object(windows.os.path, 'islink', return_value=False):
+            with self.assertRaisesRegex(ValueError, 'не папка'):
+                service.folder('D:\\work\\file.txt')
         service.found = (0, {'available': True, 'ready': False, 'error': 'WSL could not start Windows programs (WSL interop)'})
         with self.assertRaisesRegex(ValueError, 'WSL interop'):
             service.folder('C:\\Users\\me\\win11')
@@ -276,6 +301,8 @@ class PanelWindowsTests(PanelCase):
             self.assertEqual(folders[1]['path'], 'C:\\Users\\me\\dev\\beta')
             self.assertEqual(self.panel.session_group(str(dev / 'alpha')), 'alpha')
             self.assertEqual(self.panel.session_group('/mnt/c/Users/dmata/dev/myapp'), 'myapp')
+            self.assertEqual(self.panel.session_group('/mnt/c/Users/dmata/pc'), 'pc')
+            self.assertEqual(self.panel.session_group('/mnt/d/dev/shop'), 'shop')
             # File browser can read files inside the Windows home directory.
             (dev / 'alpha' / 'README.md').write_text('hello windows\n')
             data = self.panel.file_payload({'path': [str(dev / 'alpha' / 'README.md')]})

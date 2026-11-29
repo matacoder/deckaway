@@ -167,10 +167,13 @@ aside{position:relative;width:min(var(--side-w,248px),40vw);flex:none;background
 /* ---------- main ---------- */
 main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;background:var(--bg)}
 .bar{position:relative;z-index:6;flex:none;display:flex;align-items:center;gap:6px;padding:0 8px 0 14px;height:44px;border-bottom:1px solid var(--bd);background:var(--side)}
-#title{flex:1;min-width:0;display:flex;align-items:baseline;gap:10px;white-space:nowrap;overflow:hidden}
+#title{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px;white-space:nowrap;overflow:hidden}
 #title b{color:var(--fg2);font-weight:600;overflow:hidden;text-overflow:ellipsis;flex:none;max-width:50%}
 #title .st{color:var(--mut);font-size:12px;overflow:hidden;text-overflow:ellipsis}
 #title .path{display:none}
+.runtime-tag{flex:none;align-self:center;padding:1px 6px;border-radius:var(--r-sm);font-size:11px;font-weight:600;line-height:1.4;background:var(--acc-soft);color:var(--acc-text);border:1px solid var(--acc-line)}
+.runtime-tag.wsl{background:var(--side2);color:var(--mut);border-color:var(--bd)}
+.runtime-pill{color:var(--acc-text);font-weight:500}
 .bar-tools{display:flex;flex:none;gap:2px}
 .bar-tools[hidden]{display:none}
 .bar .act.stale{color:var(--acc-text);border:1px solid var(--acc);flex:none}.bar .act.stale[hidden]{display:none}.bar .act.stale .ui-icon{width:14px;height:14px}
@@ -949,6 +952,10 @@ body.resizing iframe{pointer-events:none}
 .where-item{position:relative;min-width:0;display:flex;align-items:center;gap:6px;min-height:24px}
 .where-item .ui-icon{flex:none;width:14px;height:14px}
 .where-item span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.where-open{padding:2px 8px;border-radius:var(--r-sm);color:var(--acc-text);border:1px solid var(--bd);order:1}
+.where-open:hover{background:var(--hover-tint);border-color:var(--bd-strong)}
+.files-open-local{color:var(--acc-text);border-color:var(--acc-line)}
+.files-open-local:hover{background:var(--acc-soft)}
 .where-containers{margin-left:auto;cursor:pointer}
 /* The name is drawn by the span; the real control lies over it, at 16px so iOS does not zoom on focus. */
 .where-containers select{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;cursor:pointer}
@@ -1002,7 +1009,8 @@ body.resizing iframe{pointer-events:none}
   .bar .iconbtn svg{width:22px;height:22px}
   #title{display:block;padding-left:2px;line-height:1.25}
   #title b{display:block;max-width:none;font-size:16.5px;color:var(--fg2);overflow:hidden;text-overflow:ellipsis}
-  #title .st{display:block;font-size:12.5px;color:var(--sub-strong)}
+  #title .runtime-tag{display:inline-block;margin-right:6px;vertical-align:1px}
+  #title .st{display:inline;font-size:12.5px;color:var(--sub-strong)}
   #menuBadge{top:5px;right:5px}
 
   #pre{font-size:13px;line-height:1.5;padding:12px}
@@ -1037,7 +1045,7 @@ body.resizing iframe{pointer-events:none}
   body.keyboard-open .composer-status:has(#send_state:empty){display:none}
   body.keyboard-open .composer{padding-bottom:8px}
   body.keyboard-open .bar{height:calc(48px + var(--sat));padding-top:calc(var(--sat) + 4px)}
-  body.keyboard-open #title .st{display:none}
+  body.keyboard-open #title .st,body.keyboard-open #title .runtime-tag{display:none}
   body.keyboard-open #msg{max-height:96px}
   body.keyboard-open .q-title:not(.open){-webkit-line-clamp:2}
 
@@ -1480,7 +1488,7 @@ body.board-dragging .tile-grip{cursor:grabbing}
       <div id="board_grid"></div>
     </section>
     <div id="terminal_keys" hidden></div>
-    <div id="session_meta" class="session-meta" hidden><button type="button" class="iconbtn" onclick="restart('new')" aria-label="Перезапустить — новый разговор" title="Перезапустить — новый разговор"><svg class="ui-icon"><use href="#i-chat-plus"/></svg></button><button type="button" class="iconbtn" onclick="restart('continue')" aria-label="Перезапустить — продолжить разговор" title="Перезапустить — продолжить разговор"><svg class="ui-icon"><use href="#i-restart"/></svg></button><button type="button" class="iconbtn" id="b_talk" onclick="openConversation()" aria-label="Разговор" title="Разговор"><svg class="ui-icon"><use href="#i-chat"/></svg></button><button type="button" class="iconbtn" id="b_compact" onclick="compactConversation()" aria-label="Сжать разговор" title="Сжать разговор"><svg class="ui-icon"><use href="#i-compact"/></svg></button><span class="ctx" id="ctx" role="img"><span class="ctx-age" id="ctx_age_box" hidden><svg class="ui-icon"><use href="#i-clock"/></svg><span id="ctx_age"></span></span><span class="ctx-bar"><i id="ctx_fill"></i></span><span id="ctx_text"></span></span><div class="session-where" id="session_where" hidden><span class="where-item" id="session_computer_box"><svg class="ui-icon" aria-hidden="true"><use href="#i-monitor"/></svg><span id="session_computer"></span></span><span class="where-item" id="session_runtime_box" hidden><svg class="ui-icon" aria-hidden="true"><use href="#i-terminal"/></svg><span>Windows</span></span><label class="where-item where-containers" id="session_containers_box" hidden><svg class="ui-icon" aria-hidden="true"><use href="#i-docker"/></svg><span id="session_containers_name"></span><select id="session_containers" aria-label="Контейнеры" onchange="saveSessionContainers()"></select></label></div></div>
+    <div id="session_meta" class="session-meta" hidden><button type="button" class="iconbtn" onclick="restart('new')" aria-label="Перезапустить — новый разговор" title="Перезапустить — новый разговор"><svg class="ui-icon"><use href="#i-chat-plus"/></svg></button><button type="button" class="iconbtn" onclick="restart('continue')" aria-label="Перезапустить — продолжить разговор" title="Перезапустить — продолжить разговор"><svg class="ui-icon"><use href="#i-restart"/></svg></button><button type="button" class="iconbtn" id="b_talk" onclick="openConversation()" aria-label="Разговор" title="Разговор"><svg class="ui-icon"><use href="#i-chat"/></svg></button><button type="button" class="iconbtn" id="b_compact" onclick="compactConversation()" aria-label="Сжать разговор" title="Сжать разговор"><svg class="ui-icon"><use href="#i-compact"/></svg></button><span class="ctx" id="ctx" role="img"><span class="ctx-age" id="ctx_age_box" hidden><svg class="ui-icon"><use href="#i-clock"/></svg><span id="ctx_age"></span></span><span class="ctx-bar"><i id="ctx_fill"></i></span><span id="ctx_text"></span></span><div class="session-where" id="session_where" hidden><span class="where-item" id="session_computer_box"><svg class="ui-icon" aria-hidden="true"><use href="#i-monitor"/></svg><span id="session_computer"></span></span><span class="where-item" id="session_runtime_box" hidden><svg class="ui-icon" aria-hidden="true"><use href="#i-terminal"/></svg><span id="session_runtime_label">Windows</span></span><button type="button" class="where-item where-open" id="session_open_folder" hidden onclick="openLocalFolder()" title="Открыть папку на этом компьютере"><svg class="ui-icon" aria-hidden="true"><use href="#i-folder"/></svg><span>Открыть папку</span></button><label class="where-item where-containers" id="session_containers_box" hidden><svg class="ui-icon" aria-hidden="true"><use href="#i-docker"/></svg><span id="session_containers_name"></span><select id="session_containers" aria-label="Контейнеры" onchange="saveSessionContainers()"></select></label></div></div>
   </main>
   <dialog id="help_dlg"><div class="dlg"><div class="hub-heading"><h3 tabindex="-1" autofocus>Как это работает</h3><button type="button" onclick="$('help_dlg').close()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div><div class="dlg-body">
     <div class="arch-scroll"><svg class="arch-map" viewBox="0 0 960 610" role="img" aria-label="Как это работает">
@@ -1544,6 +1552,7 @@ body.board-dragging .tile-grip{cursor:grabbing}
     <button role="menuitem" class="agent-only" onclick="sheet(false);openConversation()"><svg class="ui-icon"><use href="#i-chat"/></svg><span>Разговор</span></button>
     <button role="menuitem" id="s_paste" onclick="sheet(false);openRichPaste()"><svg class="ui-icon"><use href="#i-image"/></svg><span>Вставить с картинками</span></button>
     <button role="menuitem" id="s_later" onclick="sheet(false);openLater()"><svg class="ui-icon"><use href="#i-clock"/></svg><span id="s_later_label">Отправить позже</span></button>
+    <button role="menuitem" id="s_open_folder" hidden onclick="sheet(false);openLocalFolder()"><svg class="ui-icon"><use href="#i-folder"/></svg><span>Открыть папку</span></button>
     <button role="menuitem" id="s_move" hidden onclick="sheet(false);openMove()"><svg class="ui-icon"><use href="#i-monitor"/></svg><span id="s_move_label">Перенести в Windows</span></button>
     <button role="menuitem" class="agent-only" onclick="sheet(false);openQuickEditor()"><svg class="ui-icon"><use href="#i-inbox"/></svg><span>Настроить быстрые сообщения</span></button>
     <button role="menuitem" onclick="sheet(false);duplicateSession()"><svg class="ui-icon"><use href="#i-copy"/></svg><span>Дублировать сессию — новый разговор</span></button>
@@ -1583,7 +1592,7 @@ body.board-dragging .tile-grip{cursor:grabbing}
       <div id="n_win_row"><label for="n_winpath">Папка в Windows</label><input type="text" id="n_winpath" autocapitalize="off" autocorrect="off" spellcheck="false" oninput="renderProjectFolders()"><p class="hint" id="n_win_hint"></p></div></div>
     <div class="two">
       <div><label for="n_name">Имя сессии</label><input type="text" id="n_name" placeholder="myapp-auth" autocapitalize="off" autocorrect="off" spellcheck="false" required></div>
-      <div id="n_proj_box"><label for="n_proj">Папка проекта</label><input type="text" id="n_proj" list="projlist" placeholder="как имя сессии" autocapitalize="off" autocorrect="off" spellcheck="false" oninput="renderProjectFolders()"><datalist id="projlist"></datalist></div>
+      <div id="n_proj_box"><label for="n_proj">Папка проекта</label><input type="text" id="n_proj" list="projlist" placeholder="имя или /полный/путь" autocapitalize="off" autocorrect="off" spellcheck="false" oninput="renderProjectFolders()"><datalist id="projlist"></datalist></div>
     </div>
     <div id="n_containers_row" hidden><label for="n_containers">Контейнеры</label><select id="n_containers" onchange="this.dataset.touched='1'"></select></div>
     <div class="gh" id="n_folders" hidden>
@@ -3304,22 +3313,45 @@ function attachDrawerSwipe(doc,{panel:drawer,isOpen,setOpen,enabled,right=false,
 }
 
 if(typeof module!=="undefined")module.exports={attachDrawerSwipe,EDGE};
-// Project files of the open session: browse folders, open a text file, copy or paste into it and save.
-// The server keeps everything inside the home folder and refuses to overwrite a file changed meanwhile.
+// Project files of the open session: browse folders anywhere on the machine (except ~/.config/cc-panel),
+// open a text file, copy or paste into it and save. The server refuses to overwrite a file changed meanwhile.
 // seq: each opening and folder load gets a number; an answer for an older one (another session, a
 // folder left meanwhile) is dropped so it can never fill the dialog or decide where a new file goes.
-const files={session:null,listing:null,file:null,seq:0,error:"",path:"",picking:false,picked:new Set(),ready:null,busy:false};
+const files={session:null,listing:null,file:null,seq:0,error:"",path:"",picking:false,picked:new Set(),ready:null,busy:false,creating:false,creatingDir:false,navigating:false};
 
 function formatSize(bytes){
   return bytes<1024?bytes+" B":bytes<1048576?(bytes/1024).toFixed(1)+" KB":(bytes/1048576).toFixed(1)+" MB";
 }
-// Each folder on the way from home is one tap away instead of several "Up" taps.
+function joinFilePath(dir,name){return dir==="/"?"/"+name:dir+"/"+name}
+function displayFilePath(path,home){
+  if(/^\/mnt\/([a-z])(\/.*)?$/i.test(path||"")){
+    const m=/^\/mnt\/([a-z])(\/.*)?$/i.exec(path);
+    return m[1].toUpperCase()+":"+(m[2]||"\\").replace(/\//g,"\\");
+  }
+  return homeRelative(path,home);
+}
+// Each folder on the way is one tap away instead of several "Up" taps; works inside home, on Windows drives (/mnt/c) and from /.
+function breadcrumbParts(listing){
+  const path=listing.path||"/",home=listing.home||"";
+  if(home&&(path===home||path.startsWith(home+"/"))){
+    const rest=path===home?[]:path.slice(home.length+1).split("/");
+    return [["~",home],...rest.map((name,i)=>[name,home+"/"+rest.slice(0,i+1).join("/")])];
+  }
+  const drive=/^\/mnt\/([a-z])(\/.*)?$/i.exec(path);
+  if(drive){
+    const root="/mnt/"+drive[1].toLowerCase(),label=drive[1].toUpperCase()+":\\";
+    const rest=(drive[2]||"").split("/").filter(Boolean);
+    return [[label,root],...rest.map((name,i)=>[name,root+"/"+rest.slice(0,i+1).join("/")])];
+  }
+  const rest=path==="/"?[]:path.replace(/^\/+/,"").split("/").filter(Boolean);
+  return [["/", "/"],...rest.map((name,i)=>[name,"/"+rest.slice(0,i+1).join("/")])];
+}
 function breadcrumbs(listing){
   const nav=el("nav","files-crumbs");nav.setAttribute("aria-label",tr("Путь"));
-  const rest=listing.path===listing.home?[]:listing.path.slice(listing.home.length+1).split("/");
-  const parts=[["~",listing.home],...rest.map((name,i)=>[name,listing.home+"/"+rest.slice(0,i+1).join("/")])];
+  const parts=breadcrumbParts(listing);
+  const sep=parts[0]?.[0]?.endsWith(":\\")?"\\":"/";
   parts.forEach(([name,path],i)=>{
-    if(i)nav.append(el("span","sep","/"));
+    if(i&&!(i===1&&(parts[0][0]==="/"||parts[0][0].endsWith(":\\"))))nav.append(el("span","sep",sep));
     if(i===parts.length-1){nav.append(el("span","here",name));return}
     const link=el("button","",name);link.type="button";link.onclick=()=>loadFolder(path);nav.append(link);
   });
@@ -3329,12 +3361,13 @@ function homeRelative(path,home){return path===home?"~":path.startsWith(home+"/"
 function filesDirty(){return Boolean(files.file&&files.file.content!==files.file.saved)}
 
 async function startFiles(){
-  // The home folder as it was listed last time for this session stands in while it is read again.
-  dropPreview();files.session=active;files.key=sessionInfoKey();files.file=null;files.listing=knownAnswer(filesKnown,files.key);files.creating=false;
+  // The folder as it was listed last time for this session stands in while it is read again.
+  dropPreview();files.session=active;files.key=sessionInfoKey();files.file=null;files.listing=knownAnswer(filesKnown,files.key);
+  files.creating=false;files.creatingDir=false;files.navigating=false;
   await loadFolder("");
 }
 async function loadFolder(path){
-  const seq=++files.seq;files.error="";files.path=path;
+  const seq=++files.seq;files.error="";files.path=path;files.creating=false;files.creatingDir=false;files.navigating=false;
   // A folder listed before is shown at once and read again behind it.
   const known=path?knownAnswer(filesKnown,files.key+"|"+path):null;
   if(known){files.listing=known;files.file=null;renderFiles()}
@@ -3397,9 +3430,19 @@ async function saveFile(){
 }
 function newFile(name){
   name=name.trim();
-  if(!name||name.includes("/")||name==="."||name===".."){toast(tr("Введите имя файла без папок"));return}
+  if(!name||name.includes("/")||name.includes("\\")||name==="."||name===".."){toast(tr("Введите имя файла без папок"));return}
   const folder=files.listing.path;
-  files.creating=false;files.file={path:folder+"/"+name,content:"",saved:"",hash:null,isNew:true};renderFiles();
+  files.creating=false;files.file={path:joinFilePath(folder,name),content:"",saved:"",hash:null,isNew:true};renderFiles();
+}
+async function newFolder(name){
+  name=name.trim();
+  if(!name||name.includes("/")||name.includes("\\")||name==="."||name===".."){toast(tr("Введите имя папки без слэшей"));return}
+  const target=joinFilePath(files.listing.path,name);
+  try{
+    await api("/api/file_mkdir",{path:target});
+    files.creatingDir=false;
+    await loadFolder(files.listing.path);
+  }catch(e){if(e.message!==STALE)toast(e.message)}
 }
 function fileButton(label,cls,run,icon){
   const b=el("button",cls,...(icon?[svgIcon(icon)]:[]),el("span","",label));b.type="button";b.onclick=run;return b;
@@ -3412,24 +3455,47 @@ function renderFiles(){
   if(files.file)return renderEditor(box,listing);
   const crumbs=el("div","files-path",breadcrumbs(listing));
   if(listing.parent)crumbs.prepend(fileButton(tr("Вверх"),"files-up",()=>loadFolder(listing.parent),"arrow-up"));
+  const inHome=Boolean(listing.home)&&(listing.path===listing.home||listing.path.startsWith(listing.home+"/"));
+  if(listing.home&&!inHome)crumbs.append(fileButton("~","files-up",()=>loadFolder(listing.home)));
+  if(typeof canOpenLocalFolder==="function"&&canOpenLocalFolder()){
+    crumbs.append(fileButton(tr("Открыть"),"files-up files-open-local",()=>openLocalFolder(listing.path),"external"));
+  }
+  let inlineForm=null;
+  if(files.navigating){
+    inlineForm=el("form","files-new");
+    const input=el("input","");input.type="text";input.value=displayFilePath(listing.path,listing.home);
+    input.placeholder=tr("/путь/к/папке или C:\\Users\\…");
+    input.setAttribute("autocapitalize","none");input.setAttribute("autocorrect","off");input.spellcheck=false;input.setAttribute("aria-label",tr("Перейти к папке"));
+    const go=()=>{const target=input.value.trim();if(target)loadFolder(target)};
+    inlineForm.append(input,fileButton(tr("Перейти"),"",go));
+    inlineForm.onsubmit=e=>{e.preventDefault();go()};
+    setTimeout(()=>{input.focus();input.select()},0);
+  }else crumbs.append(fileButton(tr("Путь"),"files-up files-goto",()=>{files.navigating=true;files.creating=false;files.creatingDir=false;renderFiles()},"pencil"));
+  if(files.creatingDir){
+    inlineForm=el("form","files-new");
+    const input=el("input","");input.type="text";input.placeholder=tr("Новая папка");
+    input.setAttribute("autocapitalize","none");input.setAttribute("autocorrect","off");input.spellcheck=false;input.setAttribute("aria-label",tr("Новая папка"));
+    inlineForm.append(input,fileButton(tr("Создать"),"",()=>newFolder(input.value),"plus"));
+    inlineForm.onsubmit=e=>{e.preventDefault();newFolder(input.value)};
+    setTimeout(()=>input.focus(),0);
+  }else crumbs.append(fileButton(tr("Папка"),"files-up files-add-dir",()=>{files.creatingDir=true;files.creating=false;files.navigating=false;renderFiles()},"folder"));
   // Creating a file is occasional: a small button in the path row, the name field only once asked for.
-  let create;
   if(files.creating){
-    create=el("form","files-new");
+    inlineForm=el("form","files-new");
     const input=el("input","");input.type="text";input.placeholder=tr("Новый файл");
     input.setAttribute("autocapitalize","none");input.setAttribute("autocorrect","off");input.spellcheck=false;input.setAttribute("aria-label",tr("Новый файл"));
-    create.append(input,fileButton(tr("Создать"),"",()=>newFile(input.value),"plus"));
-    create.onsubmit=e=>{e.preventDefault();newFile(input.value)};
+    inlineForm.append(input,fileButton(tr("Создать"),"",()=>newFile(input.value),"plus"));
+    inlineForm.onsubmit=e=>{e.preventDefault();newFile(input.value)};
     setTimeout(()=>input.focus(),0);
-  }else crumbs.append(fileButton(tr("Файл"),"files-up files-add",()=>{files.creating=true;renderFiles()},"plus"));
-  const paths=listing.entries.filter(entry=>!entry.dir).map(entry=>listing.path+"/"+entry.name);
+  }else crumbs.append(fileButton(tr("Файл"),"files-up files-add",()=>{files.creating=true;files.creatingDir=false;files.navigating=false;renderFiles()},"plus"));
+  const paths=listing.entries.filter(entry=>!entry.dir).map(entry=>joinFilePath(listing.path,entry.name));
   // Picks belong to the folder on screen: another folder starts with none.
   files.picked=new Set(paths.filter(path=>files.picked.has(path)));
   if(paths.length)crumbs.append(fileButton(files.picking?tr("Готово"):tr("Выбрать"),"files-up files-pick-toggle",()=>{
     files.picking=!files.picking;files.picked.clear();files.ready=null;renderFiles()},"check"));
   const list=el("div","files-list");
   for(const entry of listing.entries){
-    const path=listing.path+"/"+entry.name;
+    const path=joinFilePath(listing.path,entry.name);
     if(files.picking&&!entry.dir){
       const picked=files.picked.has(path);
       const row=fileButton(entry.name,"files-row files-pickable"+(picked?" picked":""),()=>{
@@ -3448,7 +3514,7 @@ function renderFiles(){
   }
   if(!listing.entries.length)list.append(el("p","files-empty",tr("Папка пуста")));
   if(listing.truncated)list.append(el("p","files-empty",tr("Показаны первые 2000 элементов")));
-  box.append(...[crumbs,create,list,files.picking&&paths.length?pickBar(paths):null].filter(Boolean));
+  box.append(...[crumbs,inlineForm,list,files.picking&&paths.length?pickBar(paths):null].filter(Boolean));
 }
 
 // Several files at once, never zipped: shared together (the phone's sheet saves pictures to Photos or sends
@@ -3514,7 +3580,10 @@ async function downloadPicked(){
 // layout jumping. Editing is a separate step, and a new file starts in it.
 function renderEditor(box,listing){
   const file=files.file,name=file.path.split("/").pop();
-  const head=el("div","files-path",fileButton(tr("К папке"),"files-up",leaveFile,"arrow-up"),el("code","",homeRelative(file.path,listing.home)));
+  const head=el("div","files-path",fileButton(tr("К папке"),"files-up",leaveFile,"arrow-up"),el("code","",displayFilePath(file.path,listing.home)));
+  if(!file.isNew&&typeof canOpenLocalFolder==="function"&&canOpenLocalFolder()){
+    head.append(fileButton(tr("Показать в папке"),"files-up files-open-local",()=>openLocalFolder(file.path),"external"));
+  }
   applyCodeFont();
   if(file.preview)return renderPreview(box,head,file);
   if(file.download){box.append(head,el("p","files-empty",file.error),el("div","acts",fileButton(tr("Скачать"),"pri",()=>downloadFile(null,file.path))));return}
@@ -3654,7 +3723,7 @@ async function copyText(text){
   if(execCopy(text,document))toast(tr("Скопировано: {0} симв.",[text.length]),"success");else toast(tr("Браузер запретил копирование"));
 }
 
-if(typeof module!=="undefined")module.exports={formatSize,homeRelative,fileMatches,shareType};
+if(typeof module!=="undefined")module.exports={formatSize,homeRelative,displayFilePath,joinFilePath,breadcrumbParts,fileMatches,shareType};
 // Comments on lines of a file open in the file viewer, sent to the session's agent as one review message.
 // Tapping a paragraph (or a line in text view) while commenting opens a note for its source lines. Notes are
 // kept in this browser per computer and file until sent, like a draft. Bundled before app.js.
@@ -6502,7 +6571,7 @@ function renderComputers(data,network){
     const row=hubRow({title:deck.name,meta:deckAddresses(deck,tr),status:"…",
       actions:[deck.id===selectedDeck?el("span","card-meta",tr("открыт")):labelledButton(tr("Открыть"),"",()=>switchDeck(deck.id),deck.name),
         moreMenu([[tr("Изменить"),()=>editDeck(deck)],
-          [here.found===deck.id?tr("Это не этот компьютер"):tr("Браузер открыт на этом компьютере"),()=>{setManualHere(here.found===deck.id?null:deck.id);loadDeckSettings()}],
+          [here.found===deck.id?tr("Это не этот компьютер"):tr("Браузер открыт на этом компьютере"),()=>{setManualHere(here.found===deck.id?null:deck.id);loadDeckSettings();renderSessionContainers();renderTitle();if(projectTab==="files"&&files.listing)renderFiles()}],
           [tr("Отключить"),()=>removeDeck(deck),true]],deck.name)]});
     row.querySelector(".card-status").dataset.deckVersion=deck.id;row.dataset.card="deck:"+deck.id;return row;
   });
@@ -6642,13 +6711,19 @@ function renderNewContainers(){
   containerOptions(select,hosts);
   select.value=hosts.some(m=>m.id===chosen)?chosen:"";
 }
-// Under the context: the computer the session runs on and, when another one may run containers, which one does.
+// Under the context: the computer the session runs on, its runtime, open-folder action (when local) and containers.
 function renderSessionContainers(){
   const session=cur(),hosts=session?containerHostsFor(agentOf(session)):[],select=$("session_containers");
-  // One computer and nobody marked: both names would say the obvious.
   const windows=session?.runtime==="windows";
-  $("session_where").hidden=!session||(!hosts.length&&!deckDirectory.decks.length&&!windows);
-  $("session_runtime_box").hidden=!windows;renderSessionMove();
+  const wsl=Boolean(!windows&&session&&(currentHost?.wsl||windowsOffered()));
+  const canOpen=Boolean(session&&typeof canOpenLocalFolder==="function"&&canOpenLocalFolder());
+  // One computer and nobody marked: show when there is a runtime, local open button, multiple computers, or container hosts.
+  $("session_where").hidden=!session||(!hosts.length&&!deckDirectory.decks.length&&!windows&&!wsl&&!canOpen);
+  $("session_runtime_box").hidden=!windows&&!wsl;
+  if($("session_runtime_label"))$("session_runtime_label").textContent=windows?"Windows":"Linux (WSL)";
+  if($("session_open_folder"))$("session_open_folder").hidden=!canOpen;
+  if($("s_open_folder"))$("s_open_folder").hidden=!canOpen;
+  renderSessionMove();
   $("session_computer").textContent=hereName(currentDeckName(),selectedDeck,here.found,tr);
   $("session_containers_box").hidden=!hosts.length;
   if(!hosts.length||document.activeElement===select)return;
@@ -6731,6 +6806,33 @@ function savedRuntime(){
 function mntToWindowsPath(path){
   const drive=/^\/mnt\/([a-z])(\/.*)?$/i.exec(path||"");
   return drive?drive[1].toUpperCase()+":"+(drive[2]||"\\").replace(/\//g,"\\"):"";
+}
+function sessionDisplayPath(session){
+  const raw=session?.path||"";
+  if(session?.runtime==="windows")return mntToWindowsPath(raw)||raw;
+  return raw.replace(/^\/(?:home|Users)\/[^/]+/,"~");
+}
+function sessionShortPath(session){
+  const raw=session?.path||"";
+  if(session?.runtime==="windows"){
+    const win=mntToWindowsPath(raw)||raw;
+    return win.replace(/^([A-Za-z]:)\\Users\\[^\\]+\\(?:dev|projects)\\/i,"$1\\…\\").replace(/\.worktrees\\/,"⎇ ");
+  }
+  return raw.replace(/^.*\/(?:projects|dev)\//,"~/").replace(/^\/(?:home|Users)\/[^/]+/,"~").replace(/\.worktrees\//,"⎇ ");
+}
+function sessionRuntimeTag(session,host){
+  if(session?.runtime==="windows")return "Windows";
+  if(host?.wsl)return "WSL";
+  return "";
+}
+function sessionWhereTooltip(session,computer,host,translate){
+  const parts=[];
+  if(computer)parts.push(computer);
+  if(session?.runtime==="windows")parts.push("Windows (PowerShell)");
+  else if(host?.wsl)parts.push("Linux (WSL)");
+  const path=sessionDisplayPath(session);
+  if(path)parts.push(path);
+  return parts.join(" · ")||session?.name||"";
 }
 async function loadWindowsFolders(){
   const deck=selectedDeck||"";
@@ -6840,7 +6942,7 @@ async function moveSession(name,runtime,windowsPath){
   select(done.name);
 }
 
-if(typeof module!=="undefined")module.exports={WINDOWS_AGENTS,WINDOWS_INSTALLABLE,mntToWindowsPath,windowsRoot,windowsFolder,windowsState};
+if(typeof module!=="undefined")module.exports={WINDOWS_AGENTS,WINDOWS_INSTALLABLE,mntToWindowsPath,sessionDisplayPath,sessionShortPath,sessionRuntimeTag,sessionWhereTooltip,windowsRoot,windowsFolder,windowsState};
 // The ordinary local network next to Tailscale: which computers also answer there, and by which of its
 // addresses a connected computer is reached now. Bundled before app.js.
 let lanData=null,lanSeq=0;
@@ -7105,6 +7207,25 @@ function hereCandidates(network,decks){
 }
 // A computer's name as lists show it. Pure for tests.
 function hereName(name,id,found,translate){return found===id?name+" · "+translate("этот компьютер"):name}
+function isLoopbackHost(){
+  return typeof location!=="undefined"&&["127.0.0.1","localhost","[::1]"].includes(location.hostname);
+}
+function isOnSelectedComputer(){
+  if(typeof isMobile==="function"&&isMobile())return false;
+  if(typeof isTouch==="function"&&isTouch())return false;
+  const target=typeof selectedDeck==="string"?selectedDeck:"";
+  if(here.found!==undefined&&here.found!==null)return here.found===target;
+  return !target&&isLoopbackHost();
+}
+function canOpenLocalFolder(){
+  return isOnSelectedComputer()&&typeof currentHost!=="undefined"&&currentHost?.can_open_folder===true;
+}
+async function openLocalFolder(path,session){
+  try{
+    const body=path?{path}:{name:session||active};
+    await api("/api/open_folder",body);
+  }catch(e){if(e.message!==STALE)toast(e.message)}
+}
 async function askHere(candidate){
   const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),1500);
   try{
@@ -7114,10 +7235,14 @@ async function askHere(candidate){
   }catch(e){return false}  // No panel here, or the browser does not let a public page ask this machine.
   finally{clearTimeout(timer)}
 }
-// Asked once per page: the answer does not change while it is open. With one computer there is nothing to
-// tell apart, and no reason for the browser's "local network" question.
+// Asked once per page: the answer does not change while it is open. With one computer over HTTPS there is
+// nothing to tell apart and no reason for Chrome's "local network" prompt; localhost or plain HTTP still checks.
 function findHere(network,decks){
-  if(here.found!==undefined||!decks?.length||isMobile()||isTouch())return Promise.resolve(here.found??null);
+  if(here.found!==undefined||isMobile()||isTouch())return Promise.resolve(here.found??null);
+  if(!decks?.length){
+    if(isLoopbackHost()){here.found="";return Promise.resolve("")}
+    if(typeof location!=="undefined"&&location.protocol!=="http:"){here.found=manualHere();return Promise.resolve(here.found)}
+  }
   here.asking=here.asking||(async()=>{
     const candidates=hereCandidates(network,decks),answers=await Promise.all(candidates.map(askHere));
     const index=answers.indexOf(true);
@@ -7144,7 +7269,7 @@ function setManualHere(id){
   here.found=id;
 }
 
-if(typeof module!=="undefined")module.exports={hereCandidates,hereName};
+if(typeof module!=="undefined")module.exports={hereCandidates,hereName,isOnSelectedComputer};
 // What the page showed last time, kept in the browser per computer. The next start draws it at once and the
 // fresh answer replaces it in place, so nothing appears late and pushes the rest. Screens of sessions are
 // never kept; sign-out forgets everything. Bundled before app.js.
@@ -7831,6 +7956,7 @@ let deckLocalStorage=instanceStorage(localStore,selectedDeck);
 let deckSessionStorage=instanceStorage(sessionStore,selectedDeck);
 // Bumped on every computer switch; responses started for the previous computer are dropped.
 let deckEpoch=0;
+let currentHost=null;
 const STALE="stale DeckAway response";
 function activePath(path){return instancePath(selectedDeck,path)}
 async function gatewayApi(path,body){return api(path,body,true)}
@@ -8115,9 +8241,10 @@ function renderCurrentSessions(box,list){
     const dot=el("span","dot "+st);dot.title=stateText(s);
     // State is spelled out next to the path so it does not depend on the dot colour alone.
     const word=waitingFor(selectedDeck,s.name)?["ask",tr("ждёт ответа")]:attention.has(s.name)?["ready",tr("готово")]:st==="busy"?["busy",tr("работает")]:st==="off"?["off",s.slept?tr("спит"):tr("остановлен")]:null;
-    const sub=el("div","s",...(word?[el("span","state "+word[0],word[1])," · "]:[]),shortPath(s.path));
+    const runtimePrefix=s.runtime==="windows"?[el("span","runtime-pill","Windows")," · "]:[];
+    const sub=el("div","s",...(word?[el("span","state "+word[0],word[1])," · "]:[]),...runtimePrefix,sessionShortPath(s));
     t.append(dot,agentIcon(s),el("div","t",el("div","n",sessionTitle(s),...(s.decisions?[decisionBadge(s.decisions)]:[])),...(isLocal(s)?[el("div","s session-source",agentLabel(s))]:[]),sub));
-    t.title=isLocal(s)?s.source.model+" · "+localComputer(s):s.name;
+    t.title=isLocal(s)?s.source.model+" · "+localComputer(s):sessionWhereTooltip(s,currentDeckName(),currentHost,tr);
     t.append(...rowMeta(s));
     if(attention.has(s.name))t.append(el("span","bell"));
     else if(i<10)t.append(el("span","k",modKey()+i));
@@ -8152,9 +8279,12 @@ function renderTitle(){
   // Claude Code on another service's model says so where the message is typed.
   $("msg").placeholder=s?tr("Сообщение в ")+(s.source?.kind==="provider"&&s.source.label?s.source.label:agentLabel(s))+"…":tr("Сообщение агенту…");
   $("bar_tools").hidden=!s;
-  if(!s){t.textContent=isMobile()?"DeckAway":"";return}
-  t.append(el("b","",sessionTitle(s)),el("span","path"," — "+s.path.replace(/^\/(?:home|Users)\/[^/]+/,"~")),// The model's source goes before the folder: a narrow header cuts the end, and "which model" matters more.
-    el("span","st",stateText(s)+(s.source?.label?" · "+s.source.label:"")+" · "+shortPath(s.path)));
+  if(!s){t.textContent=isMobile()?"DeckAway":"";t.title="";return}
+  const tag=sessionRuntimeTag(s,currentHost);
+  const shownPath=sessionDisplayPath(s);
+  t.title=sessionWhereTooltip(s,currentDeckName(),currentHost,tr);
+  t.append(el("b","",sessionTitle(s)),...(tag?[el("span","runtime-tag"+(tag==="WSL"?" wsl":""),tag)]:[]),el("span","path"," — "+shownPath),// The model's source goes before the folder: a narrow header cuts the end, and "which model" matters more.
+    el("span","st",stateText(s)+(s.source?.label?" · "+s.source.label:"")+" · "+shownPath));
 }
 
 // The active terminal plus the ones warmTerminals opens ahead; anything older is closed with its tmux client.
@@ -8271,8 +8401,11 @@ async function loadSessions(){
   try{
     const revision=previewCache.get(requested)?.preview_revision;
     const preview=requested?"?preview="+encodeURIComponent(requested)+(revision?"&preview_revision="+encodeURIComponent(revision):""):"";
-    const{sessions:list}=await api("/api/sessions"+preview);
+    const{sessions:list,host}=await api("/api/sessions"+preview);
     if(!Array.isArray(list))throw new OfflineError(tr("Панель вернула неожиданный ответ"));
+    const hostChanged=host&&JSON.stringify(host)!==JSON.stringify(currentHost);
+    if(host)currentHost=host;
+    if(hostChanged){renderTitle();renderSessionContainers();if(projectTab==="files"&&files.listing)renderFiles()}
     setConnection("online");
     for(const s of list){
       if(s.preview!==undefined||s.preview_ansi!==undefined)previewCache.set(s.name,{preview:s.preview,preview_ansi:s.preview_ansi,model:s.model,preview_revision:s.preview_revision});
@@ -8334,7 +8467,9 @@ async function kill(){
 async function duplicateSession(){
   const s=cur();if(!s)return;
   const source=s.source&&["kimi","lmstudio","provider"].includes(s.source.kind)?{kind:s.source.kind,profile:s.source.profile,provider:s.source.provider,model:s.source.model}:undefined;
-  const created=await post("/api/new",{name:s.name,path:s.path,agent:["claude-kimi","claude-provider"].includes(s.agent)?"claude":s.agent||"claude",skip:s.skip,source});
+  const base={name:s.name,agent:["claude-kimi","claude-provider"].includes(s.agent)?"claude":s.agent||"claude",skip:s.skip};
+  const payload=s.runtime==="windows"?{...base,runtime:"windows",windows_path:mntToWindowsPath(s.path)||s.path}:{...base,path:s.path,source};
+  const created=await post("/api/new",payload);
   if(created)select(created.name);
 }
 let uploading=false,choosingImages=false;
@@ -8675,7 +8810,7 @@ async function loadDeckSettings(){
   const names=()=>populateDeckSelector($("deck_select"),data.decks,selectedDeck,network.name,(name,id)=>hereName(name,id,here.found,tr));
   names();
   // The computer this browser runs on is named so: with it selected, nothing on screen is far away.
-  findHere(network,data.decks).then(found=>{if(found!==null&&deckDirectory.decks===data.decks){names();renderSessionContainers()}});
+  findHere(network,data.decks).then(found=>{if(found!==null&&deckDirectory.decks===data.decks){names();renderSessionContainers();renderTitle();if(projectTab==="files"&&files.listing)renderFiles()}});
   // Most installs have a single machine; the switcher appears once another DeckAway is connected.
   $("deck_switch").hidden=!data.decks.length&&!selectedDeck;$("deck_direct").hidden=!selectedDeck;
   deckDirectory={decks:data.decks,name:network.name,network};loadOtherDecks();
@@ -8701,7 +8836,7 @@ async function loadOtherDecks(){
     if(previous?.epoch===epoch&&(previous.pending||Date.now()<previous.retry))return;
     const request={epoch,pending:true,retry:0};otherRequests.set(d.id,request);
     let result;
-    try{result={...d,sessions:(await api(instancePath(d.id,"/api/sessions"),null,true)).sessions};if(!Array.isArray(result.sessions))throw new Error()}
+    try{const res=await api(instancePath(d.id,"/api/sessions"),null,true);result={...d,sessions:res.sessions,host:res.host||null};if(!Array.isArray(result.sessions))throw new Error()}
     catch(e){const known=otherDecks.find(x=>x.id===d.id);result={...d,sessions:[],error:true,lastCount:known?.error?known.lastCount:known?.sessions.length};request.retry=Date.now()+30000}
     finally{request.pending=false}
     if(epoch!==deckEpoch||otherRequests.get(d.id)!==request)return;
@@ -8768,10 +8903,11 @@ function renderDeckSection(box,deck,q){
     // Project headings as on this computer, so a session reads the same wherever you look from.
     if(s.group&&s.group!==grp){grp=s.group;box.append(groupHeader(deck.id,grp,list))}
     const st=state(s),word=waitingFor(deck.id,s.name)?["ask",tr("ждёт ответа")]:st==="busy"?["busy",tr("работает")]:st==="off"?["off",s.slept?tr("спит"):tr("остановлен")]:null;
+    const runtimePrefix=s.runtime==="windows"?[el("span","runtime-pill","Windows")," · "]:[];
     const t=el("div","tab remote",el("span","dot "+st),agentIcon(s),el("div","t",el("div","n",sessionTitle(s)),
-      el("div","s",...(word?[el("span","state "+word[0],word[1])," · "]:[]),shortPath(s.path))),...rowMeta(s));
+      el("div","s",...(word?[el("span","state "+word[0],word[1])," · "]:[]),...runtimePrefix,sessionShortPath(s))),...rowMeta(s));
     if(otherAttention.has(deck.id+"/"+s.name))t.append(el("span","bell"));
-    t.title=deck.name+" · "+s.name;t.tabIndex=0;t.setAttribute("role","button");
+    t.title=sessionWhereTooltip(s,deck.name,deck.host,tr);t.tabIndex=0;t.setAttribute("role","button");
     t.onclick=()=>openDeckSession(deck.id,s.name);
     t.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();openDeckSession(deck.id,s.name)}};
     box.append(t);
@@ -8795,12 +8931,12 @@ function switchDeck(identity){
   drawer(false);sheet(false);hideToast();closeViewer();
   // The computer we leave stays in the sidebar right away; the one we enter shows its known list.
   const target=otherDecks.find(d=>d.id===identity&&!d.error);
-  otherDecks=[...otherDecks.filter(d=>d.id!==identity),{id:selectedDeck,name:currentDeckName(),sessions:sessions.map(({preview,preview_ansi,...rest})=>rest)}];
+  otherDecks=[...otherDecks.filter(d=>d.id!==identity),{id:selectedDeck,name:currentDeckName(),host:currentHost,sessions:sessions.map(({preview,preview_ansi,...rest})=>rest)}];
   deckEpoch++;selectedDeck=identity;
   deckLocalStorage=instanceStorage(localStore,identity);deckSessionStorage=instanceStorage(sessionStore,identity);
   history.replaceState(null,"","#");
   const previousMode=curMode();
-  resetInstanceState(target?target.sessions:[]);
+  resetInstanceState(target?target.sessions:[],target?.host||null);
   restoreInstance();showRemembered();
   if(mode===null)mode=previousMode;  // A computer without its own choice keeps the current view.
   renderTabs();show();
@@ -8808,13 +8944,13 @@ function switchDeck(identity){
   loadDeckSettings().catch(e=>{if(!e.offline)toast(e.message)});
 }
 // Everything below belongs to one computer; a switch must not carry any of it to the next.
-function resetInstanceState(known){
+function resetInstanceState(known,host=null){
   for(const key of [...otherAttention,...otherBusy.keys()])if(key.startsWith(selectedDeck+"/")){otherAttention.delete(key);otherBusy.delete(key)}
   // The same session name on another computer is another repository: its panel starts over.
   hist.session=null;if(!filesDirty())files.session=null;
   for(const frame of frames.values())frame.remove();
   frames.clear();wasBusy.clear();attention.clear();previewCache.clear();sendStates.clear();
-  sessions=known;
+  sessions=known;currentHost=host;
   question={name:null,data:null,expanded:false,busy:null,textIndex:null};loadingQuestion=false;
   loadingSessions=null;queuedSessions=null;sessionsQueued=false;load.done=false;
   lastAg={};usageData={};ghLogin=null;lastGh=0;repos=[];integReady.usage=integReady.lm=false;
@@ -8967,8 +9103,12 @@ async function openNew(preset){
 }
 async function createSession(){
   const name=$("n_name").value.trim();$("n_go").disabled=true;$("n_go").textContent=tr("Создаю…");
-  const project=$("n_proj").value.trim()||name,path=newPreset&&project===newPreset.project&&!$("n_git").value.trim()?newPreset.path:undefined;
-  const ok=await post("/api/new",{name,path,project,git:$("n_git").value.trim(),
+  const rawProj=$("n_proj").value.trim();
+  const customPath=rawProj==="~"||rawProj.startsWith("~/")||rawProj.startsWith("/")||/^[A-Za-z]:[\\/]/.test(rawProj);
+  const project=customPath?undefined:(rawProj||name);
+  const path=customPath?rawProj:(newPreset&&project===newPreset.project&&!$("n_git").value.trim()?newPreset.path:undefined);
+  const create=customPath?true:undefined;
+  const ok=await post("/api/new",{name,path,create,project,git:$("n_git").value.trim(),
     worktree:$("n_wt").checked,branch:$("n_branch").value.trim(),skip:$("n_skip").checked,agent:newAgent,containers:$("n_containers_row").hidden?undefined:$("n_containers").value,source:["claude","kimi","pi"].includes(newAgent)&&$("n_source").value?JSON.parse($("n_source").value):undefined,...newRuntimeFields()});
   $("n_go").disabled=false;$("n_go").textContent=tr("Создать");
   if(ok){$("dlg").close();newPreset=null;for(const i of["n_name","n_proj","n_winpath","n_git","n_branch"])$(i).value="";$("n_wt").checked=false;$("n_adv").open=false;renderAdvanced();select(ok.name||name)}

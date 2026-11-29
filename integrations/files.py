@@ -1,9 +1,10 @@
-"""Small file browser for project folders: list, read and save text files (e.g. moving a secret into .env),
-preview images and PDF documents, and download any file.
+"""Small file browser for project folders: list, read, create folders and save text files
+(e.g. moving a secret into .env), preview images and PDF documents, and download any file.
 
-Everything stays inside the user's home. The panel's own folder (~/.config/cc-panel: password, keys,
-integration tokens) is never listed, read or written. Saves are atomic, keep the file's mode, create new
-files as 0600 and refuse to overwrite a file that changed since it was opened.
+Any folder the OS user can access is reachable — home, external drives, Windows drives under /mnt,
+/opt, /tmp, etc. The panel's own folder (~/.config/cc-panel: password, keys, integration tokens)
+is never listed, read or written. Saves are atomic, keep the file's mode, create new files as 0600
+and refuse to overwrite a file that changed since it was opened.
 """
 import base64
 import hashlib
@@ -52,17 +53,22 @@ def _blocked(real, home, private=None):
 
 
 def _resolve(home, path, extra_roots=()):
+    del extra_roots  # Kept for signature compatibility; any OS-readable path is allowed outside ~/.config/cc-panel.
     primary = Path(os.path.realpath(home))
-    roots = [primary, *(Path(os.path.realpath(root)) for root in extra_roots if root)]
     if not isinstance(path, str) or not path or len(path) > 4096 or '\x00' in path:
         raise ValueError('Неверный путь')
-    real = Path(os.path.realpath(os.path.expanduser(path) if path.startswith('~') else path))
-    owner = next((root for root in roots if real == root or root in real.parents), None)
-    if owner is None:
-        raise ValueError('Файлы доступны только внутри домашней папки')
+    if path == '~':
+        expanded = str(primary)
+    elif path.startswith('~/'):
+        expanded = str(primary / path[2:])
+    else:
+        expanded = os.path.expanduser(path) if path.startswith('~') else path
+    if not os.path.isabs(expanded):
+        raise ValueError('Укажите полный путь (начинающийся с / или ~)')
+    real = Path(os.path.realpath(expanded))
     if _blocked(real, primary):
         raise ValueError('Эта папка хранит настройки и ключи панели и недоступна здесь')
-    return owner, real
+    return primary, real
 
 
 def digest(data):
@@ -70,8 +76,7 @@ def digest(data):
 
 
 def listing(home, path, extra_roots=()):
-    primary = Path(os.path.realpath(home))
-    owner, real = _resolve(home, path, extra_roots=extra_roots)
+    primary, real = _resolve(home, path, extra_roots=extra_roots)
     if not real.is_dir():
         raise FileNotFoundError('Папка не найдена')
     entries, private = [], _private(primary)
@@ -85,14 +90,13 @@ def listing(home, path, extra_roots=()):
                 continue  # Broken symlink or no permission: not shown.
             child = real / item.name
             resolved = child.resolve()
-            if resolved != owner and owner not in resolved.parents:
-                continue  # A symlink out of home is not followed.
             if _blocked(child, primary, private) or _blocked(resolved, primary, private):
                 continue
             entries.append({'name': item.name, 'dir': stat.S_ISDIR(info.st_mode), 'size': info.st_size,
                             'mtime': int(info.st_mtime)})
     entries.sort(key=lambda e: (not e['dir'], e['name'].lower()))
-    return {'path': str(real), 'home': str(owner), 'parent': str(real.parent) if real != owner else None,
+    parent = str(real.parent) if real != real.parent else None
+    return {'path': str(real), 'home': str(primary), 'parent': parent,
             'entries': entries, 'truncated': len(entries) >= MAX_ENTRIES}
 
 
@@ -134,7 +138,7 @@ def read_preview(home, path, extra_roots=()):
 
 
 def read_download(home, path, extra_roots=()):
-    """Any file inside home, as bytes for a download (served as an attachment, never shown inline)."""
+    """Any reachable file, as bytes for a download (served as an attachment, never shown inline)."""
     _, real = _resolve(home, path, extra_roots=extra_roots)
     if not real.is_file():
         raise FileNotFoundError('Файл не найден')
@@ -145,6 +149,17 @@ def read_download(home, path, extra_roots=()):
     if len(data) > MAX_DOWNLOAD:
         raise ValueError('Файл больше 40 МБ; скачайте его другим способом')
     return real.name, data
+
+
+def make_dir(home, path, extra_roots=()):
+    """Create a new folder anywhere outside ~/.config/cc-panel."""
+    _, real = _resolve(home, path, extra_roots=extra_roots)
+    if not real.parent.is_dir():
+        raise FileNotFoundError('Родительская папка не найдена')
+    if real.exists() or os.path.lexists(real):
+        raise FileExistsError('Такая папка или файл уже есть')
+    real.mkdir()
+    return {'path': str(real)}
 
 
 def save_text(home, path, content, expected, extra_roots=()):

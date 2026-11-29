@@ -13,6 +13,33 @@ function mntToWindowsPath(path){
   const drive=/^\/mnt\/([a-z])(\/.*)?$/i.exec(path||"");
   return drive?drive[1].toUpperCase()+":"+(drive[2]||"\\").replace(/\//g,"\\"):"";
 }
+function sessionDisplayPath(session){
+  const raw=session?.path||"";
+  if(session?.runtime==="windows")return mntToWindowsPath(raw)||raw;
+  return raw.replace(/^\/(?:home|Users)\/[^/]+/,"~");
+}
+function sessionShortPath(session){
+  const raw=session?.path||"";
+  if(session?.runtime==="windows"){
+    const win=mntToWindowsPath(raw)||raw;
+    return win.replace(/^([A-Za-z]:)\\Users\\[^\\]+\\(?:dev|projects)\\/i,"$1\\…\\").replace(/\.worktrees\\/,"⎇ ");
+  }
+  return raw.replace(/^.*\/(?:projects|dev)\//,"~/").replace(/^\/(?:home|Users)\/[^/]+/,"~").replace(/\.worktrees\//,"⎇ ");
+}
+function sessionRuntimeTag(session,host){
+  if(session?.runtime==="windows")return "Windows";
+  if(host?.wsl)return "WSL";
+  return "";
+}
+function sessionWhereTooltip(session,computer,host,translate){
+  const parts=[];
+  if(computer)parts.push(computer);
+  if(session?.runtime==="windows")parts.push("Windows (PowerShell)");
+  else if(host?.wsl)parts.push("Linux (WSL)");
+  const path=sessionDisplayPath(session);
+  if(path)parts.push(path);
+  return parts.join(" · ")||session?.name||"";
+}
 async function loadWindowsFolders(){
   const deck=selectedDeck||"";
   try{
@@ -121,4 +148,4 @@ async function moveSession(name,runtime,windowsPath){
   select(done.name);
 }
 
-if(typeof module!=="undefined")module.exports={WINDOWS_AGENTS,WINDOWS_INSTALLABLE,mntToWindowsPath,windowsRoot,windowsFolder,windowsState};
+if(typeof module!=="undefined")module.exports={WINDOWS_AGENTS,WINDOWS_INSTALLABLE,mntToWindowsPath,sessionDisplayPath,sessionShortPath,sessionRuntimeTag,sessionWhereTooltip,windowsRoot,windowsFolder,windowsState};
