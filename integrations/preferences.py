@@ -13,6 +13,8 @@ class ProjectDirectory:
         self.path = self.home / '.config/cc-panel/projects.json'
         self.lock = threading.RLock()
         self.current = str(default)
+        self.custom = False
+        self.windows_current = None
         if self.current == str(self.home / 'projects') and (self.home / 'dev').is_dir():
             self.current = str(self.home / 'dev')
         if self.path.exists():
@@ -28,7 +30,10 @@ class ProjectDirectory:
             raise ValueError('Project settings must not be a symlink')
         saved = json.loads(self.path.read_text())
         current = self.validate(saved['directory'])
-        if current == str(self.home / 'projects') and not saved.get('custom') and (self.home / 'dev').is_dir():
+        self.custom = bool(saved.get('custom'))
+        win_dir = saved.get('windows_directory')
+        self.windows_current = win_dir.strip() if isinstance(win_dir, str) and win_dir.strip() else None
+        if current == str(self.home / 'projects') and not self.custom and (self.home / 'dev').is_dir():
             current = str(self.home / 'dev')
         return current
 
@@ -49,24 +54,46 @@ class ProjectDirectory:
         with self.lock:
             return self.current
 
+    def get_windows(self):
+        with self.lock:
+            return self.windows_current
+
+    def _write(self, payload):
+        self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if self.path.is_symlink() or self.path.parent.is_symlink():
+            raise ValueError('Project settings must not be a symlink')
+        fd, temporary = tempfile.mkstemp(dir=self.path.parent)
+        try:
+            with os.fdopen(fd, 'w') as stream:
+                json.dump(payload, stream)
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, self.path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+
     def save(self, raw):
         with self.lock:
             directory = self.validate(raw)
             Path(directory).mkdir(parents=True, exist_ok=True)
-            self.path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-            if self.path.is_symlink() or self.path.parent.is_symlink():
-                raise ValueError('Project settings must not be a symlink')
-            fd, temporary = tempfile.mkstemp(dir=self.path.parent)
-            try:
-                with os.fdopen(fd, 'w') as stream:
-                    json.dump({'directory': directory, 'custom':True}, stream)
-                os.chmod(temporary, 0o600)
-                os.replace(temporary, self.path)
-            finally:
-                if os.path.exists(temporary):
-                    os.unlink(temporary)
+            payload = {'directory': directory, 'custom': True}
+            if self.windows_current:
+                payload['windows_directory'] = self.windows_current
+            self._write(payload)
             self.current = directory
+            self.custom = True
             return directory
+
+    def save_windows(self, raw, windows_home_linux, windows_home_label):
+        from .windows import inside_home, to_linux, to_windows
+        with self.lock:
+            linux_path = inside_home(to_linux(raw), windows_home_linux, windows_home_label)
+            os.makedirs(linux_path, exist_ok=True)
+            win_path = to_windows(linux_path)
+            payload = {'directory': self.current, 'custom': self.custom, 'windows_directory': win_path}
+            self._write(payload)
+            self.windows_current = win_path
+            return win_path
 
 
 def sleep_days_valid(value):

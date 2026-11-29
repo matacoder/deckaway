@@ -40,10 +40,39 @@ function moreAgents(specs){
   box.open=moreAgentsOpen;box.dataset.card="more-agents";box.addEventListener("toggle",()=>{moreAgentsOpen=box.open});
   return box;
 }
+function windowsAgentsCard(){
+  if(typeof windowsOffered!=="function"||!windowsOffered())return null;
+  const status=windowsState.status||{};
+  if(!status.ready){
+    return hubCard({key:"windows-agents",icon:svgIcon("monitor"),title:tr("Агенты в Windows (PowerShell)"),
+      status:status.error||tr("Windows недоступен"),tone:"warn",
+      primary:{label:tr("Проверить"),run:()=>ensureWindows(true),quiet:true}});
+  }
+  const installed=new Set(status.agents||[]),signed=status.signed_in||{};
+  const rows=WINDOWS_INSTALLABLE.map(a=>{
+    const has=installed.has(a),logged=has&&signed[a]!==false;
+    const stateText=!has?tr("Не установлен"):logged?tr("Установлен"):tr("Вход не выполнен");
+    const acts=[];
+    if(!has){acts.push(btn(tr("Установить"),"pri",()=>agentAction("install",a,"windows")))}
+    else{
+      if(!logged)acts.push(btn(tr("Войти"),"pri",()=>agentAction("login",a,"windows")));
+      else acts.push(btn(tr("Войти"),"",()=>agentAction("login",a,"windows")));
+      acts.push(btn(tr("Обновить"),"",()=>agentAction("install",a,"windows")));
+    }
+    const meta=el("div","win-agent-meta",agentIcon({agent:a}),el("div","",el("strong","",AGENTS[a].label),el("small","",stateText)));
+    return el("div","win-agent-row",meta,el("div","win-agent-acts",...acts));
+  });
+  const count=WINDOWS_INSTALLABLE.filter(a=>installed.has(a)).length;
+  return hubCard({key:"windows-agents",icon:svgIcon("monitor"),title:tr("Агенты в Windows (PowerShell)"),
+    status:tr("PowerShell {0} · установлено: {1}",[status.version||"",count]),tone:count?"ok":"idle",
+    more:[[tr("Обновить статус"),()=>ensureWindows(true)]],
+    body:[el("div","win-agents-list",...rows)]});
+}
 function renderAgentCards(){
   if(editorInUse($("kimi_dlg"))||editorInUse($("provider_dlg")))return;
   const cli=AGENT_LIST.filter(a=>a.cli),installed=cli.filter(a=>lastAg[a.id]?.installed),rest=cli.filter(a=>!lastAg[a.id]?.installed);
-  const cards=[agentCard("claude"),agentCard("codex"),providersCard(),kimiCard(),...installed.map(cliAgentCard),piCard(),githubCard(),moreAgents(rest)].filter(Boolean);
+  const winCard=windowsAgentsCard();
+  const cards=[...(winCard?[winCard]:[]),agentCard("claude"),agentCard("codex"),providersCard(),kimiCard(),...installed.map(cliAgentCard),piCard(),githubCard(),moreAgents(rest)].filter(Boolean);
   $("agent_cards").replaceChildren(...placeEditor(placeEditor(cards,"kimi",$("kimi_dlg")).filter(c=>c!==$("provider_dlg")),"providers",$("provider_dlg")));
 }
 function openKimi(){
@@ -70,9 +99,16 @@ async function saveKimi(clear=false){
 }
 async function clearKimi(){if(await confirmAction(tr("Удалить ключ Kimi из панели?"),{text:tr("Сессии на моделях Kimi перестанут запускаться, пока ключ не будет указан снова."),confirm:tr("Удалить ключ"),danger:true}))saveKimi(true)}
 // Install and sign-in run in a session of their own; Settings steps aside so it is visible.
-async function agentAction(kind,agent){
-  const name=kind==="install"?"install-"+agent:agent+"-login";
-  if(await post("/api/agent_"+kind,{agent})){if($("settings_dlg").open)$("settings_dlg").close();select(name);if(isMobile())setMode("screen")}
+async function agentAction(kind,agent,runtime){
+  const win=runtime==="windows";
+  const fallback=win?(kind==="install"?"install-win-"+agent:"win-"+agent+"-login"):(kind==="install"?"install-"+agent:agent+"-login");
+  const payload=win?{agent,runtime:"windows"}:{agent};
+  const ok=await post("/api/agent_"+kind,payload);
+  if(ok){
+    if(win&&typeof windowsState!=="undefined")windowsState.at=0;
+    if($("settings_dlg").open)$("settings_dlg").close();
+    select(ok.name||fallback);if(isMobile())setMode("screen");
+  }
 }
 
 /* ---------- Telegram ---------- */

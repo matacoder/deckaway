@@ -1,38 +1,78 @@
 const { test, expect, session } = require('./fixtures');
 
-const READY = { available: true, ready: true, version: '5.1.22621', home: '/mnt/c/Users/me', windows_home: 'C:\\Users\\me', agents: ['claude', 'codex'] };
+const READY = {
+  available: true,
+  ready: true,
+  version: '5.1.22621',
+  home: '/mnt/c/Users/me',
+  windows_home: 'C:\\Users\\me',
+  projects_dir: 'C:\\Users\\me\\dev',
+  agents: ['claude', 'codex'],
+  signed_in: { claude: true, codex: true },
+};
 
-async function windowsComputer(page, status = READY) {
+async function windowsComputer(page, status = READY, folders = [
+  { name: 'win-api', changed: 1790000000, path: 'C:\\Users\\me\\dev\\win-api' },
+  { name: 'legacy', changed: 1789990000, path: 'C:\\Users\\me\\legacy', outside: true },
+]) {
   const moves = [];
+  const installs = [];
   await page.route('https://panel.test/api/windows_status', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ windows: status }) }));
+  await page.route('https://panel.test/api/projects?runtime=windows', route => route.fulfill({
+    contentType: 'application/json',
+    body: JSON.stringify({ projects: folders.map(f => f.name), folders, root: status.projects_dir || 'C:\\Users\\me\\dev' }),
+  }));
+  await page.route('https://panel.test/api/agent_install', route => {
+    installs.push(route.request().postDataJSON());
+    return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ name: 'install-win-' + route.request().postDataJSON().agent }) });
+  });
   await page.route('https://panel.test/api/session_move', route => {
     moves.push(route.request().postDataJSON());
     return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ name: 'audit-win', summary: true }) });
   });
   await page.route('https://panel.test/api/session_info*', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ supported: true, context: null, summary: null, started: null }) }));
-  return moves;
+  return { moves, installs };
 }
 
-test('a new session can run its agent in Windows, in a folder of the Windows user', async ({ app, page }) => {
+test('a new session can run its agent in Windows, in dev folder with recent projects', async ({ app, page }) => {
   await windowsComputer(page);
   await app.open();
   await page.evaluate(() => openNew());
   await expect(page.locator('#n_runtime_row')).toBeVisible();
   await expect(page.locator('#n_proj')).toBeVisible();
   await page.locator('#n_runtime [data-runtime="windows"]').click();
-  // Git, GitHub and the project folder belong to WSL; a Windows session gets a Windows folder instead.
+  // Git, GitHub and the WSL project input stay hidden; Windows gets its own folder field and recent projects list.
   await expect(page.locator('#n_proj')).toBeHidden();
   await expect(page.locator('#n_adv')).toBeHidden();
+  await expect(page.locator('#n_folders')).toBeVisible();
+  await expect(page.locator('#n_folders_state')).toContainText('C:\\Users\\me\\dev');
+  await expect(page.locator('#n_folders_list .repo')).toHaveCount(2);
   await page.locator('#n_name').fill('audit');
-  await expect(page.locator('#n_winpath')).toHaveAttribute('placeholder', 'C:\\Users\\me\\audit');
+  await expect(page.locator('#n_winpath')).toHaveAttribute('placeholder', 'C:\\Users\\me\\dev\\audit');
   await expect(page.locator('#n_win_hint')).toContainText('PowerShell 5.1.22621');
   await expect(page.locator('#n_win_hint')).toContainText('без прав администратора');
+  // Picking a recent Windows project fills the Windows path and session name.
+  await page.locator('#n_folders_list .repo').first().click();
+  await expect(page.locator('#n_winpath')).toHaveValue('C:\\Users\\me\\dev\\win-api');
+  await page.locator('#n_winpath').fill('');
   // A Claude account or model left picked for WSL is hidden here and not sent.
   await page.evaluate(() => { const s = $('n_source'); s.add(new Option('GLM', '{"kind":"provider","provider":"glm"}')); s.value = s.options[s.options.length - 1].value; });
   await page.locator('#n_go').click();
-  await expect.poll(() => app.newSessions.at(-1)).toMatchObject({ name: 'audit', agent: 'claude', runtime: 'windows', windows_path: 'C:\\Users\\me\\audit' });
+  await expect.poll(() => app.newSessions.at(-1)).toMatchObject({ name: 'audit', agent: 'claude', runtime: 'windows', windows_path: 'C:\\Users\\me\\dev\\audit' });
   expect(app.newSessions.at(-1).source).toBeUndefined();
   expect(app.newSessions.at(-1).containers).toBeUndefined();
+});
+
+test('antigravity can be installed directly in Windows from the new session dialog', async ({ app, page }) => {
+  const { installs } = await windowsComputer(page);
+  await app.open();
+  await page.evaluate(() => openNew());
+  await page.locator('#n_runtime [data-runtime="windows"]').click();
+  await page.locator('#agsel [data-a="antigravity"]').click();
+  await expect(page.locator('#n_readiness')).toBeVisible();
+  await expect(page.locator('#n_agent_status')).toContainText('не установлен в Windows');
+  await page.locator('#n_agent_step').click();
+  await expect.poll(() => installs.at(-1)).toEqual({ agent: 'antigravity', runtime: 'windows' });
 });
 
 test('a computer whose WSL runs elevated says the agent runs as administrator', async ({ app, page }) => {
@@ -56,7 +96,7 @@ test('a computer without Windows offers no choice and sends none', async ({ app,
 });
 
 test('a session moves to Windows in a new one and the Windows one is marked', async ({ app, page }) => {
-  const moves = await windowsComputer(page);
+  const { moves } = await windowsComputer(page);
   app.sessions = [session('audit', { agent: 'claude', path: '/mnt/c/Users/me/win11' }), session('audit-win', { agent: 'claude', path: '/mnt/c/Users/me/win11', runtime: 'windows' })];
   await app.open({ active: 'audit' });
   await page.evaluate(() => sheet(true));

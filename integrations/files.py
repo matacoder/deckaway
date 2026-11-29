@@ -51,27 +51,30 @@ def _blocked(real, home, private=None):
     return any(_same(folder, blocked) for folder in inside for blocked in private)
 
 
-def _resolve(home, path):
-    home = Path(os.path.realpath(home))
+def _resolve(home, path, extra_roots=()):
+    primary = Path(os.path.realpath(home))
+    roots = [primary, *(Path(os.path.realpath(root)) for root in extra_roots if root)]
     if not isinstance(path, str) or not path or len(path) > 4096 or '\x00' in path:
         raise ValueError('Неверный путь')
     real = Path(os.path.realpath(os.path.expanduser(path) if path.startswith('~') else path))
-    if real != home and home not in real.parents:
+    owner = next((root for root in roots if real == root or root in real.parents), None)
+    if owner is None:
         raise ValueError('Файлы доступны только внутри домашней папки')
-    if _blocked(real, home):
+    if _blocked(real, primary):
         raise ValueError('Эта папка хранит настройки и ключи панели и недоступна здесь')
-    return home, real
+    return owner, real
 
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def listing(home, path):
-    home, real = _resolve(home, path)
+def listing(home, path, extra_roots=()):
+    primary = Path(os.path.realpath(home))
+    owner, real = _resolve(home, path, extra_roots=extra_roots)
     if not real.is_dir():
         raise FileNotFoundError('Папка не найдена')
-    entries, private = [], _private(home)
+    entries, private = [], _private(primary)
     with os.scandir(real) as items:
         for item in items:
             if len(entries) >= MAX_ENTRIES:
@@ -82,19 +85,19 @@ def listing(home, path):
                 continue  # Broken symlink or no permission: not shown.
             child = real / item.name
             resolved = child.resolve()
-            if resolved != home and home not in resolved.parents:
+            if resolved != owner and owner not in resolved.parents:
                 continue  # A symlink out of home is not followed.
-            if _blocked(child, home, private) or _blocked(resolved, home, private):
+            if _blocked(child, primary, private) or _blocked(resolved, primary, private):
                 continue
             entries.append({'name': item.name, 'dir': stat.S_ISDIR(info.st_mode), 'size': info.st_size,
                             'mtime': int(info.st_mtime)})
     entries.sort(key=lambda e: (not e['dir'], e['name'].lower()))
-    return {'path': str(real), 'home': str(home), 'parent': str(real.parent) if real != home else None,
+    return {'path': str(real), 'home': str(owner), 'parent': str(real.parent) if real != owner else None,
             'entries': entries, 'truncated': len(entries) >= MAX_ENTRIES}
 
 
-def read_text(home, path):
-    _, real = _resolve(home, path)
+def read_text(home, path, extra_roots=()):
+    _, real = _resolve(home, path, extra_roots=extra_roots)
     if not real.is_file():
         raise FileNotFoundError('Файл не найден')
     if real.stat().st_size > MAX_TEXT:
@@ -115,10 +118,10 @@ def preview_type(data):
     return 'application/pdf' if data.startswith(b'%PDF-') else image_type(data)
 
 
-def read_preview(home, path):
+def read_preview(home, path, extra_roots=()):
     """An image or PDF as base64 inside JSON: the gateway relays it like any other answer, and the browser
     builds a Blob of exactly the checked type."""
-    _, real = _resolve(home, path)
+    _, real = _resolve(home, path, extra_roots=extra_roots)
     if not real.is_file():
         raise FileNotFoundError('Файл не найден')
     if real.stat().st_size > MAX_PREVIEW:
@@ -130,9 +133,9 @@ def read_preview(home, path):
     return {'path': str(real), 'type': kind, 'size': len(data), 'data': base64.b64encode(data).decode('ascii')}
 
 
-def read_download(home, path):
+def read_download(home, path, extra_roots=()):
     """Any file inside home, as bytes for a download (served as an attachment, never shown inline)."""
-    _, real = _resolve(home, path)
+    _, real = _resolve(home, path, extra_roots=extra_roots)
     if not real.is_file():
         raise FileNotFoundError('Файл не найден')
     if real.stat().st_size > MAX_DOWNLOAD:
@@ -144,14 +147,14 @@ def read_download(home, path):
     return real.name, data
 
 
-def save_text(home, path, content, expected):
+def save_text(home, path, content, expected, extra_roots=()):
     """expected: hash from read_text, or None to create a new file that must not exist yet."""
     if not isinstance(content, str):
         raise ValueError('Неверное содержимое файла')
     data = content.encode('utf-8')
     if len(data) > MAX_TEXT:
         raise ValueError('Файл больше 1 МБ')
-    _, real = _resolve(home, path)
+    _, real = _resolve(home, path, extra_roots=extra_roots)
     with _save_lock(real):
         return _save_text(real, data, expected)
 

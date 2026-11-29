@@ -23,7 +23,21 @@ POWERSHELL = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
 # What Windows sessions may run: (program, flag that skips the agent's own permission questions).
 AGENTS = {'claude': ('claude', '--dangerously-skip-permissions'),
           'codex': ('codex', '--dangerously-bypass-approvals-and-sandbox'),
+          'antigravity': ('agy', '--dangerously-skip-permissions'),
           'shell': (None, '')}
+# Official PowerShell installers and sign-in commands for Windows agents.
+INSTALLERS = {
+    'claude': ('irm https://claude.ai/install.ps1 | iex', 'Claude'),
+    'codex': ("$env:CODEX_NON_INTERACTIVE = '1'; irm https://chatgpt.com/codex/install.ps1 | iex", 'Codex'),
+    'antigravity': ("irm https://antigravity.google/cli/install.ps1 | iex; "
+                    "$agy = Join-Path $env:LOCALAPPDATA 'agy\\bin\\agy.exe'; "
+                    "if (Test-Path $agy) { & $agy update }", 'Antigravity CLI'),
+}
+LOGINS = {
+    'claude': ('claude', ()),
+    'codex': ('codex', ('login', '--device-auth')),
+    'antigravity': ('agy', ()),
+}
 DRIVE = re.compile(r'/mnt/([a-z])(/[^\x00-\x1f]*)?\Z')
 WINDOWS = re.compile(r'([A-Za-z]):([\\/][^\x00-\x1f<>"|?*]*)?\Z')
 SID = re.compile(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z')
@@ -31,15 +45,16 @@ LOOK_AGAIN = 60
 # The PATH of a process started through WSL is the one Windows had when WSL started: an agent installed
 # since then would not be found. Read again from the registry, as a new PowerShell window would, with
 # PowerShell's and System32's own folders: Codex updates itself by calling powershell.exe by name. Claude Code's
-# own installer puts claude.exe in ~\.local\bin and only asks the user to add it to PATH.
+# own installer puts claude.exe in ~\.local\bin; Antigravity CLI puts agy.exe in %LOCALAPPDATA%\agy\bin.
 FRESH_PATH = ("$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + "
               "[Environment]::GetEnvironmentVariable('Path','User') + ';' + $PSHOME + ';' + [Environment]::SystemDirectory"
-              " + ';' + $env:USERPROFILE + '\\.local\\bin'")
+              " + ';' + $env:USERPROFILE + '\\.local\\bin' + ';' + $env:LOCALAPPDATA + '\\agy\\bin'")
 # Programs Windows can start by themselves: npm also leaves a .ps1, which the default execution policy refuses,
 # and an extensionless shell script, which PowerShell lists as an application but Windows only offers to open.
 RUNNABLE = "Where-Object { $_.Extension -in '.exe','.cmd','.bat' }"
-PROBE = (FRESH_PATH + "; $found = @(foreach ($n in 'claude','codex') { if (Get-Command $n -CommandType Application "
-         "-ErrorAction SilentlyContinue | " + RUNNABLE + ") { $n } }); [Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+PROBE = (FRESH_PATH + "; $found = @(foreach ($p in @(@('claude','claude'),@('codex','codex'),@('antigravity','agy'))) { "
+         "if (Get-Command $p[1] -CommandType Application -ErrorAction SilentlyContinue | " + RUNNABLE + ") { $p[0] } }); "
+         "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
          "$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole("
          "[Security.Principal.WindowsBuiltInRole]::Administrator); "
          "@{version = $PSVersionTable.PSVersion.ToString(); home = $env:USERPROFILE; agents = $found; admin = $admin} | "
@@ -144,7 +159,7 @@ def quote(text):
 def script(agent, folder, sid=None, resume=False, skip=False):
     """What PowerShell runs: the agent in the folder, or PowerShell itself for a terminal."""
     if agent not in AGENTS:
-        raise ValueError('В Windows запускаются только Claude, Codex и терминал')
+        raise ValueError('В Windows запускаются только Claude, Codex, Antigravity и терминал')
     program, flag = AGENTS[agent]
     lines = [FRESH_PATH, 'Set-Location -LiteralPath ' + quote(folder)]
     if program is None:
@@ -155,16 +170,102 @@ def script(agent, folder, sid=None, resume=False, skip=False):
         # The classic renderer, as in WSL: tmux keeps no scrollback of the fullscreen one.
         lines.append("$env:CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN = '1'")
         args = ['--resume' if resume else '--session-id', sid] if sid else []
-    else:
+    elif agent == 'codex':
         if resume and not sid:
             raise ValueError('Windows Codex conversation is unknown; start a new conversation to continue safely')
         # As in WSL, without the background server: an elevated Codex refuses to start one.
         args = ['--no-daemon', '--no-alt-screen', *(['resume', sid] if resume else [])]
+    else:
+        # Antigravity CLI keeps its own conversation ids and continues the last one in this folder.
+        args = ['--continue'] if resume else []
     args += [flag] if skip else []
+    call = '& $agent' + (' ' + ' '.join(quote(a) for a in args) if args else '')
     lines += [f'$agent = (Get-Command {program} -CommandType Application -ErrorAction Stop | {RUNNABLE} | Select-Object -First 1).Source',
               f"if (-not $agent) {{ throw '{program} is not installed in Windows as a program (.exe or .cmd)' }}",
-              '& $agent ' + ' '.join(quote(a) for a in args)]
+              call]
     return '; '.join(lines)
+
+
+def install_script(agent, folder):
+    """PowerShell script that installs or updates a Windows agent."""
+    if agent not in INSTALLERS:
+        raise ValueError('В Windows устанавливаются только Claude, Codex и Antigravity')
+    body, label = INSTALLERS[agent]
+    done = f"Write-Host ''; Write-Host '✅ {label} установлен/обновлён в Windows. Сессию можно закрыть.'"
+    return '; '.join([
+        FRESH_PATH,
+        'Set-Location -LiteralPath ' + quote(folder),
+        "$ErrorActionPreference = 'Stop'",
+        '[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12',
+        body,
+        done,
+    ])
+
+
+def login_script(agent, folder):
+    """PowerShell script that opens interactive sign-in for a Windows agent."""
+    if agent not in LOGINS:
+        raise ValueError('В Windows вход поддерживается только для Claude, Codex и Antigravity')
+    program, args = LOGINS[agent]
+    call = '& $agent' + (' ' + ' '.join(quote(a) for a in args) if args else '')
+    return '; '.join([
+        FRESH_PATH,
+        'Set-Location -LiteralPath ' + quote(folder),
+        f'$agent = (Get-Command {program} -CommandType Application -ErrorAction Stop | {RUNNABLE} | Select-Object -First 1).Source',
+        f"if (-not $agent) {{ throw '{program} is not installed in Windows as a program (.exe or .cmd)' }}",
+        call,
+    ])
+
+
+def agent_signed_in(agent, home):
+    """Whether a Windows agent shows local sign-in state inside the Windows user's folder."""
+    if not home:
+        return False
+    root = Path(home)
+    if agent == 'claude':
+        return (root / '.claude' / '.credentials.json').is_file()
+    if agent == 'codex':
+        return (root / '.codex' / 'auth.json').is_file()
+    if agent == 'antigravity':
+        from . import agents as cli_agents
+        return cli_agents.signed_in('antigravity', root)
+    return False
+
+
+def inside_home(path, home, label):
+    """Validate that a Linux path stays inside the Windows user's folder, never escaping through symlinks."""
+    if not home or not (path == home or path.startswith(home + '/')):
+        raise ValueError('Папка должна быть внутри ' + (label or 'C:\\Users'))
+    real_home = os.path.realpath(home)
+    probe = path
+    while not os.path.lexists(probe) and probe != home and probe.startswith(home + '/'):
+        probe = os.path.dirname(probe)
+    real_probe = os.path.realpath(probe)
+    if not (real_probe == real_home or real_probe.startswith(real_home + '/')):
+        raise ValueError('Папка должна быть внутри ' + (label or 'C:\\Users'))
+    if os.path.islink(path) or (os.path.exists(path) and not os.path.isdir(path)):
+        raise ValueError('Это не папка')
+    return path
+
+
+def projects_root(home, windows_home, saved=None, create=True):
+    """The default Windows projects folder (C:\\Users\\<user>\\dev, or a saved folder inside home).
+    Returns (linux_path, windows_path), creating the default dev folder when the Windows home exists."""
+    if not home or not windows_home:
+        return None, None
+    if isinstance(saved, str) and saved.strip():
+        try:
+            linux_path = inside_home(to_linux(saved), home, windows_home)
+            return linux_path, to_windows(linux_path)
+        except ValueError:
+            pass
+    linux_path = os.path.join(home, 'dev')
+    if create and os.path.isdir(home) and not os.path.lexists(linux_path):
+        try:
+            os.makedirs(linux_path, exist_ok=True)
+        except OSError:
+            pass
+    return linux_path, windows_home.rstrip('\\') + '\\dev'
 
 
 CODEX_META = re.compile(r'"timestamp":\s*"([^"]+)".*?"type":\s*"session_meta".*?"id":\s*"([0-9a-f-]{36})"'
@@ -224,16 +325,25 @@ class Windows:
     def program(self):
         return self.find() if self.wsl() else None
 
-    def status(self, again=False):
+    def invalidate(self):
+        with self.lock:
+            self.found = None
+
+    def status(self, again=False, saved_projects=None):
         """Whether Windows programs can be started from here, PowerShell's version, the Windows home folder,
         the agents installed there and whether they run as administrator; looked up at most once a minute."""
         with self.lock:
-            if self.found and not again and self.clock() - self.found[0] < LOOK_AGAIN:
-                return dict(self.found[1])
-        status, socket = self.probe()
-        with self.lock:
-            self.found, self.socket = (self.clock(), status), socket
-        return dict(status)
+            cached = dict(self.found[1]) if self.found and not again and self.clock() - self.found[0] < LOOK_AGAIN else None
+        if cached is None:
+            status, socket = self.probe()
+            with self.lock:
+                self.found, self.socket = (self.clock(), status), socket
+            cached = dict(status)
+        if cached.get('ready') and cached.get('home'):
+            _, win_projects = projects_root(cached['home'], cached.get('windows_home'), saved_projects, create=True)
+            cached['projects_dir'] = win_projects
+            cached['signed_in'] = {a: agent_signed_in(a, cached['home']) for a in cached.get('agents') or ()}
+        return cached
 
     def probe(self):
         program = self.program()
@@ -276,32 +386,46 @@ class Windows:
         status = self.status()
         if not status.get('ready'):
             raise ValueError(f"Windows недоступен с этого компьютера: {status.get('error') or 'not WSL'}")
-        path, home = to_linux(text), status.get('home')
-        if not home or not (path == home or path.startswith(home + '/')):
-            raise ValueError('Папка должна быть внутри ' + (status.get('windows_home') or 'C:\\Users'))
-        real_home = os.path.realpath(home)
-        probe = path
-        while not os.path.lexists(probe) and probe != home and probe.startswith(home + '/'):
-            probe = os.path.dirname(probe)
-        real_probe = os.path.realpath(probe)
-        if not (real_probe == real_home or real_probe.startswith(real_home + '/')):
-            raise ValueError('Папка должна быть внутри ' + (status.get('windows_home') or 'C:\\Users'))
-        if os.path.islink(path) or (os.path.exists(path) and not os.path.isdir(path)):
-            raise ValueError('Это не папка')
+        path = inside_home(to_linux(text), status.get('home'), status.get('windows_home'))
         os.makedirs(path, exist_ok=True)
         return path
 
-    def command(self, agent, folder, sid=None, resume=False, skip=False):
-        """The line typed into the pane's shell in WSL."""
+    def projects_dir(self, saved=None, create=True):
+        """(linux_path, windows_path) of the Windows projects folder, or (None, None) when unavailable."""
+        status = self.status(saved_projects=saved)
+        if not status.get('ready'):
+            return None, None
+        return projects_root(status.get('home'), status.get('windows_home'), saved, create=create)
+
+    def _powershell_line(self, ps, keep=False):
         program = self.program()
         if not program:
+            raise ValueError('Windows недоступен с этого компьютера')
+        with self.lock:
+            socket = self.socket if self.socket and os.path.exists(self.socket) else None
+        env = ''.join(f'{key}={shlex.quote(value)} ' for key, value in ({'WSL_INTEROP': socket} if socket else interop()).items())
+        stay = ' -NoExit' if keep else ''
+        return f'{env}{shlex.quote(program)} -NoLogo{stay} -EncodedCommand {encoded(ps)}'
+
+    def command(self, agent, folder, sid=None, resume=False, skip=False):
+        """The line typed into the pane's shell in WSL."""
+        if not self.program():
             raise ValueError('Windows недоступен с этого компьютера')
         windows = to_windows(folder)
         if not windows:
             raise ValueError('Папка сессии не на диске Windows')
-        ps = script(agent, windows, sid, resume, skip)
-        with self.lock:
-            socket = self.socket if self.socket and os.path.exists(self.socket) else None
-        env = ''.join(f'{key}={shlex.quote(value)} ' for key, value in ({'WSL_INTEROP': socket} if socket else interop()).items())
-        keep = ' -NoExit' if agent == 'shell' else ''
-        return f'{env}{shlex.quote(program)} -NoLogo{keep} -EncodedCommand {encoded(ps)}'
+        return self._powershell_line(script(agent, windows, sid, resume, skip), keep=agent == 'shell')
+
+    def install_command(self, agent):
+        """The pane command that installs or updates an agent in Windows (PowerShell)."""
+        status = self.status()
+        if not status.get('ready') or not status.get('windows_home'):
+            raise ValueError(f"Windows недоступен с этого компьютера: {status.get('error') or 'not WSL'}")
+        return self._powershell_line(install_script(agent, status['windows_home']))
+
+    def login_command(self, agent):
+        """The pane command that opens sign-in for an agent in Windows (PowerShell)."""
+        status = self.status()
+        if not status.get('ready') or not status.get('windows_home'):
+            raise ValueError(f"Windows недоступен с этого компьютера: {status.get('error') or 'not WSL'}")
+        return self._powershell_line(login_script(agent, status['windows_home']))

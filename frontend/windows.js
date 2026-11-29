@@ -1,26 +1,67 @@
 // Agents in Windows itself, on a computer where DeckAway runs in WSL: whether that computer can start them, the
-// choice in the new-session dialog and moving a session to the other side. Bundled before app.js.
+// choice in the new-session dialog, installing/signing in Windows agents and moving a session to the other side.
+// Bundled before app.js.
 const windowsState={deck:null,status:null,at:0};
-const WINDOWS_AGENTS=["claude","codex","shell"];
+const WINDOWS_AGENTS=["claude","codex","antigravity","shell"];
+const WINDOWS_INSTALLABLE=["claude","codex","antigravity"];
 let newRuntime="wsl";
-// Asked when the dialog or the menu opens, never on a timer: the computer starts PowerShell to answer.
-async function ensureWindows(){
+function savedRuntime(){
+  try{const v=deckLocalStorage.getItem("cc.runtime");if(v==="windows"||v==="wsl")return v}catch(e){}
+  return "wsl";
+}
+function mntToWindowsPath(path){
+  const drive=/^\/mnt\/([a-z])(\/.*)?$/i.exec(path||"");
+  return drive?drive[1].toUpperCase()+":"+(drive[2]||"\\").replace(/\//g,"\\"):"";
+}
+async function loadWindowsFolders(){
   const deck=selectedDeck||"";
-  if(windowsState.deck!==deck)Object.assign(windowsState,{deck,status:null,at:0});
-  if(Date.now()-windowsState.at<300000)return windowsState.status;
+  try{
+    const data=await api("/api/projects?runtime=windows");
+    if((selectedDeck||"")===deck)setWindowsFolders(data,deck);
+  }catch(e){}
+}
+// Asked when the dialog or settings open, never on a timer: the computer starts PowerShell to answer.
+async function ensureWindows(again=false){
+  const deck=selectedDeck||"";
+  if(windowsState.deck!==deck){
+    Object.assign(windowsState,{deck,status:null,at:0});
+    if(typeof windowsFolders!=="undefined")Object.assign(windowsFolders,{deck:null,list:[],root:""});
+  }
+  if(!again&&Date.now()-windowsState.at<300000){
+    if(windowsState.status?.ready&&windowsFolders.deck!==deck)loadWindowsFolders();
+    return windowsState.status;
+  }
   windowsState.at=Date.now();
-  try{const data=await api("/api/windows_status",{});if(windowsState.deck===deck)windowsState.status=data.windows||null}
+  try{const data=await api("/api/windows_status",again?{again:true}:{});if((selectedDeck||"")===deck)windowsState.status=data.windows||null}
   catch(e){windowsState.at=0}
-  renderNewRuntime();renderSessionMove();
+  if(windowsState.deck===deck&&windowsState.status?.available&&!newPreset){
+    const preferred=savedRuntime();
+    if(preferred==="windows"&&newRuntime!=="windows")newRuntime="windows";
+  }
+  if(windowsState.deck===deck&&windowsState.status?.ready)loadWindowsFolders();
+  renderNewRuntime();renderSessionMove();renderProjectFolders();
+  if($("settings_dlg")?.open){renderAgentCards();syncWindowsDirectoryField()}
   return windowsState.status;
 }
 const windowsOffered=()=>windowsState.deck===(selectedDeck||"")&&Boolean(windowsState.status?.available);
-// C:\Users\me\<name>: the field's suggestion, and what is used when it is left empty.
-function windowsFolder(name){
-  const home=windowsState.status?.windows_home;
-  return home?home.replace(/\\$/,"")+"\\"+(name||"project"):"";
+// C:\Users\me\dev (or the configured Windows projects directory).
+function windowsRoot(){
+  const status=windowsState.status;
+  if(status?.projects_dir)return status.projects_dir.replace(/\\$/,"");
+  const home=status?.windows_home;
+  return home?home.replace(/\\$/,"")+"\\dev":"";
 }
-function pickRuntime(value){newRuntime=value;renderNewRuntime()}
+// C:\Users\me\dev\<name>: the field's suggestion, and what is used when it is left empty.
+function windowsFolder(name){
+  const root=windowsRoot();
+  return root?root+"\\"+(name||"project"):"";
+}
+function pickRuntime(value,remember=true){
+  newRuntime=value;
+  if(remember)try{deckLocalStorage.setItem("cc.runtime",value)}catch(e){}
+  if(value==="windows"&&windowsState.status?.ready&&windowsFolders.deck!==(selectedDeck||""))loadWindowsFolders();
+  renderNewRuntime();renderProjectFolders();
+}
 function renderNewRuntime(){
   const offered=windowsOffered(),win=offered&&newRuntime==="windows",status=windowsState.status||{};
   $("n_runtime_row").hidden=!offered;
@@ -29,7 +70,7 @@ function renderNewRuntime(){
   $("n_winpath").placeholder=windowsFolder($("n_name").value.trim());
   const agents=(status.agents||[]).map(a=>AGENTS[a]?.label||a).join(", ");
   $("n_win_hint").textContent=!win?"":!status.ready?tr("Windows-программы не запускаются с этого компьютера: {0}",[status.error||""])
-    :!WINDOWS_AGENTS.includes(newAgent)?tr("В Windows запускаются Claude, Codex и терминал")
+    :!WINDOWS_AGENTS.includes(newAgent)?tr("В Windows запускаются Claude, Codex, Antigravity и терминал")
     :tr(status.admin?"PowerShell {0}. Установлены в Windows: {1}. Агент работает от имени администратора.":"PowerShell {0}. Установлены в Windows: {1}. Агент работает без прав администратора.",[status.version||"",agents||tr("нет")]);
   $("n_win_hint").classList.toggle("warn",win&&(!status.ready||!WINDOWS_AGENTS.includes(newAgent)));
   renderNewAgentReadiness();
@@ -40,6 +81,25 @@ function newRuntimeFields(){
   if(!windowsOffered()||newRuntime!=="windows")return {};
   return {runtime:"windows",windows_path:$("n_winpath").value.trim()||windowsFolder($("n_name").value.trim()),source:undefined,containers:undefined};
 }
+function syncWindowsDirectoryField(){
+  const box=$("win_project_dir_box");if(!box)return;
+  const ready=windowsOffered()&&Boolean(windowsState.status?.ready);
+  box.hidden=!ready;
+  if(ready)syncField($("win_project_directory"),windowsRoot());
+}
+async function saveWindowsProjectDirectory(){
+  const input=$("win_project_directory"),button=$("win_project_directory_save");
+  if(!input||!button)return;
+  button.disabled=true;
+  try{
+    const data=await api("/api/windows_project_directory",{directory:input.value});
+    input.value=data.directory;
+    if(windowsState.status)windowsState.status.projects_dir=data.directory;
+    windowsFolders.deck=null;
+    loadWindowsFolders();renderNewRuntime();
+    toast(tr("Папка проектов сохранена"),"success");
+  }catch(e){toast(e.message)}finally{button.disabled=false}
+}
 function renderSessionMove(){
   const s=cur(),item=$("s_move");
   item.hidden=!s||!windowsOffered()||!WINDOWS_AGENTS.includes(agentOf(s));
@@ -48,8 +108,8 @@ function renderSessionMove(){
 function openMove(){
   const s=cur();if(!s)return;
   if(s.runtime==="windows")return moveSession(s.name,"wsl");
-  const drive=/^\/mnt\/([a-z])(\/.*)?$/.exec(s.path||"");
-  $("move_path").value=drive?drive[1].toUpperCase()+":"+(drive[2]||"\\").replace(/\//g,"\\"):windowsFolder(s.group&&s.group!=="другое"?s.group:s.name);
+  const translated=mntToWindowsPath(s.path);
+  $("move_path").value=translated||windowsFolder(s.group&&s.group!=="другое"?s.group:s.name);
   $("move_dlg").dataset.session=s.name;$("move_dlg").showModal();
 }
 async function moveSession(name,runtime,windowsPath){
@@ -60,3 +120,5 @@ async function moveSession(name,runtime,windowsPath){
   toast(tr(done.summary?"Новая сессия получит резюме, когда агент будет готов":"Резюме этой сессии ещё нет: расскажите агенту задачу сами"),true);
   select(done.name);
 }
+
+if(typeof module!=="undefined")module.exports={WINDOWS_AGENTS,WINDOWS_INSTALLABLE,mntToWindowsPath,windowsRoot,windowsFolder,windowsState};

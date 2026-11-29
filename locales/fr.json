@@ -1046,6 +1046,20 @@
     "неделя Gemini": "semaine · Gemini",
     "5 ч Gemini": "5 h · Gemini",
     "неделя Claude и GPT": "semaine · Claude · GPT",
-    "5 ч Claude и GPT": "5 h · Claude · GPT"
+    "5 ч Claude и GPT": "5 h · Claude · GPT",
+    "В Windows запускаются Claude, Codex, Antigravity и терминал": "In Windows: Claude, Codex, Antigravity or a terminal",
+    "В Windows запускаются только Claude, Codex, Antigravity и терминал": "Only Claude, Codex, Antigravity and a terminal run in Windows",
+    "В Windows устанавливаются только Claude, Codex и Antigravity": "Only Claude, Codex and Antigravity can be installed in Windows",
+    "В Windows вход поддерживается только для Claude, Codex и Antigravity": "Sign-in in Windows is supported only for Claude, Codex and Antigravity",
+    "Агент не установлен в Windows": "Agent is not installed in Windows",
+    "Установить в Windows": "Install in Windows",
+    "Войти в Windows": "Sign in in Windows",
+    "Агенты в Windows (PowerShell)": "Agents in Windows (PowerShell)",
+    "Windows недоступен": "Windows unavailable",
+    "PowerShell {0} · установлено: {1}": "PowerShell {0} · installed: {1}",
+    "Обновить статус": "Refresh status",
+    "Проверить": "Check",
+    "Папка проектов в Windows": "Windows projects folder",
+    "По умолчанию папка dev в вашем профиле Windows.": "Defaults to the dev folder in your Windows user profile."
   }
 }

@@ -63,13 +63,33 @@ function newAgentReadiness(agent,status,source){
   return {text:"Готов к запуску"};
 }
 function renderNewAgentReadiness(){
-  const box=$("n_readiness");
-  box.hidden=windowsOffered()&&newRuntime==="windows";
-  if(box.hidden)return;  // Windows has its own installation and readiness line.
+  const box=$("n_readiness"),step=$("n_agent_step");
+  if(windowsOffered()&&newRuntime==="windows"){
+    const status=windowsState.status||{};
+    if(!status.ready||!WINDOWS_AGENTS.includes(newAgent)){box.hidden=true;return}
+    box.hidden=false;
+    if(newAgent==="shell"){$("n_agent_status").textContent=tr("Готов к запуску");step.hidden=true;return}
+    const installed=(status.agents||[]).includes(newAgent);
+    if(!installed){
+      $("n_agent_status").textContent=tr("Агент не установлен в Windows");
+      step.hidden=false;step.textContent=tr("Установить в Windows");
+      step.onclick=()=>{$("dlg").close();agentAction("install",newAgent,"windows")};
+      return;
+    }
+    if(status.signed_in&&status.signed_in[newAgent]===false){
+      $("n_agent_status").textContent=tr("Агенту нужен вход");
+      step.hidden=false;step.textContent=tr("Войти в Windows");
+      step.onclick=()=>{$("dlg").close();agentAction("login",newAgent,"windows")};
+      return;
+    }
+    $("n_agent_status").textContent=tr("Готов к запуску");step.hidden=true;
+    return;
+  }
+  box.hidden=false;
   const value=$("n_source").value,source=value?JSON.parse(value):null;
   const ready=newAgentReadiness(newAgent,lastAg,source);
   $("n_agent_status").textContent=tr(ready.text);
-  const step=$("n_agent_step");step.hidden=!ready.section;step.textContent=ready.step?tr(ready.step):"";
+  step.hidden=!ready.section;step.textContent=ready.step?tr(ready.step):"";
   step.onclick=()=>{returnToNew=true;$("dlg").close();openSettings(ready.section)};
 }
 

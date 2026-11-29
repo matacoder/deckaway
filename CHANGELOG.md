@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 1.95.0
+
+- Windows (PowerShell) sessions: added Antigravity CLI (`agy`) support (detection, launch, `--continue` resume, `--dangerously-skip-permissions`, install and sign-in via PowerShell from both the new session dialog and Settings → Agents), defaulted Windows projects to `C:\Users\<user>\dev` (auto-created and configurable in Settings → General), showed the searchable list of Windows `dev` folders and recent Windows projects in the new session dialog, remembered the chosen Windows/WSL runtime per computer, grouped Windows sessions by project folder, and enabled the file browser for files inside the Windows user folder.
+
 ## 1.94.2
 
 - Antigravity CLI: idle sessions stop blinking as busy (the panel now ignores terminal-mode keepalives that leave the visible screen unchanged), and permission dialogs / numbered prompts are detected for the question card, Questions tab, push notifications and Telegram.

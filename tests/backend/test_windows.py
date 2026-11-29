@@ -46,10 +46,15 @@ class WindowsTests(unittest.TestCase):
         self.assertIn("GetEnvironmentVariable('Path','User')", new)
         self.assertIn("$PSHOME + ';' + [Environment]::SystemDirectory", new)  # Codex updates through powershell.exe.
         self.assertIn("$env:USERPROFILE + '\\.local\\bin'", new)  # Where Claude Code's installer puts claude.exe.
+        self.assertIn("$env:LOCALAPPDATA + '\\agy\\bin'", new)  # Where Antigravity CLI's installer puts agy.exe.
         self.assertTrue(script('claude', 'C:\\x', SID, resume=True, skip=True).endswith(
             f"& $agent '--resume' '{SID}' '--dangerously-skip-permissions'"))
         self.assertTrue(script('codex', 'C:\\x').endswith("& $agent '--no-daemon' '--no-alt-screen'"))
         self.assertTrue(script('codex', 'C:\\x', SID, resume=True).endswith(f"'--no-alt-screen' 'resume' '{SID}'"))
+        self.assertIn('Get-Command agy -CommandType Application', script('antigravity', 'C:\\x'))
+        self.assertTrue(script('antigravity', 'C:\\x').endswith('& $agent'))
+        self.assertTrue(script('antigravity', 'C:\\x', resume=True, skip=True).endswith(
+            "& $agent '--continue' '--dangerously-skip-permissions'"))
         self.assertNotIn('$agent', script('shell', 'C:\\x'))
         with self.assertRaisesRegex(ValueError, 'conversation is unknown'):
             script('codex', 'C:\\x', resume=True)
@@ -57,6 +62,19 @@ class WindowsTests(unittest.TestCase):
             script('kimi', 'C:\\x')
         with self.assertRaises(ValueError):
             script('claude', 'C:\\x', "x'; Remove-Item")
+
+    def test_windows_install_and_login_scripts_cover_claude_codex_and_antigravity(self):
+        agy_install = windows.install_script('antigravity', 'C:\\Users\\me')
+        self.assertIn('https://antigravity.google/cli/install.ps1', agy_install)
+        self.assertIn('agy\\bin\\agy.exe', agy_install)
+        self.assertIn('https://claude.ai/install.ps1', windows.install_script('claude', 'C:\\Users\\me'))
+        self.assertIn('https://chatgpt.com/codex/install.ps1', windows.install_script('codex', 'C:\\Users\\me'))
+        self.assertIn('Get-Command agy', windows.login_script('antigravity', 'C:\\Users\\me'))
+        self.assertIn("'login' '--device-auth'", windows.login_script('codex', 'C:\\Users\\me'))
+        with self.assertRaises(ValueError):
+            windows.install_script('kimi', 'C:\\Users\\me')
+        with self.assertRaises(ValueError):
+            windows.login_script('shell', 'C:\\Users\\me')
 
     def test_the_pane_line_carries_the_script_encoded_and_the_interop_socket(self):
         service = Windows(wsl=lambda: True, find=lambda: '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe')
@@ -82,11 +100,13 @@ class WindowsTests(unittest.TestCase):
                              ['/run/WSL/3_interop', '/run/WSL/9_interop'])
 
     def test_status_names_powershell_home_and_agents_and_is_kept_a_minute(self):
-        run, now = probe('{"version":"5.1.22621.4391","home":"C:\\\\Users\\\\me","agents":["claude","notepad"]}\n'), [0]
+        run, now = probe('{"version":"5.1.22621.4391","home":"C:\\\\Users\\\\me","agents":["claude","antigravity","notepad"]}\n'), [0]
         service = Windows(run=run, clock=lambda: now[0], wsl=lambda: True, find=lambda: 'powershell.exe')
         status = service.status()
         self.assertEqual(status, {'available': True, 'ready': True, 'version': '5.1.22621.4391', 'home': '/mnt/c/Users/me',
-                                  'windows_home': 'C:\\Users\\me', 'admin': False, 'agents': ['claude']})
+                                  'windows_home': 'C:\\Users\\me', 'projects_dir': 'C:\\Users\\me\\dev',
+                                  'admin': False, 'agents': ['claude', 'antigravity'],
+                                  'signed_in': {'claude': False, 'antigravity': False}})
         self.assertEqual(run.call_args.kwargs['input'], '')
         self.assertIn('-EncodedCommand', run.call_args.args[0])
         now[0] = 30
@@ -96,6 +116,17 @@ class WindowsTests(unittest.TestCase):
         now[0] = 61
         service.status()
         self.assertEqual(run.call_count, 2)
+        service.invalidate()
+        service.status()
+        self.assertEqual(run.call_count, 3)
+
+    def test_projects_root_defaults_to_dev_and_creates_it_when_home_exists(self):
+        with tempfile.TemporaryDirectory(dir='/tmp') as base:
+            home = Path(base)
+            linux_dev, win_dev = windows.projects_root(str(home), 'C:\\Users\\me')
+            self.assertEqual(linux_dev, str(home / 'dev'))
+            self.assertEqual(win_dev, 'C:\\Users\\me\\dev')
+            self.assertTrue((home / 'dev').is_dir())
 
     def test_agents_start_through_the_elevated_wsl_when_one_runs(self):
         answers = {'/run/WSL/9_interop': 'false', '/run/WSL/2_interop': 'true'}
@@ -193,9 +224,62 @@ class PanelWindowsTests(PanelCase):
 
     def test_powershell_in_the_pane_means_the_windows_agent_runs(self):
         self.assertTrue(self.panel.is_running('claude', 'powershell.exe', 'windows'))
+        self.assertTrue(self.panel.is_running('antigravity', 'agy.exe', 'windows'))
         self.assertFalse(self.panel.is_running('claude', 'bash', 'windows'))
         self.assertFalse(self.panel.is_running('shell', 'powershell.exe', 'windows'))
         self.assertFalse(self.panel.is_running('claude', 'powershell.exe'))
+
+    def test_antigravity_starts_and_installs_in_windows_and_invalidates_cache(self):
+        service = self.windows()
+        service.install_command.return_value = 'install agy'
+        service.login_command.return_value = 'login agy'
+        self.panel.create_session = Mock()
+        self.panel.tmux = Mock(return_value='')
+        self.panel.session_exists = Mock(return_value=False)
+        self.assertEqual(self.panel.action_new({'name': 'agywin', 'agent': 'antigravity', 'runtime': 'windows',
+                                                'windows_path': 'C:\\Users\\me\\dev\\app', 'skip': True}), {'name': 'agywin'})
+        self.panel.create_session.assert_called_with('agywin', '/mnt/c/Users/me/win11', 'antigravity', True, None,
+                                                     'start antigravity /mnt/c/Users/me/win11 None False True')
+        self.assertEqual(self.panel.action_agent_install({'agent': 'antigravity', 'runtime': 'windows'}),
+                         {'name': 'install-win-antigravity'})
+        service.install_command.assert_called_once_with('antigravity')
+        service.invalidate.assert_called()
+        self.assertEqual(self.panel.action_agent_login({'agent': 'antigravity', 'runtime': 'windows'}),
+                         {'name': 'win-antigravity-login'})
+        service.login_command.assert_called_once_with('antigravity')
+
+    def test_windows_projects_lists_dev_folders_and_recent_sessions_and_groups_them(self):
+        with tempfile.TemporaryDirectory(dir='/tmp') as base:
+            win_home = Path(base)
+            dev = win_home / 'dev'
+            (dev / 'alpha').mkdir(parents=True)
+            (dev / 'beta').mkdir(parents=True)
+            outside = win_home / 'legacy-app'
+            outside.mkdir(parents=True)
+            service = self.windows()
+            service.home.return_value = str(win_home)
+            service.projects_dir.return_value = (str(dev), 'C:\\Users\\me\\dev')
+            service.status.return_value = {'available': True, 'ready': True, 'home': str(win_home),
+                                           'windows_home': 'C:\\Users\\me', 'projects_dir': 'C:\\Users\\me\\dev'}
+            self.panel.list_sessions = Mock(return_value=[
+                {'name': 'old', 'runtime': 'windows', 'path': str(outside), 'activity': 2000000000},
+                {'name': 'cur', 'runtime': 'windows', 'path': str(dev / 'beta'), 'activity': 1900000000},
+            ])
+            self.panel.load_state = Mock(return_value={'sessions': {}})
+            with patch('integrations.windows.to_windows',
+                       side_effect=lambda p: 'C:\\Users\\me' + str(p)[len(str(win_home)):].replace('/', '\\')):
+                folders, root = self.panel.windows_project_folders()
+            self.assertEqual(root, 'C:\\Users\\me\\dev')
+            self.assertEqual([f['name'] for f in folders[:2]], ['legacy-app', 'beta'])
+            self.assertTrue(folders[0].get('outside'))
+            self.assertEqual(folders[0]['path'], 'C:\\Users\\me\\legacy-app')
+            self.assertEqual(folders[1]['path'], 'C:\\Users\\me\\dev\\beta')
+            self.assertEqual(self.panel.session_group(str(dev / 'alpha')), 'alpha')
+            self.assertEqual(self.panel.session_group('/mnt/c/Users/dmata/dev/myapp'), 'myapp')
+            # File browser can read files inside the Windows home directory.
+            (dev / 'alpha' / 'README.md').write_text('hello windows\n')
+            data = self.panel.file_payload({'path': [str(dev / 'alpha' / 'README.md')]})
+            self.assertEqual(data['content'], 'hello windows\n')
 
     def test_a_windows_session_comes_back_after_a_restart_in_windows(self):
         service = self.windows()

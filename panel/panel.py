@@ -507,12 +507,28 @@ def opt(name, key):
     return out or None
 
 
+WINDOWS_PROJECT_RE = re.compile(r'^/mnt/[a-z]/Users/[^/]+/(?:dev|projects)/([^/]+)', re.I)
+
+
 def session_group(path):
     roots = {project_directory.get(), os.path.expanduser('~/projects'), os.path.expanduser('~/dev')}
+    win_home = windows_service().home()
+    if win_home:
+        roots.update({os.path.join(win_home, 'dev'), os.path.join(win_home, 'projects'), win_home})
+        saved = project_directory.get_windows()
+        if saved:
+            from integrations.windows import to_linux
+            try:
+                roots.add(to_linux(saved))
+            except ValueError:
+                pass
     for root in sorted(roots, key=len, reverse=True):
         root = root.rstrip(os.sep)
         if path.startswith(root + os.sep):
             return os.path.relpath(path, root).split(os.sep)[0].removesuffix('.worktrees')
+    match = WINDOWS_PROJECT_RE.match(path)
+    if match:
+        return match.group(1).removesuffix('.worktrees')
     return 'другое'
 
 
@@ -599,7 +615,7 @@ AGENTS = {
 }
 SHELLS = {"bash", "zsh", "sh", "fish", "dash"}
 # "init": how some WSL builds name a process started through interop.
-WINDOWS_PROGRAMS = {"powershell.exe", "claude.exe", "codex.exe", "init"}
+WINDOWS_PROGRAMS = {"powershell.exe", "claude.exe", "codex.exe", "agy.exe", "antigravity.exe", "init"}
 # Claude Code itself, whatever serves its model: one conversation format, one way to start and continue.
 CLAUDE_FAMILY = ("claude", "claude-kimi", "claude-provider")
 SOURCE_KINDS = ('kimi', 'lmstudio', 'provider')  # Where a session's model comes from when not the agent's own.
@@ -890,8 +906,9 @@ def _action_new(d, name, agent):
 
 def new_windows_session(d, name, agent, sid=None):
     """A session whose agent runs in Windows, in a folder inside the Windows user's own."""
-    if agent not in ('claude', 'codex', 'shell') or d.get('source'):
-        raise ValueError('В Windows запускаются только Claude, Codex и терминал')
+    from integrations.windows import AGENTS as WINDOWS_AGENTS
+    if agent not in WINDOWS_AGENTS or d.get('source'):
+        raise ValueError('В Windows запускаются только Claude, Codex, Antigravity и терминал')
     service = windows_service()
     path = service.folder(d.get('windows_path'))
     skip = bool(d.get('skip')) and agent != 'shell'
@@ -910,11 +927,12 @@ WHERE = {'windows': 'in Windows (PowerShell)', 'wsl': 'in Linux (WSL)'}
 def action_session_move(d):
     """The same work in a new session on the other side: Windows itself or WSL. Agents cannot carry a
     conversation between the two, so the new one gets the old one's summary; the old session is left as is."""
+    from integrations.windows import AGENTS as WINDOWS_AGENTS
     name, runtime = d.get('name', ''), d.get('runtime')
     if not session_exists(name) or runtime not in WHERE:
         raise ValueError('нет такой сессии')
     agent, before = opt(name, '@cc_agent') or 'claude', 'windows' if opt(name, '@cc_runtime') == 'windows' else 'wsl'
-    if agent not in ('claude', 'codex', 'shell') or before == runtime:
+    if agent not in WINDOWS_AGENTS or before == runtime:
         raise ValueError('Эту сессию нельзя перенести')
     folder = tmux('display-message', '-p', '-t', f'={PREFIX}{name}:', '#{pane_current_path}').strip()
     with session_creation_lock:
@@ -1581,6 +1599,14 @@ def run_in_session(name, command):
 
 def action_agent_install(d):
     agent = d.get("agent")
+    if d.get("runtime") == "windows":
+        service = windows_service()
+        cmd = service.install_command(agent)
+        service.invalidate()
+        name = f"install-win-{agent}"
+        run_in_session(name, cmd)
+        tmux("set-option", "-t", f"={PREFIX}{name}:", "@cc_runtime", "windows")
+        return {"name": name}
     if agent not in INSTALLERS:
         raise ValueError("неизвестный агент")
     run_in_session(f"install-{agent}", f"{INSTALLERS[agent]} && echo && echo '✅ {AGENTS[agent][0]} установлен/обновлён. Сессию можно закрыть.'")
@@ -1588,6 +1614,14 @@ def action_agent_install(d):
 
 def action_agent_login(d):
     agent = d.get("agent")
+    if d.get("runtime") == "windows":
+        service = windows_service()
+        cmd = service.login_command(agent)
+        service.invalidate()
+        name = f"win-{agent}-login"
+        run_in_session(name, cmd)
+        tmux("set-option", "-t", f"={PREFIX}{name}:", "@cc_runtime", "windows")
+        return {"name": name}
     if agent not in LOGINS:
         raise ValueError("неизвестный агент")
     run_in_session(f"{agent}-login", LOGINS[agent])
@@ -1876,6 +1910,15 @@ def usage():
     return out
 
 
+def action_windows_project_directory(d):
+    service = windows_service()
+    status = service.status()
+    if not status.get("ready") or not status.get("home"):
+        raise ValueError(f"Windows недоступен с этого компьютера: {status.get('error') or 'not WSL'}")
+    saved = project_directory.save_windows(d.get("directory"), status["home"], status.get("windows_home"))
+    return {"directory": saved}
+
+
 ACTIONS = {
     "check_update": lambda d: version_info(force=True),
     "auto_update": lambda d: {"auto_update":auto_update_service().save(d.get("enabled"))},
@@ -1888,6 +1931,7 @@ ACTIONS = {
     'rename': action_rename,
     'quiet': action_quiet,
     'project_directory': lambda d: {'directory': project_directory.save(d.get('directory'))},
+    'windows_project_directory': action_windows_project_directory,
     'lm_save': action_lm_save,
     'lm_probe': lambda d: {'profile':model_service().probe(d.get('id'))},
     'lm_test': lambda d: model_service().test(d),
@@ -1896,7 +1940,7 @@ ACTIONS = {
     'lm_remove': action_lm_remove,
     "kimi_config": lambda d: {"kimi": kimi_config.save(d)}, "provider_save": action_provider_save, "provider_remove": action_provider_remove, "agent_install": action_agent_install, "agent_login": action_agent_login, "github_login": action_github_login, "new": action_new, "restart": action_restart, "kill": action_kill, "send": action_send, "upload": action_upload, "update": action_update, "discard_upload": action_discard_upload,
     "voice_status": lambda d: voice_service().status(), "voice_install": lambda d: voice_service().install(),
-    "windows_status": lambda d: {"windows": windows_service().status(again=bool(d.get("again")))},
+    "windows_status": lambda d: {"windows": windows_service().status(again=bool(d.get("again")), saved_projects=project_directory.get_windows())},
     "session_move": action_session_move,
     "transcribe": lambda d: {"text": voice_service().transcribe(d.get("audio"), d.get("language"), d.get("prompt"))}}
 
@@ -2624,34 +2668,48 @@ def file_errors(work):
         raise ValueError("Файл или папка недоступны") from None  # e.g. a name longer than the file system allows
 
 
+def file_extra_roots(path=None):
+    home = windows_service().home()
+    if not home and isinstance(path, str) and path.startswith("/mnt/"):
+        home = windows_service().status().get("home")
+    return (home,) if home else ()
+
+
 def files_payload(query):
     from integrations import files
     path = query.get("path", [""])[0] or session_folder(query.get("name", [""])[0])
-    return file_errors(lambda: files.listing(os.path.expanduser("~"), path))
+    return file_errors(lambda: files.listing(os.path.expanduser("~"), path, extra_roots=file_extra_roots(path)))
 
 
 def file_payload(query):
     from integrations import files
-    return file_errors(lambda: files.read_text(os.path.expanduser("~"), screen_path(query)))
+    path = screen_path(query)
+    return file_errors(lambda: files.read_text(os.path.expanduser("~"), path, extra_roots=file_extra_roots(path)))
 
 
 def file_preview_payload(query):
     from integrations import files
-    return file_errors(lambda: files.read_preview(os.path.expanduser("~"), query.get("path", [""])[0]))
+    path = query.get("path", [""])[0]
+    return file_errors(lambda: files.read_preview(os.path.expanduser("~"), path, extra_roots=file_extra_roots(path)))
 
 
 def download_file(query):
     from integrations import files
-    return file_errors(lambda: files.read_download(os.path.expanduser("~"), screen_path(query)))
+    path = screen_path(query)
+    return file_errors(lambda: files.read_download(os.path.expanduser("~"), path, extra_roots=file_extra_roots(path)))
 
 
 def screen_path(query):
     """A path from the session screen may be relative to where its agent works."""
     name, path = query.get("name", [""])[0], query.get("path", [""])[0]
-    if name and isinstance(path, str) and path and not path.startswith(("/", "~")):
-        session_folder(name)  # Checks the session exists.
-        cwd = tmux("display-message", "-p", "-t", f"={PREFIX}{name}:", "#{pane_current_path}", check=False).strip()
-        path = os.path.join(cwd or os.path.expanduser("~"), path)
+    if isinstance(path, str) and path:
+        from integrations.windows import WINDOWS, to_linux
+        if WINDOWS.match(path.strip()):
+            return to_linux(path)
+        if name and not path.startswith(("/", "~")):
+            session_folder(name)  # Checks the session exists.
+            cwd = tmux("display-message", "-p", "-t", f"={PREFIX}{name}:", "#{pane_current_path}", check=False).strip()
+            path = os.path.join(cwd or os.path.expanduser("~"), path.replace("\\", "/"))
     return path
 
 
@@ -2672,7 +2730,9 @@ def action_file_save(d):
     expected = d.get("hash")
     if expected is not None and not isinstance(expected, str):
         raise ValueError("Неверная версия файла")
-    return file_errors(lambda: files.save_text(os.path.expanduser("~"), d.get("path"), d.get("content"), expected))
+    path = d.get("path")
+    return file_errors(lambda: files.save_text(os.path.expanduser("~"), path, d.get("content"), expected,
+                                               extra_roots=file_extra_roots(path)))
 
 
 _feature_groups = None
@@ -3570,7 +3630,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(502, {"error": str(e)})
         if self.path == "/api/project_directory":
             return self.send_json(200, {"directory": project_directory.get()})
-        if self.path == "/api/projects":
+        if urlsplit(self.path).path == "/api/projects":
+            query = parse_qs(urlsplit(self.path).query)
+            if query.get("runtime", [""])[0] == "windows":
+                folders, root = windows_project_folders()
+                return self.send_json(200, {"projects": sorted(f["name"] for f in folders), "folders": folders, "root": root})
             folders = project_folders(project_directory.get())
             # "projects" (names only) is what pages before 1.70 read.
             return self.send_json(200, {"projects": sorted(f["name"] for f in folders), "folders": folders,
@@ -4101,6 +4165,64 @@ def project_folders(root):
             continue
         folders.append({"name": entry.name, "changed": int(changed)})
     return sorted(folders, key=lambda f: -f["changed"])
+
+
+def windows_project_folders():
+    """Folders in the Windows projects directory (C:\\Users\\<user>\\dev by default) plus recent Windows
+    session folders inside the Windows home, sorted by last work."""
+    from integrations.windows import inside_home, to_windows
+    service = windows_service()
+    saved = project_directory.get_windows()
+    linux_root, win_root = service.projects_dir(saved=saved, create=True)
+    if not linux_root or not win_root:
+        return [], ""
+    status = service.status(saved_projects=saved)
+    home, win_home = status.get("home"), status.get("windows_home") or ""
+    by_key = {}
+    if os.path.isdir(linux_root):
+        for item in project_folders(linux_root):
+            win_path = to_windows(os.path.join(linux_root, item["name"]))
+            if not win_path:
+                continue
+            by_key[win_path.rstrip("\\").lower()] = {**item, "path": win_path}
+    recent = []
+    try:
+        for s in list_sessions():
+            if s.get("runtime") == "windows" and s.get("path"):
+                recent.append((s["path"], int(s.get("activity") or s.get("created") or 0)))
+    except Exception:
+        pass
+    try:
+        for info in (load_state().get("sessions") or {}).values():
+            if isinstance(info, dict) and info.get("runtime") == "windows" and info.get("path"):
+                recent.append((info["path"], int(info.get("saved") or info.get("created") or 0)))
+    except Exception:
+        pass
+    skip_keys = {win_home.rstrip("\\").lower(), win_root.rstrip("\\").lower()}
+    for raw_path, stamp in recent:
+        if not isinstance(raw_path, str) or not os.path.isdir(raw_path):
+            continue
+        try:
+            inside_home(raw_path, home, win_home)
+        except ValueError:
+            continue
+        win_path = to_windows(raw_path)
+        if not win_path:
+            continue
+        key = win_path.rstrip("\\").lower()
+        if key in skip_keys:
+            continue
+        try:
+            mtime = int(os.stat(raw_path).st_mtime)
+        except OSError:
+            mtime = 0
+        changed = max(stamp, mtime)
+        if key in by_key:
+            by_key[key]["changed"] = max(by_key[key]["changed"], changed)
+        else:
+            name = os.path.basename(raw_path.rstrip("/")) or win_path
+            by_key[key] = {"name": name, "changed": changed, "path": win_path, "outside": True}
+    return sorted(by_key.values(), key=lambda f: (-f["changed"], f["name"].lower())), win_root
 
 
 def enable_terminal_links():

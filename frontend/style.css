@@ -256,7 +256,14 @@ body.is-codex .question-key{display:inline-flex!important;align-items:center;jus
 /* A session in Windows: its folder is a Windows one; git, GitHub, models and containers belong to WSL. */
 #n_win_row{display:none;margin-top:10px}
 .windows-run #n_win_row{display:block}
-.windows-run #n_proj_box,.windows-run #n_folders,.windows-run #gh,.windows-run #n_adv,.windows-run #source_row,.windows-run #n_containers_row{display:none!important}
+.windows-run #n_proj_box,.windows-run #gh,.windows-run #n_adv,.windows-run #source_row,.windows-run #n_containers_row{display:none!important}
+.win-agents-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.win-agent-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg2)}
+.win-agent-meta{display:flex;align-items:center;gap:8px;min-width:0}
+.win-agent-meta strong{display:block;font-size:13px;line-height:1.2}
+.win-agent-meta small{display:block;font-size:12px;color:var(--muted)}
+.win-agent-acts{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.repo .rp{display:block;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #n_win_hint.warn{color:var(--warn)}
 /* Opened, "…" stays "…" and lights up: the same button folds the keys again. */
 .keys.expanded #b_keymore{background:var(--sel);border-color:var(--bd-strong)}
