@@ -9,6 +9,7 @@ function formatSize(bytes){
 }
 function joinFilePath(dir,name){return dir==="/"?"/"+name:dir+"/"+name}
 function displayFilePath(path,home){
+  if(path==="windows-drives")return "";
   if(/^\/mnt\/([a-z])(\/.*)?$/i.test(path||"")){
     const m=/^\/mnt\/([a-z])(\/.*)?$/i.exec(path);
     return m[1].toUpperCase()+":"+(m[2]||"\\").replace(/\//g,"\\");
@@ -16,27 +17,33 @@ function displayFilePath(path,home){
   return homeRelative(path,home);
 }
 // Each folder on the way is one tap away instead of several "Up" taps; works inside home, on Windows drives (/mnt/c) and from /.
-function breadcrumbParts(listing){
-  const path=listing.path||"/",home=listing.home||"";
-  if(home&&(path===home||path.startsWith(home+"/"))){
-    const rest=path===home?[]:path.slice(home.length+1).split("/");
-    return [["~",home],...rest.map((name,i)=>[name,home+"/"+rest.slice(0,i+1).join("/")])];
-  }
+function breadcrumbParts(listing,translate){
+  const path=listing.path||"/",home=listing.home||"",win=listing.runtime==="windows";
+  const drivesLabel=typeof translate==="function"?translate("Диски"):(typeof tr==="function"?tr("Диски"):"Диски");
+  if(path==="windows-drives")return [[drivesLabel,"windows-drives"]];
   const drive=/^\/mnt\/([a-z])(\/.*)?$/i.exec(path);
   if(drive){
     const root="/mnt/"+drive[1].toLowerCase(),label=drive[1].toUpperCase()+":\\";
     const rest=(drive[2]||"").split("/").filter(Boolean);
-    return [[label,root],...rest.map((name,i)=>[name,root+"/"+rest.slice(0,i+1).join("/")])];
+    const prefix=win?[[drivesLabel,"windows-drives"],[label,root]]:[[label,root]];
+    return [...prefix,...rest.map((name,i)=>[name,root+"/"+rest.slice(0,i+1).join("/")])];
+  }
+  if(!win&&home&&(path===home||path.startsWith(home+"/"))){
+    const rest=path===home?[]:path.slice(home.length+1).split("/");
+    return [["~",home],...rest.map((name,i)=>[name,home+"/"+rest.slice(0,i+1).join("/")])];
   }
   const rest=path==="/"?[]:path.replace(/^\/+/,"").split("/").filter(Boolean);
   return [["/", "/"],...rest.map((name,i)=>[name,"/"+rest.slice(0,i+1).join("/")])];
 }
 function breadcrumbs(listing){
   const nav=el("nav","files-crumbs");nav.setAttribute("aria-label",tr("Путь"));
-  const parts=breadcrumbParts(listing);
-  const sep=parts[0]?.[0]?.endsWith(":\\")?"\\":"/";
+  const parts=breadcrumbParts(listing,tr);
+  const winDrive=parts.some(([name])=>name.endsWith(":\\"));
   parts.forEach(([name,path],i)=>{
-    if(i&&!(i===1&&(parts[0][0]==="/"||parts[0][0].endsWith(":\\"))))nav.append(el("span","sep",sep));
+    if(i){
+      const prev=parts[i-1][0];
+      if(prev!=="/"&&!prev.endsWith(":\\"))nav.append(el("span","sep",prev===tr("Диски")?"/":winDrive?"\\":"/"));
+    }
     if(i===parts.length-1){nav.append(el("span","here",name));return}
     const link=el("button","",name);link.type="button";link.onclick=()=>loadFolder(path);nav.append(link);
   });
@@ -139,10 +146,15 @@ function renderFiles(){
   if(!listing){box.append(listSkeleton());return}
   if(files.file)return renderEditor(box,listing);
   const crumbs=el("div","files-path",breadcrumbs(listing));
+  const isDrives=listing.path==="windows-drives",isWin=listing.runtime==="windows";
   if(listing.parent)crumbs.prepend(fileButton(tr("Вверх"),"files-up",()=>loadFolder(listing.parent),"arrow-up"));
   const inHome=Boolean(listing.home)&&(listing.path===listing.home||listing.path.startsWith(listing.home+"/"));
-  if(listing.home&&!inHome)crumbs.append(fileButton("~","files-up",()=>loadFolder(listing.home)));
-  if(typeof canOpenLocalFolder==="function"&&canOpenLocalFolder()){
+  if(listing.home&&(isWin?listing.path!==listing.home:!inHome)){
+    const homeBtn=fileButton("~","files-up",()=>loadFolder(listing.home));
+    homeBtn.title=displayFilePath(listing.home,listing.home);
+    crumbs.append(homeBtn);
+  }
+  if(!isDrives&&typeof canOpenLocalFolder==="function"&&canOpenLocalFolder()){
     crumbs.append(fileButton(tr("Открыть"),"files-up files-open-local",()=>openLocalFolder(listing.path),"external"));
   }
   let inlineForm=null;
@@ -156,31 +168,34 @@ function renderFiles(){
     inlineForm.onsubmit=e=>{e.preventDefault();go()};
     setTimeout(()=>{input.focus();input.select()},0);
   }else crumbs.append(fileButton(tr("Путь"),"files-up files-goto",()=>{files.navigating=true;files.creating=false;files.creatingDir=false;renderFiles()},"pencil"));
-  if(files.creatingDir){
-    inlineForm=el("form","files-new");
-    const input=el("input","");input.type="text";input.placeholder=tr("Новая папка");
-    input.setAttribute("autocapitalize","none");input.setAttribute("autocorrect","off");input.spellcheck=false;input.setAttribute("aria-label",tr("Новая папка"));
-    inlineForm.append(input,fileButton(tr("Создать"),"",()=>newFolder(input.value),"plus"));
-    inlineForm.onsubmit=e=>{e.preventDefault();newFolder(input.value)};
-    setTimeout(()=>input.focus(),0);
-  }else crumbs.append(fileButton(tr("Папка"),"files-up files-add-dir",()=>{files.creatingDir=true;files.creating=false;files.navigating=false;renderFiles()},"folder"));
-  // Creating a file is occasional: a small button in the path row, the name field only once asked for.
-  if(files.creating){
-    inlineForm=el("form","files-new");
-    const input=el("input","");input.type="text";input.placeholder=tr("Новый файл");
-    input.setAttribute("autocapitalize","none");input.setAttribute("autocorrect","off");input.spellcheck=false;input.setAttribute("aria-label",tr("Новый файл"));
-    inlineForm.append(input,fileButton(tr("Создать"),"",()=>newFile(input.value),"plus"));
-    inlineForm.onsubmit=e=>{e.preventDefault();newFile(input.value)};
-    setTimeout(()=>input.focus(),0);
-  }else crumbs.append(fileButton(tr("Файл"),"files-up files-add",()=>{files.creating=true;files.creatingDir=false;files.navigating=false;renderFiles()},"plus"));
-  const paths=listing.entries.filter(entry=>!entry.dir).map(entry=>joinFilePath(listing.path,entry.name));
+  if(!isDrives){
+    if(files.creatingDir){
+      inlineForm=el("form","files-new");
+      const input=el("input","");input.type="text";input.placeholder=tr("Новая папка");
+      input.setAttribute("autocapitalize","none");input.setAttribute("autocorrect","off");input.spellcheck=false;input.setAttribute("aria-label",tr("Новая папка"));
+      inlineForm.append(input,fileButton(tr("Создать"),"",()=>newFolder(input.value),"plus"));
+      inlineForm.onsubmit=e=>{e.preventDefault();newFolder(input.value)};
+      setTimeout(()=>input.focus(),0);
+    }else crumbs.append(fileButton(tr("Папка"),"files-up files-add-dir",()=>{files.creatingDir=true;files.creating=false;files.navigating=false;renderFiles()},"folder"));
+    // Creating a file is occasional: a small button in the path row, the name field only once asked for.
+    if(files.creating){
+      inlineForm=el("form","files-new");
+      const input=el("input","");input.type="text";input.placeholder=tr("Новый файл");
+      input.setAttribute("autocapitalize","none");input.setAttribute("autocorrect","off");input.spellcheck=false;input.setAttribute("aria-label",tr("Новый файл"));
+      inlineForm.append(input,fileButton(tr("Создать"),"",()=>newFile(input.value),"plus"));
+      inlineForm.onsubmit=e=>{e.preventDefault();newFile(input.value)};
+      setTimeout(()=>input.focus(),0);
+    }else crumbs.append(fileButton(tr("Файл"),"files-up files-add",()=>{files.creating=true;files.creatingDir=false;files.navigating=false;renderFiles()},"plus"));
+  }
+  const entryPath=entry=>entry.path||joinFilePath(listing.path,entry.name);
+  const paths=listing.entries.filter(entry=>!entry.dir).map(entryPath);
   // Picks belong to the folder on screen: another folder starts with none.
   files.picked=new Set(paths.filter(path=>files.picked.has(path)));
   if(paths.length)crumbs.append(fileButton(files.picking?tr("Готово"):tr("Выбрать"),"files-up files-pick-toggle",()=>{
     files.picking=!files.picking;files.picked.clear();files.ready=null;renderFiles()},"check"));
   const list=el("div","files-list");
   for(const entry of listing.entries){
-    const path=joinFilePath(listing.path,entry.name);
+    const path=entryPath(entry);
     if(files.picking&&!entry.dir){
       const picked=files.picked.has(path);
       const row=fileButton(entry.name,"files-row files-pickable"+(picked?" picked":""),()=>{

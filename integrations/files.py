@@ -10,6 +10,7 @@ import base64
 import hashlib
 import os
 from pathlib import Path
+import re
 import stat
 import tempfile
 import threading
@@ -21,6 +22,8 @@ MAX_PREVIEW = 10 * 1024 * 1024
 # Fits under the gateway's relay limit, so a file on another computer downloads the same way.
 MAX_DOWNLOAD = 40 * 1024 * 1024
 PRIVATE = ('.config/cc-panel',)
+WINDOWS_DRIVES = 'windows-drives'
+DRIVE_ROOT = re.compile(r'^/mnt/([a-z])\Z')
 _SAVE_LOCKS = weakref.WeakValueDictionary()
 _SAVE_GUARD = threading.Lock()
 
@@ -52,15 +55,16 @@ def _blocked(real, home, private=None):
     return any(_same(folder, blocked) for folder in inside for blocked in private)
 
 
-def _resolve(home, path, extra_roots=()):
+def _resolve(home, path, extra_roots=(), tilde_home=None):
     del extra_roots  # Kept for signature compatibility; any OS-readable path is allowed outside ~/.config/cc-panel.
     primary = Path(os.path.realpath(home))
+    base = Path(os.path.realpath(tilde_home)) if tilde_home else primary
     if not isinstance(path, str) or not path or len(path) > 4096 or '\x00' in path:
         raise ValueError('Неверный путь')
     if path == '~':
-        expanded = str(primary)
-    elif path.startswith('~/'):
-        expanded = str(primary / path[2:])
+        expanded = str(base)
+    elif path.startswith(('~/', '~\\')):
+        expanded = str(base / path[2:].replace('\\', '/'))
     else:
         expanded = os.path.expanduser(path) if path.startswith('~') else path
     if not os.path.isabs(expanded):
@@ -75,8 +79,34 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def listing(home, path, extra_roots=()):
-    primary, real = _resolve(home, path, extra_roots=extra_roots)
+def windows_drives(home, windows_home=None, mnt='/mnt'):
+    """Mounted single-letter Windows drives under /mnt (C:\\, D:\\, ...) for Windows sessions."""
+    del home
+    entries = []
+    if os.path.isdir(mnt):
+        with os.scandir(mnt) as items:
+            for item in items:
+                if len(item.name) != 1 or not item.name.isascii() or not item.name.isalpha():
+                    continue
+                try:
+                    info = item.stat(follow_symlinks=True)
+                except OSError:
+                    continue
+                if not stat.S_ISDIR(info.st_mode):
+                    continue
+                letter = item.name.lower()
+                entries.append({'name': letter.upper() + ':\\', 'path': f'/mnt/{letter}',
+                                'dir': True, 'size': 0, 'mtime': int(info.st_mtime)})
+    entries.sort(key=lambda e: e['name'])
+    shown_home = str(Path(os.path.realpath(windows_home))) if windows_home else None
+    return {'path': WINDOWS_DRIVES, 'home': shown_home, 'parent': None, 'runtime': 'windows',
+            'entries': entries, 'truncated': False}
+
+
+def listing(home, path, extra_roots=(), display_home=None, windows_mode=False):
+    if windows_mode and path == WINDOWS_DRIVES:
+        return windows_drives(home, display_home)
+    primary, real = _resolve(home, path, extra_roots=extra_roots, tilde_home=display_home if windows_mode else None)
     if not real.is_dir():
         raise FileNotFoundError('Папка не найдена')
     entries, private = [], _private(primary)
@@ -95,9 +125,16 @@ def listing(home, path, extra_roots=()):
             entries.append({'name': item.name, 'dir': stat.S_ISDIR(info.st_mode), 'size': info.st_size,
                             'mtime': int(info.st_mtime)})
     entries.sort(key=lambda e: (not e['dir'], e['name'].lower()))
-    parent = str(real.parent) if real != real.parent else None
-    return {'path': str(real), 'home': str(primary), 'parent': parent,
-            'entries': entries, 'truncated': len(entries) >= MAX_ENTRIES}
+    if windows_mode and DRIVE_ROOT.match(str(real)):
+        parent = WINDOWS_DRIVES
+    else:
+        parent = str(real.parent) if real != real.parent else None
+    shown_home = str(Path(os.path.realpath(display_home))) if display_home else str(primary)
+    result = {'path': str(real), 'home': shown_home, 'parent': parent,
+              'entries': entries, 'truncated': len(entries) >= MAX_ENTRIES}
+    if windows_mode:
+        result['runtime'] = 'windows'
+    return result
 
 
 def read_text(home, path, extra_roots=()):

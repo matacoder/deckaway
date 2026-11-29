@@ -54,8 +54,8 @@ async function ensureWindows(again=false){
     Object.assign(windowsState,{deck,status:null,at:0});
     if(typeof windowsFolders!=="undefined")Object.assign(windowsFolders,{deck:null,list:[],root:""});
   }
-  if(!again&&Date.now()-windowsState.at<300000){
-    if(windowsState.status?.ready&&windowsFolders.deck!==deck)loadWindowsFolders();
+  if(!again&&windowsState.status?.ready&&Date.now()-windowsState.at<300000){
+    if(windowsFolders.deck!==deck)loadWindowsFolders();
     return windowsState.status;
   }
   windowsState.at=Date.now();

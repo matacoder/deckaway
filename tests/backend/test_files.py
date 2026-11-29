@@ -163,6 +163,29 @@ class FileBrowserTests(unittest.TestCase):
             F.save_text(self.home, str(self.home / '.config/cc-panel/env'), 'PANEL_PASSWORD=x\n', None)
 
 
+    def test_windows_mode_uses_windows_home_and_drives_without_showing_linux_root(self):
+        mnt = self.home / 'fake-mnt'
+        (mnt / 'c/Users/dmata/pc').mkdir(parents=True)
+        (mnt / 'd/work').mkdir(parents=True)
+        (mnt / 'wsl').mkdir(parents=True)
+        drives = F.windows_drives(self.home, windows_home=str(mnt / 'c/Users/dmata'), mnt=str(mnt))
+        self.assertEqual(drives['path'], F.WINDOWS_DRIVES)
+        self.assertIsNone(drives['parent'])
+        self.assertEqual(drives['runtime'], 'windows')
+        self.assertEqual([e['name'] for e in drives['entries']], ['C:\\', 'D:\\'])
+        self.assertEqual([e['path'] for e in drives['entries']], ['/mnt/c', '/mnt/d'])
+        # Listing in windows_mode reports the Windows home and expands ~ to it.
+        win_home = str(mnt / 'c/Users/dmata')
+        listed = F.listing(self.home, '~', display_home=win_home, windows_mode=True)
+        self.assertEqual(listed['path'], str(Path(win_home).resolve()))
+        self.assertEqual(listed['home'], str(Path(win_home).resolve()))
+        self.assertEqual(listed['runtime'], 'windows')
+        # Ascending from a Windows drive root (/mnt/c) goes to the virtual Drives view, never Linux /mnt or /.
+        with patch.object(F, 'DRIVE_ROOT', F.re.compile(F.re.escape(str(mnt / 'c')) + r'\Z')):
+            at_drive = F.listing(self.home, str(mnt / 'c'), display_home=win_home, windows_mode=True)
+            self.assertEqual(at_drive['parent'], F.WINDOWS_DRIVES)
+
+
 class SymlinkedConfigTests(unittest.TestCase):
     def test_the_panel_folder_stays_closed_when_config_is_a_symlink(self):
         import os

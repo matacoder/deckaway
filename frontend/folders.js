@@ -21,7 +21,7 @@ function matchFolders(list,query){
 }
 function renderProjectFolders(){
   const box=$("n_folders");
-  const win=typeof windowsOffered==="function"&&windowsOffered()&&newRuntime==="windows";
+  const win=newRuntime==="windows"&&((typeof windowsOffered==="function"&&windowsOffered())||(typeof currentHost!=="undefined"&&currentHost?.wsl));
   const store=win?windowsFolders:projectFolders;
   if(store.deck!==(win?(selectedDeck||""):selectedDeck)){store.list=[];store.root=""}
   box.hidden=!store.list.length;

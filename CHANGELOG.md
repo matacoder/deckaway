@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 1.96.1
+
+- Windows sessions in the file browser: fixed home (`~`) and parent navigation so Windows sessions use the Windows user folder (`C:\Users\<user>`) instead of Linux `$HOME`, stop at a Windows Drives view (`C:\`, `D:\`, …) instead of ascending into Linux `/mnt` and `/`, and never flash Linux folders in the new-session dialog while Windows folders are loading.
+
 ## 1.96.0
 
 - Windows PowerShell probe: fixed `UnicodeDecodeError while starting PowerShell` on non-English Windows (CP866/CP1251 stderr or BOM/console-encoding errors) by decoding subprocess output with `errors='replace'`, avoiding nested-array unrolling in the agent check, and emitting ASCII-safe base64 UTF-8 JSON (`DECKAWAY_B64:`).

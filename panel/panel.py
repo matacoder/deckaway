@@ -2667,10 +2667,27 @@ def integration_status():
     return {'telegram': {**status, 'duplicates': telegram_duplicates(status.get('bot', '')) if status.get('paired') else []}}
 
 
+def is_windows_session(name):
+    return bool(isinstance(name, str) and NAME_RE.fullmatch(name) and session_exists(name) and opt(name, "@cc_runtime") == "windows")
+
+
+def windows_home_dir():
+    home = windows_service().home()
+    if not home:
+        from integrations import windows
+        if windows.in_wsl():
+            home = windows_service().status().get("home")
+    return home
+
+
 def session_folder(name):
     if not isinstance(name, str) or not NAME_RE.fullmatch(name) or not session_exists(name):
         raise ValueError("сессия не найдена")
     folder = tmux("display-message", "-p", "-t", f"={PREFIX}{name}:", "#{session_path}", check=False).strip()
+    if opt(name, "@cc_runtime") == "windows":
+        if not folder.startswith("/mnt/"):
+            pane = tmux("display-message", "-p", "-t", f"={PREFIX}{name}:", "#{pane_current_path}", check=False).strip()
+            folder = pane if pane.startswith("/mnt/") else (windows_home_dir() or folder)
     return folder or os.path.expanduser("~")
 
 
@@ -2705,9 +2722,19 @@ def file_extra_roots(path=None):
 
 def files_payload(query):
     from integrations import files
+    name = query.get("name", [""])[0]
     raw = query.get("path", [""])[0]
-    path = normalize_fs_path(raw) if raw else session_folder(query.get("name", [""])[0])
-    return file_errors(lambda: files.listing(os.path.expanduser("~"), path, extra_roots=file_extra_roots(path)))
+    win_session = is_windows_session(name)
+    win_home = windows_home_dir() if win_session else None
+    if raw == files.WINDOWS_DRIVES:
+        return file_errors(lambda: files.windows_drives(os.path.expanduser("~"), win_home or windows_home_dir()))
+    path = normalize_fs_path(raw) if raw else session_folder(name)
+    if win_session and not win_home and isinstance(path, str):
+        match = re.match(r"^(/mnt/[a-z]/Users/[^/]+)(?:/|\Z)", path, re.I)
+        if match:
+            win_home = match.group(1)
+    return file_errors(lambda: files.listing(os.path.expanduser("~"), path, extra_roots=file_extra_roots(path),
+                                             display_home=win_home, windows_mode=win_session))
 
 
 def file_payload(query):

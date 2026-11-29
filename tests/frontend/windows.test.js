@@ -43,10 +43,17 @@ test('file browser breadcrumbs and paths work for home, Windows drives and root'
   expect(breadcrumbParts({path:'/mnt/c/Users/dmata/pc',home:'/home/dev'})).toEqual([
     ['C:\\','/mnt/c'],['Users','/mnt/c/Users'],['dmata','/mnt/c/Users/dmata'],['pc','/mnt/c/Users/dmata/pc'],
   ]);
+  expect(breadcrumbParts({path:'/mnt/c/Users/dmata/pc',home:'/mnt/c/Users/dmata',runtime:'windows'},s=>s)).toEqual([
+    ['Диски','windows-drives'],['C:\\','/mnt/c'],['Users','/mnt/c/Users'],['dmata','/mnt/c/Users/dmata'],['pc','/mnt/c/Users/dmata/pc'],
+  ]);
+  expect(breadcrumbParts({path:'windows-drives',home:'/mnt/c/Users/dmata',runtime:'windows'},s=>s)).toEqual([
+    ['Диски','windows-drives'],
+  ]);
   expect(breadcrumbParts({path:'/opt/agent-deck',home:'/home/dev'})).toEqual([
     ['/','/'],['opt','/opt'],['agent-deck','/opt/agent-deck'],
   ]);
   expect(displayFilePath('/mnt/c/Users/dmata/pc/README.md','/home/dev')).toBe('C:\\Users\\dmata\\pc\\README.md');
+  expect(displayFilePath('windows-drives','/mnt/c/Users/dmata')).toBe('');
   expect(joinFilePath('/','opt')).toBe('/opt');
   expect(joinFilePath('/opt','app')).toBe('/opt/app');
 });
