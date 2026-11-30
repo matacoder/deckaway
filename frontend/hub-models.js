@@ -73,10 +73,13 @@ async function lmAction(action,data){
   try{r=await api("/api/lm_"+action,data);if(r.result)toast(r.result.ok?tr("Проверка завершена"):r.result.error,r.result.ok?"success":"error");else if(action!=="remove")hideToast()}catch(e){toast(e.message)}
   finally{buttons.forEach(b=>b.disabled=false);$("model_cards").removeAttribute("aria-busy")}
   // Reload after clearing aria-busy, otherwise renderHub would skip the refreshed model cards.
-  if(r){if(action==="remove")toast(tr("Сервер удалён"),"success");await loadLM();renderSources()}
+  if(r){if(action==="remove")toast(tr("Профиль удалён"),"success");await loadLM();renderSources()}
 }
 async function removeLM(p){
-  if(await confirmAction(tr("Удалить сервер LM Studio «{0}»?",[p.name]),{text:tr("Сессии на его моделях перестанут отвечать."),confirm:tr("Удалить"),danger:true}))lmAction("remove",{id:p.id});
+  const deck=selectedDeck;
+  if(await confirmAction(tr("Удалить профиль LM Studio «{0}»?",[p.name]),{
+    text:tr("Сохранённое подключение исчезнет из списка источников."),confirm:tr("Удалить"),danger:true
+  })&&deck===selectedDeck)lmAction("remove",{id:p.id});
 }
 function lmPorts(){return $("lm_ports").value.split(/[\s,;]+/).filter(Boolean).map(Number)}
 async function discoverLM(cancel=false){try{await api("/api/lm_discover",cancel?{cancel:true}:{ports:lmPorts()});await loadLM()}catch(e){toast(e.message)}}

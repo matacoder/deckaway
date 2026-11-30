@@ -2,8 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
-## 2.0.2
+## 2.1.0
 
+- The bundled `deck-local` skill lets Claude Code, Codex and Antigravity hand work to a managed local or paired DeckAway model and verify the result in the current session.
+- Settings → Local models lists the installed copies and lets the owner remove an inactive copy, including a rollback copy after confirmation. Saved paired model connections can be disconnected separately.
 - Session headers show the model and its computer once. Wrapped output offers a Full answer button that starts at the latest recorded reply and keeps earlier messages available above it.
 
 ## 2.0.1

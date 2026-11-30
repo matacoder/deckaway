@@ -47,7 +47,7 @@ def prepare_local(directory, identity, sid, resume=False, name=None, cwd=None, s
     directory = Path(directory)
     binding = Bindings(directory).get(identity)
     profile = read_json(directory/'lmstudio.json', {}).get(binding['profile'])
-    if not profile or profile['url'] != binding['url']:
+    if not profile or not Bindings.matches(binding, profile):
         raise ValueError('Saved model binding differs from its profile')
     model = next((m for m in profile.get('models', []) if m['id'] == binding['model']), None)
     if model is None:

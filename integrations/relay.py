@@ -230,33 +230,38 @@ class LoopbackHTTPServer(ThreadingHTTPServer):
 
 
 class Relay:
-    def __init__(self, directory, profiles, claim=lambda profile: nullcontext(), open_remote=None):
+    def __init__(self, directory, profiles, claim=lambda profile: nullcontext(), open_remote=None,
+                 worker_profiles=None, worker_resolve=None):
         self.directory, self.profiles = Path(directory), profiles
         self.claim, self.open_remote = claim, open_remote
         self.bindings = Bindings(directory)
         self.config = self.directory / 'model-relay.json'
         self.server = None
         self.slots = threading.BoundedSemaphore(16)
+        self.workers = None
+        if worker_profiles is not None:
+            from .local_worker import Workers
+            self.workers = Workers(self.directory, profiles, worker_profiles, worker_resolve, claim)
 
     @contextmanager
     def _open(self, profile, path, payload, headers):
-        if 'paired_model' in profile:
-            descriptor = paired_model_descriptor(profile['paired_model'])
-            if profile.get('url') or profile.get('key') or descriptor['model'] != payload['model']:
-                raise PairedModelError(409, 'The saved paired model identity has changed')
-            if self.open_remote is None:
-                raise PairedModelError(503, 'Paired model connections are unavailable on this computer')
-            with self.open_remote(descriptor, path, payload, headers, timeout=UPSTREAM_IDLE_TIMEOUT) as response:
-                yield response
-            return
-
-        # A managed listener is checked before and after opening the socket, before sending headers or a prompt.
         claim = self.claim(profile)
         try:
             verify = claim.__enter__()
         except ValueError:
             raise PairedModelError(503, 'This local model is unavailable; check Local models in DeckAway Settings') from None
         try:
+            if 'paired_model' in profile:
+                descriptor = paired_model_descriptor(profile['paired_model'])
+                if profile.get('url') or profile.get('key') or descriptor['model'] != payload['model']:
+                    raise PairedModelError(409, 'The saved paired model identity has changed')
+                if self.open_remote is None:
+                    raise PairedModelError(503, 'Paired model connections are unavailable on this computer')
+                with self.open_remote(descriptor, path, payload, headers, timeout=UPSTREAM_IDLE_TIMEOUT) as response:
+                    yield response
+                return
+
+            # A managed listener is checked again on the connected socket before sending a prompt.
             upstream = urlsplit(profile['url'])
             klass = http.client.HTTPSConnection if upstream.scheme == 'https' else http.client.HTTPConnection
             connection = klass(upstream.hostname, upstream.port, timeout=min(UPSTREAM_IDLE_TIMEOUT, UPSTREAM_CONNECT_TIMEOUT))
@@ -380,16 +385,56 @@ class Relay:
                     pass
 
                 def error(self, status, message):
-                    body = json.dumps({'type':'error','error':{'type':'api_error','message':message}}).encode()
-                    self.send_response(status)
-                    self.send_header('Content-Type','application/json')
-                    self.send_header('Content-Length',str(len(body)))
-                    self.send_header('Connection','close')
+                    send_model_error(self, status, message)
+
+                def reply(self, value, secret=None):
+                    body = json.dumps(value).encode()
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/json')
+                    self.send_header('Content-Length', str(len(body)))
+                    self.send_header('Cache-Control', 'no-store')
+                    if secret:
+                        self.send_header('X-DeckAway-Worker-Token', secret)
                     self.end_headers()
-                    self.close_connection = True
                     self.wfile.write(body)
 
+                def bearer(self):
+                    authorization = self.headers.get('Authorization', '')
+                    return (authorization.removeprefix('Bearer ') if authorization.startswith('Bearer ')
+                            else self.headers.get('x-api-key', ''))
+
+                def relay_authorized(self):
+                    return hmac.compare_digest(self.bearer().encode(), token.encode())
+
+                def payload(self, limit):
+                    try:
+                        length = int(self.headers.get('Content-Length', '-1'))
+                    except ValueError:
+                        length = -1
+                    if not 0 <= length <= limit:
+                        self.error(413, 'Model request too large or missing length')
+                        return None
+                    try:
+                        body = self.rfile.read(length)
+                        if len(body) != length:
+                            self.error(400, 'Incomplete model request')
+                            return None
+                        parsed = json.loads(body)
+                        if not isinstance(parsed, dict):
+                            raise ValueError
+                        return parsed
+                    except (OSError, ValueError):
+                        self.error(400, 'Invalid model request')
+                        return None
+
                 def do_GET(self):
+                    if self.path == '/workers' and relay.workers is not None:
+                        if not self.relay_authorized():
+                            return self.error(401, 'Model relay authentication required')
+                        try:
+                            return self.reply(relay.workers.list())
+                        except (ValueError, OSError):
+                            return self.error(503, 'The local worker model catalog is unavailable')
                     match = re.fullmatch(r'/health/([0-9a-f]{32})', self.path)
                     if not match:
                         return self.error(404, 'Unknown endpoint')
@@ -401,27 +446,50 @@ class Relay:
                     self.end_headers()
                     self.wfile.write(body)
 
+                def worker_post(self, match):
+                    from .local_worker import WorkerError
+                    if relay.workers is None:
+                        return self.error(404, 'Local workers are unavailable')
+                    try:
+                        if self.path == '/workers/lease':
+                            if not self.relay_authorized():
+                                return self.error(401, 'Model relay authentication required')
+                            payload = self.payload(4096)
+                            if payload is not None:
+                                result, secret = relay.workers.acquire(payload, relay.server.server_port)
+                                return self.reply(result, secret)
+                            return
+                        lease, operation = match.groups()
+                        bearer = self.bearer()
+                        if operation in ('heartbeat', 'close'):
+                            if self.payload(128) is None:
+                                return
+                            control = relay.workers.heartbeat if operation == 'heartbeat' else relay.workers.release
+                            control(lease, bearer)
+                            return self.reply({'ok': True})
+                        profile, model = relay.workers.model(lease, bearer)
+                        payload = self.payload(MODEL_REQUEST_LIMIT)
+                        if payload is not None:
+                            profile, model = relay.workers.model(lease, bearer)
+                            return relay.forward(self, profile, model, '/' + operation, payload, self.headers, lease)
+                    except WorkerError as failure:
+                        return self.error(failure.status, str(failure))
+                    except (ValueError, OSError):
+                        return self.error(503, 'The local worker model is unavailable')
+
                 def do_POST(self):
-                    authorization = self.headers.get('Authorization','')
-                    supplied = authorization.removeprefix('Bearer ') if authorization.startswith('Bearer ') else self.headers.get('x-api-key','')
-                    if not hmac.compare_digest(supplied.encode(), token.encode()):
+                    path = urlsplit(self.path).path
+                    worker = re.fullmatch(r'/workers/([0-9a-f]{24})/(heartbeat|close|v1/messages(?:/count_tokens)?)', path)
+                    if self.path == '/workers/lease' or worker:
+                        return self.worker_post(worker)
+                    if not self.relay_authorized():
                         return self.error(401, 'Model relay authentication required')
-                    match = re.fullmatch(r'/providers/([0-9a-f]{24})(/v1/messages(?:/count_tokens)?)', urlsplit(self.path).path)
+                    match = re.fullmatch(r'/providers/([0-9a-f]{24})(/v1/messages(?:/count_tokens)?)', path)
                     if not match:
                         return self.error(404, 'Unknown model relay endpoint')
-                    try:
-                        length = int(self.headers.get('Content-Length', '-1'))
-                    except ValueError:
-                        length = -1
-                    if not 0 <= length <= MODEL_REQUEST_LIMIT:
-                        return self.error(413, 'Model request too large or missing length')
-                    try:
-                        body = self.rfile.read(length)
-                        if len(body) != length:
-                            return self.error(400, 'Incomplete model request')
-                        payload = json.loads(body)
-                    except (OSError, ValueError):
-                        return self.error(400, 'Invalid model request')
+                    payload = self.payload(MODEL_REQUEST_LIMIT)
+                    if payload is None:
+                        return
                     try:
                         binding = relay.bindings.get(match[1])
                         profile = relay.profiles.get(binding['profile'])
@@ -432,18 +500,27 @@ class Relay:
                     relay.forward(self, profile, binding['model'], match[2], payload, self.headers, match[1])
 
             try:
-                self.server = LoopbackHTTPServer(('127.0.0.1',port),Handler)
+                server = LoopbackHTTPServer(('127.0.0.1',port),Handler)
             except OSError as error:
                 if error.errno != errno.EADDRINUSE or not port:
                     raise
                 # Another process took the saved port; pick a free one and persist it below.
-                self.server = LoopbackHTTPServer(('127.0.0.1',0),Handler)
-            self.server.daemon_threads = True
-            self.server.block_on_close = False
-            private_write(self.config, {'port':self.server.server_port,'token':token})
-            threading.Thread(target=self.server.serve_forever,daemon=True,name='model-relay').start()
+                server = LoopbackHTTPServer(('127.0.0.1',0),Handler)
+            server.daemon_threads = True
+            server.block_on_close = False
+            try:
+                private_write(self.config, {'port':server.server_port,'token':token})
+            except Exception:
+                server.server_close()
+                raise
+            self.server = server
+            threading.Thread(target=server.serve_forever,daemon=True,name='model-relay').start()
+            if self.workers is not None:
+                threading.Thread(target=self.workers.reap, daemon=True, name='deckaway-local-worker-leases').start()
 
     def close(self):
+        if self.workers is not None:
+            self.workers.close()
         if self.server:
             self.server.shutdown()
             self.server.server_close()

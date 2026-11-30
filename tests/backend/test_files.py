@@ -174,13 +174,15 @@ class FileBrowserTests(unittest.TestCase):
         (deck / 'uploads/id.txt').write_text('ordinary')
         alias = self.project / 'private-alias'
         alias.symlink_to(deck / 'inference')
+        worker_alias = self.project / 'worker-alias'
+        worker_alias.symlink_to(deck / 'worker')
         (deck / 'agent-config/public-alias').symlink_to(deck / 'uploads')
         self.assertEqual([item['name'] for item in F.listing(self.home, str(deck), private_roots=private)['entries']],
                          ['uploads'])
         self.assertNotIn('private-alias', [item['name'] for item in
                                          F.listing(self.home, str(self.project), private_roots=private)['entries']])
         for path in (deck / 'agent-config/key', deck / 'inference/key', deck / 'versions/key', alias / 'key',
-                     deck / 'agent-config/public-alias/id.txt'):
+                     deck / 'worker/key', worker_alias / 'key', deck / 'agent-config/public-alias/id.txt'):
             for operation in (F.read_text, F.read_preview, F.read_download, F.make_dir):
                 with self.subTest(path=path, operation=operation), self.assertRaisesRegex(ValueError, 'ключи панели'):
                     operation(self.home, str(path), private_roots=private)
@@ -191,8 +193,10 @@ class FileBrowserTests(unittest.TestCase):
 
     def test_wsl_can_identify_standard_windows_private_roots_without_a_probe(self):
         standard = Path('/mnt/d/Users/Default/AppData/Local/DECKAWAY/Inference/releases/key')
+        worker = Path('/mnt/d/Users/Default/AppData/Local/DECKAWAY/Worker/model-relay.json')
         redirect = Path('/mnt/d/AppData-redirected/DeckAway/agent-config')
         self.assertTrue(F._blocked(standard, self.home))
+        self.assertTrue(F._blocked(worker, self.home))
         self.assertTrue(F._blocked(Path(str(redirect).upper().replace('/MNT/', '/mnt/') + '/launch.json'),
                                    self.home, {redirect}))
         self.assertFalse(F._blocked(Path('/mnt/d/dev/DeckAway/inference/notes.md'), self.home))

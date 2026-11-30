@@ -9,7 +9,7 @@ import subprocess
 import threading
 import time
 
-from .local_inference import InferenceError, LocalInference, LOOPBACK, RELEASE_ID, has_model, model_request
+from .local_inference import InferenceError, LocalInference, LOOPBACK, RELEASE_ID, has_model, model_request, valid_retirement
 from .local_recipes import get_recipe
 from .windows import Windows, encoded, interop
 from .windows_inventory import inventory
@@ -120,18 +120,68 @@ function New-PrivateFolder([string]$Path) {
     else { [IO.Directory]::SetAccessControl($Path, $acl) }
 }
 
-function Windows-Releases {
+function Windows-Releases([switch]$ExistingOnly) {
     if (-not $env:LOCALAPPDATA) { throw 'DECKAWAY:Windows LOCALAPPDATA is unavailable' }
     Assert-Ordinary $env:LOCALAPPDATA
     $deck = Join-Path $env:LOCALAPPDATA 'DeckAway'
     Assert-Ordinary $deck
-    $null = [IO.Directory]::CreateDirectory($deck)
     $root = Join-Path $deck 'inference'
-    New-PrivateFolder $root
     $releases = Join-Path $root 'releases'
-    Assert-Ordinary $releases
-    $null = [IO.Directory]::CreateDirectory($releases)
+    if ($ExistingOnly) {
+        Assert-Ordinary $root
+        Assert-Ordinary $releases
+    } else {
+        $null = [IO.Directory]::CreateDirectory($deck)
+        New-PrivateFolder $root
+        Assert-Ordinary $releases
+        $null = [IO.Directory]::CreateDirectory($releases)
+    }
     return $releases
+}
+
+function Assert-PrivatePath([string]$Path, [bool]$Directory, [bool]$RequireOwner) {
+    $item = Get-Item -LiteralPath $Path -Force
+    $user = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $sidType = [Security.Principal.SecurityIdentifier]
+    $acl = Get-Acl -LiteralPath $Path
+    if ($item.PSIsContainer -ne $Directory -or $item.Attributes -band [IO.FileAttributes]::ReparsePoint -or
+        ($RequireOwner -and $acl.GetOwner($sidType).Value -ne $user)) {
+        throw 'DECKAWAY:DeckAway storage must be owner-private and must not contain reparse points'
+    }
+    foreach ($rule in $acl.GetAccessRules($true, $true, $sidType)) {
+        if ($rule.AccessControlType -eq 'Allow' -and $rule.IdentityReference.Value -notin @($user, 'S-1-5-18')) {
+            throw 'DECKAWAY:DeckAway storage must be owner-private and must not contain reparse points'
+        }
+    }
+}
+
+function Remove-ReleaseTree([string]$Path, [bool]$Delete) {
+    foreach ($entry in [IO.Directory]::EnumerateFileSystemEntries($Path)) {
+        $attributes = [IO.File]::GetAttributes($entry)
+        if ($attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'DECKAWAY:The managed release directory contains a reparse point'
+        }
+        if ($attributes -band [IO.FileAttributes]::Directory) {
+            Assert-PrivatePath $entry $true $false
+            Remove-ReleaseTree $entry $Delete
+        } elseif ($Delete) {
+            Remove-Item -LiteralPath $entry -Force
+        }
+    }
+    if ($Delete) { [IO.Directory]::Delete($Path, $false) }
+}
+
+function Remove-NativeRelease($Data, [string]$Releases, [string]$Folder) {
+    try { $null = Get-Item -LiteralPath $Folder -Force -ErrorAction Stop }
+    catch [System.Management.Automation.ItemNotFoundException] { return @{removed=$true} }
+    Assert-PrivatePath ([IO.Path]::GetDirectoryName($Releases)) $true $true
+    Assert-PrivatePath $Releases $true $false
+    Assert-PrivatePath $Folder $true $true
+    $exe = Native-Exe $Folder
+    if (Owned-Process $Folder $exe) { throw 'DECKAWAY:The managed release process is still running' }
+    Remove-ReleaseTree $Folder $false
+    if ($Data.action -eq 'purge') { Remove-ReleaseTree $Folder $true }
+    return @{removed=$true}
 }
 
 function Write-NativeText([string]$Path, [string]$Text) {
@@ -147,6 +197,30 @@ function Write-NativeText([string]$Path, [string]$Text) {
         if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temporary, $Path, [NullString]::Value) }
         else { [IO.File]::Move($temporary, $Path) }
     } finally { [IO.File]::Delete($temporary) }
+}
+
+function Write-WorkerLocator($Data) {
+    if ($Data.port -isnot [int] -or $Data.port -lt 1 -or $Data.port -gt 65535 -or
+        $Data.token -cnotmatch '^[a-f0-9]{64}$' -or -not $env:LOCALAPPDATA) {
+        throw 'DECKAWAY:Invalid local worker relay locator'
+    }
+    Assert-Ordinary $env:LOCALAPPDATA
+    $deck = Join-Path $env:LOCALAPPDATA 'DeckAway'
+    Assert-Ordinary $deck
+    $null = [IO.Directory]::CreateDirectory($deck)
+    $folder = Join-Path $deck 'worker'
+    Assert-Ordinary $folder
+    if (-not (Test-Path -LiteralPath $folder)) { New-PrivateFolder $folder }
+    Assert-PrivatePath $folder $true $true
+    $path = Join-Path $folder 'model-relay.json'
+    Assert-Ordinary $path
+    if (Test-Path -LiteralPath $path) { Assert-PrivatePath $path $false $true }
+    Write-NativeText $path (@{port=$Data.port;token=$Data.token} | ConvertTo-Json -Compress)
+    $acl = Get-Acl -LiteralPath $path
+    $acl.SetOwner([Security.Principal.WindowsIdentity]::GetCurrent().User)
+    [IO.File]::SetAccessControl($path, $acl)
+    Assert-PrivatePath $path $false $true
+    return @{ready=$true}
 }
 
 function Read-NativeJson([string]$Path) {
@@ -519,6 +593,10 @@ function Stage-WindowsModel($Data, [string]$Folder, [string]$Stage) {
 
 function Run-WindowsOperation($Data) {
     if ($Data.id -cnotmatch '^[a-f0-9]{24}$') { throw 'DECKAWAY:Invalid Windows managed release ID' }
+    if ($Data.action -in 'can-remove', 'purge') {
+        $releases = Windows-Releases -ExistingOnly
+        return Remove-NativeRelease $Data $releases (Join-Path $releases $Data.id)
+    }
     $releases = Windows-Releases
     $folder = Join-Path $releases $Data.id
     $stage = Join-Path $releases ('.stage-' + $Data.id)
@@ -568,6 +646,8 @@ if ($DeckAwayPayload) {
     if ($DeckAwayPayload.action -eq 'control') {
         New-PrivateFolder ([IO.Path]::GetFullPath($DeckAwayPayload.directory))
         @{ready=$true}
+    } elseif ($DeckAwayPayload.action -eq 'worker-locator') {
+        Write-WorkerLocator $DeckAwayPayload
     } elseif ($DeckAwayPayload.action -in 'inspect', 'progress') { Run-WindowsOperation $DeckAwayPayload }
     else {
         if ($DeckAwayPayload.id -cnotmatch '^[a-f0-9]{24}$') { throw 'DECKAWAY:Invalid Windows managed release ID' }
@@ -588,12 +668,12 @@ if ($DeckAwayPayload) {
 
 
 class WindowsLocalInference(LocalInference):
-    def __init__(self, directory, register, in_use, switch_lock=None, windows=None):
+    def __init__(self, directory, register, in_use, switch_lock=None, windows=None, **options):
         self.windows = windows if windows is not None else Windows()
         self._health = {}
         self._checking = set()
         self._state_prepared = False
-        super().__init__(directory, register, in_use, switch_lock)
+        super().__init__(directory, register, in_use, switch_lock, **options)
 
     @staticmethod
     def _valid_state(state):
@@ -605,7 +685,8 @@ class WindowsLocalInference(LocalInference):
         fields = ('id', 'name', 'recipe_id', 'profile_id', 'model', 'gpu_id', 'url')
         for identifier, release in releases.items():
             if (not RELEASE_ID.fullmatch(identifier) or not isinstance(release, dict)
-                    or any(not isinstance(release.get(field), str) for field in fields) or release['id'] != identifier):
+                    or any(not isinstance(release.get(field), str) for field in fields) or release['id'] != identifier
+                    or not valid_retirement(release)):
                 return False
             port = release.get('port')
             if type(port) is not int or not 0 <= port <= 65535:
@@ -791,12 +872,22 @@ class WindowsLocalInference(LocalInference):
             self._health.pop(release['id'], None)
             self._unrecord(release)
 
+    def _remove_files(self, release, *, delete):
+        result = self._native('purge' if delete else 'can-remove', release, timeout=60)
+        if result.get('removed') is not True:
+            raise InferenceError('The Windows managed release could not be removed')
+        if delete:
+            with self.lock:
+                self._health.pop(release['id'], None)
+
     def _restore(self):
         with self.lock:
             active_id = self.state['active']
             wanted = self.state['wanted']
             releases = list(self.state['releases'].values())
         for release in releases:
+            if 'retired_profile_id' in release:
+                continue
             if release['id'] != active_id:
                 if release['profile_id']:
                     self._stop_process(release)
@@ -807,3 +898,4 @@ class WindowsLocalInference(LocalInference):
                 self._start(active)
             else:
                 self._stop_process(active)
+        self._resume_removals(releases)

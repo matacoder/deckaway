@@ -28,10 +28,25 @@ test('managed model setup reuses a matching cache and shows install and rollback
     releases:[{id:'new',name:recipe.name},{id:'old',name:'Previous Qwen'}]});
   await page.evaluate(()=>refreshLocalSetup());
   await expect(page.locator('#local_running')).toHaveText('Qwen3.8 27B is running');
-  await expect(page.locator('#local_previous')).toContainText('Previous Qwen');
+  await expect(page.locator('#local_releases')).toContainText('Previous Qwen');
   await page.getByRole('button',{name:'Roll back model'}).click();
   await expect.poll(()=>app.localActions.at(-1)?.path).toBe('/api/local_rollback');
   expect(await page.locator('.hub-content').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+});
+
+test('removing an installed copy requires confirmation and identifies the rollback copy exactly',async({app,page})=>{
+  app.language='en';
+  Object.assign(app.localInference.state,{active:'active',previous:'previous',running:true,
+    releases:[{id:'active',name:'Qwen Heretic'},{id:'previous',name:'Qwen Official'}]});
+  await app.open();
+  await page.evaluate(()=>openSettings('models'));
+  await expect(page.getByRole('button',{name:'Delete: Qwen Heretic'})).toHaveCount(0);
+  await page.getByRole('button',{name:'Delete: Qwen Official'}).click();
+  await expect(page.getByText('Rollback to this copy will be unavailable.',{exact:false})).toBeVisible();
+  await page.getByRole('button',{name:'Delete',exact:true}).click();
+  await expect.poll(()=>app.localActions.at(-1)).toEqual({path:'/api/local_remove',data:{
+    release:'previous',lose_rollback:true
+  }});
 });
 
 test('native Windows picks a saved model and can reuse detected model and search services',async({app,page})=>{
@@ -134,4 +149,23 @@ test('an empty paired model catalog links to computer settings',async({app,page}
   await expect(card).toContainText('RED');
   await expect(card).toContainText('No model running');
   await expect(card.getByRole('button')).toHaveCount(0);
+});
+
+test('an unavailable paired model can be disconnected without acting on its computer',async({app,page})=>{
+  app.language='en';
+  const paired={id:'a'.repeat(24),name:'Qwen · RED',url:'',status:'offline',
+    paired_model:{deck:'b'.repeat(24),instance:'c'.repeat(24),profile:'d'.repeat(24),model:'qwen'}};
+  app.lmstudio.profiles=[paired];
+  const actions=[];
+  await page.route('https://panel.test/api/lm_remove',route=>{
+    actions.push(route.request().postDataJSON());
+    app.lmstudio.profiles=[];
+    return route.fulfill({json:{ok:true,lmstudio:app.lmstudio}});
+  });
+  await app.open();
+  await page.evaluate(()=>openSettings('models'));
+  await page.getByRole('button',{name:'Disconnect model: Qwen · RED'}).click();
+  await page.getByRole('button',{name:'Disconnect',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Disconnect model: Qwen · RED'})).toHaveCount(0);
+  expect(actions).toEqual([{id:paired.id}]);
 });

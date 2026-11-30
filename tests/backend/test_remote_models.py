@@ -260,3 +260,18 @@ class RemoteModelsTests(PanelCase):
         self.assertFalse(self.panel.model_profile_in_use(self.profile))
         self.assertEqual(list((self.panel._model_relay.directory / 'live-requests').glob('*.json')), [])
         remote.login.assert_not_called()
+
+    def test_worker_discovery_lists_paired_catalog_without_importing_until_explicit_selection(self):
+        self.panel.remote_decks = self.connect()
+        profiles = self.panel.model_service()
+        self.assertEqual([row['id'] for row in profiles.status()['profiles']], [self.profile])
+        preview = next(row for row in self.panel.worker_profiles() if row.get('paired_model'))
+        self.assertEqual(preview['paired_model'], self.selection())
+        self.assertEqual([row['id'] for row in profiles.status()['profiles']], [self.profile])
+        registered = self.panel.worker_resolve(preview)
+        self.assertEqual(registered['paired_model'], self.selection())
+        paired = registered['id']
+        with self.panel.model_request(registered):
+            self.assertTrue(self.panel.model_profile_in_use(paired))
+            self.assertEqual(self.request('POST', '/api/lm_remove', {'id': paired}, self.owner)[0], 400)
+        self.assertFalse(self.panel.model_profile_in_use(paired))

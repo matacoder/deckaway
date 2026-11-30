@@ -43,6 +43,16 @@ available. Start and stop persist across panel restarts. Windows weights and
 runtime files live under `%LOCALAPPDATA%\DeckAway\inference`. The inference
 server and DeckAway's authenticated relay listen on loopback.
 
+The installed-model list shows which copy is active and which is available
+for rollback. To free disk space, select **Remove** on an inactive copy.
+Removing the rollback copy requires confirming that rollback to that
+installation will be lost. Close sessions using the copy before removing it.
+The action removes the private installed copy and its associated profile.
+
+To remove a saved LM Studio connection, choose **Remove** on its profile.
+To remove a paired model source, choose **Disconnect model**. These actions
+remove the saved connection from the available sources.
+
 ## Use a model from another computer
 
 For example, to run Claude Code or Pi on a Mac with inference on RED:
@@ -57,6 +67,19 @@ For example, to run Claude Code or Pi on a Mac with inference on RED:
 DeckAway sends model requests through the paired panel connection. The model
 server remains on RED's loopback interface. A saved LM Studio profile remains
 a separate source, and sessions already using it keep their original binding.
+
+## Hand off work from an existing agent session
+
+In a Claude Code, Codex or Antigravity session, start your message with
+`$deck-local` and describe the work you want to hand to a local model. For
+example, send `$deck-local Find which test covers decoding the installer archive.`
+The current agent reads the bundled skill, chooses a ready managed model
+from this computer or a paired DeckAway, and checks the worker's result.
+
+The worker uses the available Pi or Claude Code harness on the session's
+computer. It runs in the current project with a bounded lease and returns
+its result to the same conversation. On Windows the skill uses Windows
+PowerShell. Paired models can be selected directly by the worker.
 
 ## Web search
 

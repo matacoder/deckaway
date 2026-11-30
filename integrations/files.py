@@ -23,7 +23,7 @@ MAX_PREVIEW = 10 * 1024 * 1024
 # Fits under the gateway's relay limit, so a file on another computer downloads the same way.
 MAX_DOWNLOAD = 40 * 1024 * 1024
 PRIVATE = ('.config/cc-panel',)
-WINDOWS_PRIVATE = ('agent-config', 'inference', 'versions')
+WINDOWS_PRIVATE = ('agent-config', 'inference', 'versions', 'worker')
 WINDOWS_DRIVES = 'windows-drives'
 DRIVE_ROOT = re.compile(r'^/mnt/([a-z])\Z')
 _SAVE_LOCKS = weakref.WeakValueDictionary()

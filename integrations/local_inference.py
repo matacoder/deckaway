@@ -264,6 +264,13 @@ def free_port(excluded):
     raise InferenceError('Could not reserve another loopback port for the managed model')
 
 
+def valid_retirement(release):
+    if 'retired_profile_id' not in release:
+        return True
+    retired = release['retired_profile_id']
+    return not release['profile_id'] and isinstance(retired, str) and RELEASE_ID.fullmatch(retired) is not None
+
+
 def valid_state(state):
     if not isinstance(state, dict) or state.keys() != {'active', 'previous', 'wanted', 'releases'}:
         return False
@@ -274,7 +281,8 @@ def valid_state(state):
     for identifier, release in releases.items():
         if (not RELEASE_ID.fullmatch(identifier) or not isinstance(release, dict)
                 or any(not isinstance(release.get(field), str) for field in text)
-                or release['id'] != identifier or not GPU_ID.fullmatch(release['gpu_id'])):
+                or release['id'] != identifier or not GPU_ID.fullmatch(release['gpu_id'])
+                or not valid_retirement(release)):
             return False
         port = release.get('port')
         if type(port) is not int or not 1 <= port <= 65535 or release['url'] != f'http://{LOOPBACK}:{port}':
@@ -288,13 +296,14 @@ def valid_state(state):
 
 
 class LocalInference:
-    def __init__(self, directory, register, in_use, switch_lock=None):
+    def __init__(self, directory, register, in_use, switch_lock=None, *, unregister=lambda release, profile: None):
         directory = Path(directory).absolute()
         # /proc/<pid>/exe reports the canonical path, including when the home directory is an alias.
         self.directory = directory.parent.resolve() / directory.name
         self.releases_dir = self.directory / 'releases'
         self.path = self.directory / 'state.json'
         self.register = register
+        self.unregister = unregister
         self.in_use = in_use
         self.switch_lock = switch_lock if switch_lock is not None else threading.RLock()
         self.lock = threading.RLock()
@@ -329,8 +338,9 @@ class LocalInference:
         with self.lock:
             active = self.state['active']
             releases = [
-                {field: release[field] for field in ('id', 'profile_id', 'name', 'recipe_id', 'model', 'gpu_id', 'url')}
-                for release in self.state['releases'].values() if release['profile_id']
+                {**{field: release[field] for field in ('id', 'profile_id', 'name', 'recipe_id', 'model', 'gpu_id', 'url')},
+                 'removing': 'retired_profile_id' in release}
+                for release in self.state['releases'].values() if release['profile_id'] or release.get('retired_profile_id')
             ]
             release = self.state['releases'].get(active)
             running = bool(release and self._available(release))
@@ -377,6 +387,75 @@ class LocalInference:
             if not release:
                 raise InferenceError('There is no previous managed local model')
             return self._begin('rollback', self._switch, release)
+
+    def remove(self, identifier, lose_rollback=False):
+        if (not isinstance(identifier, str) or not RELEASE_ID.fullmatch(identifier)
+                or type(lose_rollback) is not bool):
+            raise InferenceError('Select one installed model to remove')
+        with self.lock:
+            self._removable_release(identifier, lose_rollback)
+            return self._begin('remove', self._remove, identifier, lose_rollback)
+
+    def _removable_release(self, identifier, lose_rollback):
+        if identifier == self.state['active']:
+            raise InferenceError('The active managed model cannot be removed')
+        release = self.state['releases'].get(identifier)
+        if not release or not (release['profile_id'] or release.get('retired_profile_id')):
+            raise InferenceError('Installed managed model not found')
+        if release['profile_id'] and not RELEASE_ID.fullmatch(release['profile_id']):
+            raise InferenceError('Installed managed model profile is invalid')
+        if identifier == self.state['previous'] and not lose_rollback:
+            raise InferenceError('Confirm removal of the rollback model')
+        return release
+
+    def _remove(self, identifier, lose_rollback):
+        with self.switch_lock:
+            with self.lock:
+                release = self._removable_release(identifier, lose_rollback)
+            if 'retired_profile_id' not in release:
+                self._check_unused(release)
+                self._remove_files(release, delete=False)
+                release = dict(release, retired_profile_id=release['profile_id'], profile_id='')
+                with self.lock:
+                    releases = dict(self.state['releases'], **{identifier: release})
+                    previous = self.state['previous']
+                    self._save(releases=releases, previous=None if previous == identifier else previous)
+        self._finish_removal(release)
+
+    def _finish_removal(self, release):
+        self._remove_files(release, delete=True)
+        self.unregister(release['id'], release['retired_profile_id'])
+        with self.lock:
+            self._unrecord(release)
+
+    def _resume_removals(self, releases):
+        failures = False
+        for release in releases:
+            if 'retired_profile_id' in release:
+                try:
+                    self._finish_removal(release)
+                except (OSError, ValueError):
+                    failures = True
+        if failures:
+            raise InferenceError('A managed model could not be removed. Retry its removal in Settings')
+
+    def _remove_files(self, release, *, delete):
+        folder = self._folder(release)
+        for path in (self.directory, self.releases_dir, folder):
+            try:
+                info = path.lstat()
+            except FileNotFoundError:
+                return
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                raise InferenceError('The managed release directory must be an owner-private ordinary directory')
+        if not self._owned_pid(release):
+            self._discover_process(release)
+        if self._owned_pid(release):
+            raise InferenceError('The managed release process is still running')
+        if delete:
+            if not shutil.rmtree.avoids_symlink_attacks:
+                raise InferenceError('This system cannot securely remove the managed release directory')
+            shutil.rmtree(folder)
 
     def restore(self):
         with self.lock:
@@ -763,6 +842,8 @@ class LocalInference:
             wanted = self.state['wanted']
             releases = list(self.state['releases'].values())
         for release in releases:
+            if 'retired_profile_id' in release:
+                continue
             if self._folder(release).is_dir() and not self._owned_pid(release):
                 self._discover_process(release)
             if release['id'] != active_id:
@@ -774,3 +855,4 @@ class LocalInference:
                 self._start(active)
             else:
                 self._stop_process(active)
+        self._resume_removals(releases)

@@ -388,12 +388,12 @@ __PANEL_STYLE__</style></head><body>
         <div id="local_setup" hidden>
           <p id="local_progress_label" class="card-status" role="status"></p>
           <progress id="local_progress" aria-labelledby="local_progress_label" hidden></progress>
-          <p id="local_previous" class="card-meta" hidden></p>
           <div id="local_controls" class="acts" hidden>
             <button type="button" id="local_start" onclick="localModelAction('start')">Запустить</button>
             <button type="button" id="local_stop" onclick="localModelAction('stop')">Остановить</button>
             <button type="button" id="local_rollback" onclick="localModelAction('rollback')">Откатить модель</button>
           </div>
+          <div id="local_releases" hidden></div>
           <div id="local_agents" hidden>
             <p id="local_agents_status" class="card-meta" role="status"></p>
             <div class="acts">
