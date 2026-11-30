@@ -52,11 +52,21 @@ function typingOutside(){
   const a=document.activeElement;
   return Boolean(a&&(a.isContentEditable||/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)));
 }
+function steadyTerminalCursor(term){
+  if(!term.options)return;
+  const steady=()=>{if(term.options.cursorBlink)term.options.cursorBlink=false};
+  // Apply xterm's own cursor shape and other mode changes first, then keep the caret steady before paint.
+  const afterCursorChange=()=>{queueMicrotask(steady);return false};
+  steady();
+  term.parser?.registerCsiHandler?.({intermediates:" ",final:"q"},afterCursorChange);
+  term.parser?.registerCsiHandler?.({prefix:"?",final:"h"},params=>params.includes(12)?afterCursorChange():false);
+}
 // ttyd focuses its terminal every time its connection opens, which may be seconds after the frame appeared
 // and again after each reconnect. Its terminal is wrapped the moment it is created, before that first call.
 function keepPageFocus(w){
   const wrap=t=>{
     if(!t||t._ccFocus||typeof t.focus!=="function")return t;
+    steadyTerminalCursor(t);
     const focus=t.focus.bind(t);t._ccFocus=true;t.focus=(...args)=>{if(!typingOutside())focus(...args)};
     return t;
   };
