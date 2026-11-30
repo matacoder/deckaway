@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.1.1
+
+- DeckAway keeps the cursor steady in embedded terminals while retaining the agent's cursor shape and visibility changes.
+
 ## 2.1.0
 
 - New sessions show an unavailable saved Docker computer and let the owner explicitly select local Docker without losing the draft.
