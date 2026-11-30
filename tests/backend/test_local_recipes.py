@@ -67,3 +67,45 @@ class RecipeCatalogTests(unittest.TestCase):
                 self.assertRegex(artifact['sha256'], r'^[0-9a-f]{64}$')
         with self.assertRaisesRegex(ValueError, 'Unknown local model platform'):
             recipes(platform='other')
+
+    def test_macos_pins_the_32k_metal_profile(self):
+        recipe_id = 'qwen35-9b-q4-k-m-32k-macos-v1'
+        recipe = get_recipe(recipe_id, platform='macos')
+        self.assertEqual(recipes(platform='macos'), [recipe])
+        self.assertEqual(recipe['name'], 'Qwen3.5 9B Q4_K_M · 32K')
+        self.assertEqual(recipe['memory_kind'], 'unified')
+        self.assertEqual(recipe['min_memory_mib'], 16384)
+        self.assertEqual(recipe['model'], {
+            'repo': 'unsloth/Qwen3.5-9B-GGUF',
+            'revision': '3885219b6810b007914f3a7950a8d1b469d598a5',
+            'filename': 'Qwen3.5-9B-Q4_K_M.gguf',
+            'url': ('https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/'
+                    '3885219b6810b007914f3a7950a8d1b469d598a5/Qwen3.5-9B-Q4_K_M.gguf'),
+            'alias': 'qwen35-9b',
+            'sha256': '03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8',
+            'size': 5680522464,
+        })
+        self.assertEqual(recipe['runtime'], {
+            'version': 'b12852',
+            'executable': 'llama-server',
+            'min_macos_version': '13.3',
+            'artifacts': [{
+                'name': 'llama-b12852-bin-macos-arm64.tar.gz',
+                'url': 'https://github.com/ggml-org/llama.cpp/releases/download/b12852/llama-b12852-bin-macos-arm64.tar.gz',
+                'sha256': '741bf2d77ccf96eebb909c70874874b6e81fae9b2376f8cc91d00f2833e3743d',
+                'size': 16966736,
+            }],
+        })
+        self.assertEqual(recipe['parameters'], {
+            'context': 32768, 'parallel': 1, 'kv_cache': 'q8_0', 'reasoning_budget': 256, 'reasoning_effort': 'none',
+        })
+        self.assertEqual(recipe['args'], [
+            '-c', '32768', '-np', '1', '-ngl', 'auto', '--fit', 'on', '--jinja', '-fa', 'on',
+            '-ctk', 'q8_0', '-ctv', 'q8_0', '--cache-ram', '0', '--reasoning', 'off', '--reasoning-budget', '256',
+            '--reasoning-effort', 'none',
+        ])
+        for other_platform in ('linux', 'windows'):
+            with self.assertRaisesRegex(ValueError, 'Unknown local model recipe'):
+                get_recipe(recipe_id, platform=other_platform)
+        with self.assertRaisesRegex(ValueError, 'Unknown local model recipe'):
+            get_recipe('qwen38-official-v1', platform='macos')

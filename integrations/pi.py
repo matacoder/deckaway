@@ -11,6 +11,10 @@ from .relay import Bindings, private_write, read_json
 from .private_files import write_private
 
 
+# Pi 1.0.2 defaults to a 16,384-token reserve and retains 20,000 recent tokens.
+_DEFAULT_COMPACTION_BUDGET = 16384 + 20000
+
+
 def executable():
     local = Path.home() / '.local/bin/pi'
     return str(local) if local.is_file() and os.access(local, os.X_OK) else shutil.which('pi')
@@ -39,6 +43,23 @@ def model_config(base_url, model, context):
                     'input': ['text'], 'contextWindow': context, 'maxTokens': min(8192, context // 4),
                     'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}}],
     }}}
+
+
+def fit_compaction(path, context):
+    if context > _DEFAULT_COMPACTION_BUDGET:
+        return
+    settings = read_json(path, {})
+    if not isinstance(settings, dict):
+        raise ValueError('Invalid private Pi settings')
+    current = settings.get('compaction')
+    compaction = dict(current) if isinstance(current, dict) else {}
+    budget = context // 4
+    for key in ('reserveTokens', 'keepRecentTokens'):
+        value = compaction.get(key)
+        if type(value) is not int or not 0 < value <= budget:
+            compaction[key] = budget
+    if compaction != current:
+        private_write(path, {**settings, 'compaction': compaction})
 
 
 def prepare_local(directory, identity, sid, resume=False, name=None, cwd=None, search=''):
@@ -81,6 +102,8 @@ def prepare_local(directory, identity, sid, resume=False, name=None, cwd=None, s
         context = 32768
     base = f'http://127.0.0.1:{port}/providers/{identity}'
     private_write(home/'models.json', model_config(base, binding['model'], context))
+    if profile.get('managed_release') or profile.get('paired_model'):
+        fit_compaction(home/'settings.json', context)
     env = dict(os.environ)
     for key in ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'PI_CODING_AGENT_DIR', 'ANTHROPIC_BASE_URL', 'OPENAI_BASE_URL'):
         env.pop(key, None)

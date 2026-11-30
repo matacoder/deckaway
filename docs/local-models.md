@@ -1,5 +1,9 @@
 # Managed local models
 
+Pi 1.0.2 requires Node.js 22.19.0 or newer with npm on the operating system
+where Pi runs. If the installer reports `EBADENGINE`, activate a supported
+Node.js version in that terminal and retry.
+
 On Windows 11 x64, install DeckAway from Windows PowerShell and open
 **Settings → Local models**. DeckAway, the inference server, Claude Code and
 Pi run on Windows. Managed inference needs PowerShell 5.1, an NVIDIA driver
@@ -25,8 +29,8 @@ and physical verification on RTX 4090 and 5090 remain pending.
 3. Start the installation. DeckAway checks the pinned model and runtime
    artifacts, then verifies a live message and tool call. Leave **Install
    Claude Code and Pi if missing** checked to launch their Windows
-   installers. Pi requires Node.js with npm. Open the installer terminals
-   from this settings card to see progress.
+   installers. Open the installer terminals from this settings card to see
+   progress.
 4. Once the model is running, open **New session**, pick Claude or Pi, and
    select the installed model in **Model source**. These sessions use
    the local model without a Claude subscription sign-in.
@@ -52,6 +56,44 @@ The action removes the private installed copy and its associated profile.
 To remove a saved LM Studio connection, choose **Remove** on its profile.
 To remove a paired model source, choose **Disconnect model**. These actions
 remove the saved connection from the available sources.
+
+## Apple Silicon Macs
+
+Run DeckAway with native arm64 Python on macOS 13.3 or newer on a Mac with
+Apple Silicon and at least 16 GiB of unified memory. Open **Settings → Local
+models** and select **Qwen3.5 9B Q4_K_M · 32K**. The Metal recipe uses a
+32,768-token context, one slot, and a q8_0 KV cache. Metal shares memory with
+macOS and other applications. On a 16 GiB Mac, close memory-intensive
+applications before starting the model.
+
+If you already have the matching GGUF, enter its containing directory as
+an absolute path in **Additional model directory** and choose **Scan Metal
+and caches**. For a cached file on the same APFS volume, DeckAway uses a
+private copy-on-write snapshot when cloning is available and verifies its
+full SHA-256. The original cache file stays unchanged. Without cloning, a
+copy or download needs about 5.3 GiB for the weights plus room for the
+runtime. DeckAway checks macOS memory pressure before starting the model
+and during loading and verification. If pressure is high, setup stops and
+reports the problem.
+
+Once DeckAway has verified a text response and a tool call, the installed
+model becomes a source in new Claude Code and Pi sessions. To connect an
+independently managed compatible model server, choose **Add server** and
+enter its address and API key if required.
+
+### Verification on a 16 GiB Mac
+
+The recipe was checked on a MacBook Air M1 with 16 GiB of unified memory
+and macOS 15.7.4. A synthetic request through the authenticated relay admitted
+29,605 input tokens and returned the three exact control values in a structured
+tool call. It took 362 seconds from a cold prompt. A repeat with a changed
+ending reused 29,089 prompt tokens and took 21.5 seconds. System memory
+pressure remained normal throughout these two requests. These are individual
+context checks on this machine, rather than a general speed estimate.
+
+The final recipe also passed native Pi and Claude Code read-tool tasks,
+text and tool-result responses, process restoration, stop/start, rollback,
+and removal of an inactive copy. The original cached GGUF remained unchanged.
 
 ## Use a model from another computer
 

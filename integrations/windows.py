@@ -32,7 +32,7 @@ INSTALLERS = {
     'codex': ("$env:CODEX_NON_INTERACTIVE = '1'; irm https://chatgpt.com/codex/install.ps1 | iex", 'Codex'),
     'pi': ("$npm = (Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue).Source; "
            "if (-not $npm) { throw 'Install Node.js with npm for Windows, then run the Pi installer again' }; "
-           "& $npm install --global @earendil-works/pi-coding-agent@1.0.2 --no-audit --no-fund; "
+           "& $npm install --global --engine-strict @earendil-works/pi-coding-agent@1.0.2 --no-audit --no-fund; "
            "if ($LASTEXITCODE -ne 0) { throw 'Pi installation failed' }", 'Pi'),
     'antigravity': ("irm https://antigravity.google/cli/install.ps1 | iex; "
                     "$agy = Join-Path $env:LOCALAPPDATA 'agy\\bin\\agy.exe'; "

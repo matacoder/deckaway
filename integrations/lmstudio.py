@@ -48,7 +48,7 @@ def request(url, path, method='GET', body=None, key='', timeout=3, *, verify=Non
     try:
         if verify is not None:
             connection.connect()
-            verify()
+            verify(connection.sock)
         connection.request(method, parsed.path.rstrip('/') + path, json.dumps(body) if body is not None else None, headers)
         response = connection.getresponse()
         if response.status != 200:

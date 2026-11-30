@@ -13,6 +13,7 @@ from unittest.mock import patch
 
 from integrations.local_worker import WorkerError, Workers
 from integrations.lmstudio import LMStudio
+from integrations.pi import model_config
 from integrations.relay import Relay, read_json
 from support import ROOT
 
@@ -183,6 +184,26 @@ class WorkerTests(unittest.TestCase):
                               dict(os.environ), b'', 0.1, lambda: None)
         finally:
             os.chdir(before)
+
+    def test_pi_worker_adjusts_only_compact_contexts_in_its_private_scratch(self):
+        skill = skill_client()
+        for context, budget in ((8192, 2048), (16384, 4096), (131072, None)):
+            with self.subTest(context=context), tempfile.TemporaryDirectory() as directory:
+                scratch = Path(directory)
+                lane = {'model': 'qwen', 'context_length': context,
+                        'pi_config': model_config('http://127.0.0.1:12345/workers/' + 'a' * 24, 'qwen', context)}
+                _, env = skill.child_command('pi', ['pi'], lane, 'worker-token', 12345, scratch, False, False)
+                self.assertEqual(env['PI_CODING_AGENT_DIR'], str(scratch))
+                self.assertEqual(json.loads((scratch/'models.json').read_text()), lane['pi_config'])
+                settings = scratch/'settings.json'
+                if budget is None:
+                    self.assertFalse(settings.exists())
+                else:
+                    self.assertEqual(json.loads(settings.read_text()), {
+                        'compaction': {'reserveTokens': budget, 'keepRecentTokens': budget},
+                    })
+                    if os.name != 'nt':
+                        self.assertEqual(settings.stat().st_mode & 0o777, 0o600)
 
     def test_nested_worker_is_refused_without_contacting_relay_or_starting_harness(self):
         skill = skill_client()

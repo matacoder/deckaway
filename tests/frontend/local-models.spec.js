@@ -4,6 +4,72 @@ const recipe={id:'qwen38-official-v1',name:'Qwen3.8 27B',version:1,min_vram_mib:
   source:'https://example.test/recipe',model:{size:16810714336},runtime:{version:'b12847'},parameters:{context:131072}};
 const gpu={id:'GPU-demo',name:'NVIDIA GeForce RTX 3090',eligible:true,total_mib:24576,free_mib:24162};
 const candidate={id:'cache',path:'/mnt/models/qwen.gguf',size:recipe.model.size,source:'custom'};
+const macRecipe={id:'qwen35-9b-q4-k-m-32k-macos-v1',name:'Qwen3.5 9B Q4_K_M · 32K',version:1,
+  min_memory_mib:16384,memory_kind:'unified',source:'https://example.test/mac-recipe',model:{size:5680522464,alias:'qwen35-9b'},
+  runtime:{version:'b12852',min_macos_version:'13.3'},parameters:{context:32768,parallel:1,kv_cache:'q8_0'}};
+const metal={id:'metal-default',name:'Apple M1',eligible:true,total_mib:16384,free_mib:null,memory_kind:'unified'};
+
+test('Apple Silicon setup shows unified memory and uses the matching GGUF and Metal device',async({app,page})=>{
+  app.language='en';
+  app.localInference.platform='macos';
+  app.localInference.recipes=[macRecipe];
+  const root='/Users/demo/bench/weights';
+  const file={id:'mac-cache',path:root+'/Qwen3.5-9B-Q4_K_M.gguf',size:macRecipe.model.size,source:'custom'};
+  app.localInventory={platform:'macos',memory_kind:'unified',supported:true,gpus:[metal],candidates:[],free_disk_bytes:4e10};
+  await app.open({width:390,height:844});
+  await page.evaluate(()=>openSettings('models'));
+  const hint=page.locator('#local_platform_hint');
+  await expect(hint).toContainText('16 GiB of unified memory');
+  await expect(hint).toContainText('Metal shares memory with macOS and other apps');
+  await expect(hint).toContainText('macOS 13.3');
+  await expect(hint).not.toContainText('NVIDIA');
+  await expect(page.locator('#local_recipe option:checked')).toHaveText(macRecipe.name);
+  await expect(page.locator('#local_recipe_meta')).toContainText('context 32768 · Slots: 1 · KV q8_0');
+  const device=page.getByLabel('Metal device');
+  await expect(device).toHaveValue(metal.id);
+  await expect(device.locator('option:checked')).toHaveText('Apple M1 · 16 GiB unified memory');
+  await expect(page.locator('#local_root')).toHaveAttribute('placeholder','/Users/you/Models');
+  await page.locator('#local_root').fill(root);
+  app.localInventory.candidates=[file];
+  await page.getByRole('button',{name:'Scan Metal and caches'}).click();
+  await expect(page.locator('#local_candidate')).toHaveValue(file.id);
+  app.localInference.state.job={action:'install',state:'running',phase:'preflight'};
+  await page.getByRole('button',{name:'Install model',exact:true}).click();
+  await expect.poll(()=>app.localActions.at(-1)).toMatchObject({path:'/api/local_install',data:{
+    recipe_id:macRecipe.id,gpu_id:metal.id,candidate_id:file.id,roots:[root],harnesses:true,
+  }});
+  await expect(page.locator('#local_progress_label')).toHaveText('Checking Metal…');
+  const pressureError='macOS reports high memory pressure. Close other apps and try again';
+  app.localInference.state.job={action:'install',state:'error',phase:'preflight',error:pressureError};
+  await page.evaluate(()=>refreshLocalSetup());
+  await expect(page.locator('#local_progress_label')).toHaveText(pressureError);
+  expect(await page.locator('.hub-content').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
+});
+
+test('a Mac below the memory minimum can still connect another compatible model server',async({app,page})=>{
+  app.language='en';
+  app.localInference.platform='macos';
+  app.localInference.recipes=[macRecipe];
+  const url='http://127.0.0.1:8080',profile={id:'manual-mac',name:'Qwen server',url,status:'online',models:[]};
+  app.localInventory={platform:'macos',supported:false,reason:'insufficient_unified_memory',
+    gpus:[{...metal,total_mib:8192,eligible:false}],candidates:[]};
+  await app.open();
+  await page.evaluate(()=>openSettings('models'));
+  await expect(page.locator('#local_inventory_status')).toContainText('at least 16 GiB of unified memory');
+  await expect(page.locator('#local_inventory_status')).toContainText('Apple M1 · 8 GiB unified memory');
+  await expect(page.locator('#local_install')).toBeHidden();
+  await page.getByRole('button',{name:'Add server',exact:true}).click();
+  await expect(page.locator('#lm_url')).toHaveValue('');
+  await page.locator('#lm_name').fill(profile.name);
+  await page.locator('#lm_url').fill(url);
+  await page.locator('#lm_key').fill('fixture-key');
+  app.lmstudio.profiles=[profile];
+  await page.locator('#lm_save').click();
+  await expect.poll(()=>app.lmActions.filter(({path})=>path==='/api/lm_save').at(-1)?.data)
+    .toMatchObject({name:profile.name,url,key:'fixture-key'});
+  await expect(page.locator('#lm_editor')).toBeHidden();
+  expect(app.localActions).toEqual([]);
+});
 
 test('managed model setup reuses a matching cache and shows install and rollback state',async({app,page})=>{
   app.language='en';

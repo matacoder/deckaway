@@ -164,6 +164,11 @@ def choose_harness(choice):
     raise WorkerFailure('Install Pi or Claude Code in the operating system running this session')
 
 
+def write_pi_json(path, value):
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'w', encoding='utf-8') as stream:
+        json.dump(value, stream)
+
+
 def child_command(name, executable, lane, token, port, scratch, write, bash):
     env = {key: value for key, value in os.environ.items()
            if not key.upper().startswith(('ANTHROPIC_', 'CLAUDE_', 'OPENAI_', 'GEMINI_', 'GOOGLE_API_KEY',
@@ -172,7 +177,11 @@ def child_command(name, executable, lane, token, port, scratch, write, bash):
     alias, context = lane['model'], lane['context_length']
     env.update(DECKAWAY_LOCAL_WORKER='1', NO_PROXY='127.0.0.1,localhost', no_proxy='127.0.0.1,localhost')
     if name == 'pi':
-        (scratch / 'models.json').write_text(json.dumps(lane['pi_config']), encoding='utf-8')
+        write_pi_json(scratch / 'models.json', lane['pi_config'])
+        # Pi's usual compaction reserve and recent history exceed this model's context.
+        if context <= 16384 + 20000:
+            budget = context // 4
+            write_pi_json(scratch / 'settings.json', {'compaction': {'reserveTokens': budget, 'keepRecentTokens': budget}})
         env.update(PI_CODING_AGENT_DIR=str(scratch), PI_OFFLINE='1', AGENT_DECK_LOCAL_TOKEN=token)
         tools = ['read', 'grep', 'find', 'ls'] + (['edit', 'write'] if write else []) + (['bash'] if bash else [])
         return executable + ['--print', '--provider', 'agent-deck-local', '--model', alias,
