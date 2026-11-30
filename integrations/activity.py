@@ -54,6 +54,26 @@ class Activity:
                     seen['shown'] = activity
             return seen['shown']
 
+    def observed(self, key, size, created, now, screen):
+        """Observe output when the multiplexer only reports the session's creation time."""
+        with self.lock:
+            seen = self.seen.setdefault(key, {'size': size, 'shown': created, 'until': 0, 'screen': None})
+            if seen['size'] != size:
+                seen.update(size=size, until=now + REDRAW_GRACE, screen=None)
+            if now <= seen['until'] or now - seen.get('sampled', 0) < 1:
+                return seen['shown']
+            seen['sampled'] = now
+        text = screen()
+        digest = hashlib.sha256(text.encode('utf-8', 'replace')).hexdigest() if text else None
+        with self.lock:
+            if digest is None or self.seen.get(key) is not seen or seen['size'] != size or now <= seen['until']:
+                return seen['shown']
+            if seen['sampled'] == now:
+                if seen['screen'] is not None and seen['screen'] != digest:
+                    seen['shown'] = int(now)
+                seen['screen'] = digest
+            return seen['shown']
+
     def hold(self, key, until):
         """Activity up to `until` is not shown: the redraw of an agent the panel itself restarts or stops."""
         with self.lock:

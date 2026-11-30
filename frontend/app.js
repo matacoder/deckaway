@@ -471,7 +471,7 @@ async function loadSessions(){
     if(!Array.isArray(list))throw new OfflineError(tr("Панель вернула неожиданный ответ"));
     const hostChanged=host&&JSON.stringify(host)!==JSON.stringify(currentHost);
     if(host)currentHost=host;
-    if(hostChanged){renderTitle();renderSessionContainers();if(projectTab==="files"&&files.listing)renderFiles()}
+    if(hostChanged){renderTitle();renderSessionContainers();if(nativeWindows()&&!newPreset){newRuntime="windows";renderNewRuntime()} if(projectTab==="files"&&files.listing)renderFiles()}
     setConnection("online");
     for(const s of list){
       if(s.preview!==undefined||s.preview_ansi!==undefined)previewCache.set(s.name,{preview:s.preview,preview_ansi:s.preview_ansi,model:s.model,preview_revision:s.preview_revision});
@@ -534,7 +534,7 @@ async function duplicateSession(){
   const s=cur();if(!s)return;
   const source=s.source&&["kimi","lmstudio","provider"].includes(s.source.kind)?{kind:s.source.kind,profile:s.source.profile,provider:s.source.provider,model:s.source.model}:undefined;
   const base={name:s.name,agent:["claude-kimi","claude-provider"].includes(s.agent)?"claude":s.agent||"claude",skip:s.skip};
-  const payload=s.runtime==="windows"?{...base,runtime:"windows",windows_path:mntToWindowsPath(s.path)||s.path}:{...base,path:s.path,source};
+  const payload=s.runtime==="windows"?{...base,runtime:"windows",windows_path:mntToWindowsPath(s.path)||s.path,source}:{...base,path:s.path,source};
   const created=await post("/api/new",payload);
   if(created)select(created.name);
 }
@@ -1020,7 +1020,7 @@ function resetInstanceState(known,host=null){
   question={name:null,data:null,expanded:false,busy:null,textIndex:null};loadingQuestion=false;
   loadingSessions=null;queuedSessions=null;sessionsQueued=false;load.done=false;
   lastAg={};usageData={};ghLogin=null;lastGh=0;repos=[];integReady.usage=integReady.lm=false;
-  lmData={profiles:[],discovery:{}};lmRefreshPending=null;
+  lmData={profiles:[],discovery:{}};lmRefreshPending=null;resetLocalSetup();
   telegramConfig={};panelVersion=null;UI_PANEL_VERSION=null;panelUpdating=false;hubSignature="";
   // Backups, the recovery code and the update entry belong to the computer we leave.
   backupStatus=null;backupSources=new Map();$("backup_code").textContent="";$("backup_code_card").hidden=true;$("backup_join_card").hidden=true;
@@ -1030,12 +1030,19 @@ function resetInstanceState(known,host=null){
   pendingMetrics();
 }
 function renderSources(){
-  const old=$("n_source").value;$("source_row").hidden=!["claude","kimi","pi"].includes(newAgent);
+  const old=$("n_source").value,win=newRuntime==="windows"&&(windowsOffered()||nativeWindows());
+  $("source_row").hidden=!(win?["claude","pi"]:["claude","kimi","pi"]).includes(newAgent);
   const values=[];if(newAgent==="claude")values.push([{kind:"default"},tr("Подписка Claude")]);
-  if(lastAg.kimi_config?.configured&&["claude","kimi"].includes(newAgent))for(const m of ["k3","kimi-for-coding","kimi-for-coding-highspeed"])values.push([{kind:"kimi",model:m},"Kimi · "+m]);
-  if(newAgent==="claude")values.push(...providerSources(savedProviders()));
-  if(["claude","pi"].includes(newAgent))for(const p of lmData.profiles||[])for(const m of p.models||[])values.push([{kind:"lmstudio",profile:p.id,model:m.id},p.name+" · "+m.name]);
-  $("n_source").replaceChildren(...values.map(([v,label])=>{const o=el("option","",label);o.value=JSON.stringify(v);return o}));if([...$("n_source").options].some(o=>o.value===old))$("n_source").value=old;else if(newAgent==="kimi"&&lastAg.kimi_config?.model)$("n_source").value=JSON.stringify({kind:"kimi",model:lastAg.kimi_config.model});
+  if(!win&&lastAg.kimi_config?.configured&&["claude","kimi"].includes(newAgent))for(const m of ["k3","kimi-for-coding","kimi-for-coding-highspeed"])values.push([{kind:"kimi",model:m},"Kimi · "+m]);
+  if(!win&&newAgent==="claude")values.push(...providerSources(savedProviders()));
+  if(["claude","pi"].includes(newAgent))for(const p of lmData.profiles||[])for(const m of p.models||[]){
+    const source={kind:"lmstudio",profile:p.id,model:m.id},offline=p.managed_release&&p.status!=="online";
+    if(!offline||JSON.stringify(source)===old)values.push([source,offline?tr("{0} остановлена",[p.name]):p.managed_release?p.name:p.name+" · "+m.name,offline]);
+  }
+  const options=values.map(([v,label,disabled])=>{const o=el("option","",label);o.value=JSON.stringify(v);o.disabled=Boolean(disabled);return o});
+  const picker=$("n_source");
+  if(JSON.stringify(options.map(o=>[o.value,o.textContent,o.disabled]))!==JSON.stringify([...picker.options].map(o=>[o.value,o.textContent,o.disabled])))picker.replaceChildren(...options);
+if([...$("n_source").options].some(o=>o.value===old))$("n_source").value=old;else if(newAgent==="kimi"&&lastAg.kimi_config?.model)$("n_source").value=JSON.stringify({kind:"kimi",model:lastAg.kimi_config.model});
   renderNewAgentReadiness();
 }
 function saveLanguage(){

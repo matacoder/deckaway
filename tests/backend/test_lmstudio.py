@@ -7,7 +7,7 @@ import threading
 import unittest
 from unittest.mock import patch
 from integrations.lmstudio import LMStudio, endpoint
-from integrations.relay import Relay, LoopbackHTTPServer, read_json, normalize_system_messages
+from integrations.relay import Relay, LoopbackHTTPServer, read_json, normalize_managed_effort, normalize_system_messages
 
 
 class LMStudioTests(unittest.TestCase):
@@ -194,3 +194,20 @@ class SystemMessageCompatibilityTests(unittest.TestCase):
     def test_unknown_instruction_blocks_are_never_silently_discarded(self):
         with self.assertRaises(ValueError):
             normalize_system_messages({'messages': [{'role': 'system', 'content': [{'type': 'image'}]}]})
+
+    def test_only_managed_qwen38_translates_anthropic_high_and_max(self):
+        from integrations.local_recipes import recipes
+
+        managed = {'managed_release': 'a' * 24}
+        for recipe in recipes():
+            for effort in ('high', 'max', 'low', 'medium', 'xhigh'):
+                with self.subTest(recipe=recipe['id'], effort=effort):
+                    config = {'effort': effort, 'format': {'type': 'json_schema'}}
+                    payload = {'model': recipe['model']['alias'], 'output_config': config, 'stream': True}
+                    result = normalize_managed_effort(payload, managed)
+                    expected = 'xhigh' if effort in ('high', 'max') else effort
+                    self.assertEqual(result, {**payload, 'output_config': {**config, 'effort': expected}})
+                    self.assertEqual(payload['output_config']['effort'], effort)
+                    self.assertIs(normalize_managed_effort(payload, {}), payload)
+        future = {'model': 'future-model', 'output_config': {'effort': 'high'}}
+        self.assertIs(normalize_managed_effort(future, managed), future)

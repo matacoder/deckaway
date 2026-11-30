@@ -50,13 +50,12 @@ function windowsAgentsCard(){
   }
   const installed=new Set(status.agents||[]),signed=status.signed_in||{};
   const rows=WINDOWS_INSTALLABLE.map(a=>{
-    const has=installed.has(a),logged=has&&signed[a]!==false;
+    const has=installed.has(a),logged=has&&(a==="pi"||signed[a]!==false);
     const stateText=!has?tr("Не установлен"):logged?tr("Установлен"):tr("Вход не выполнен");
     const acts=[];
     if(!has){acts.push(btn(tr("Установить"),"pri",()=>agentAction("install",a,"windows")))}
     else{
-      if(!logged)acts.push(btn(tr("Войти"),"pri",()=>agentAction("login",a,"windows")));
-      else acts.push(btn(tr("Войти"),"",()=>agentAction("login",a,"windows")));
+      if(a!=="pi")acts.push(btn(tr("Войти"),logged?"":"pri",()=>agentAction("login",a,"windows")));
       acts.push(btn(tr("Обновить"),"",()=>agentAction("install",a,"windows")));
     }
     const meta=el("div","win-agent-meta",agentIcon({agent:a}),el("div","",el("strong","",AGENTS[a].label),el("small","",stateText)));

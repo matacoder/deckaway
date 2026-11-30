@@ -241,7 +241,7 @@ __PANEL_STYLE__</style></head><body>
     <div class="agsel" id="agsel" role="group" aria-label="Агент"></div>
     <div id="n_readiness" role="status"><span id="n_agent_status"></span> <button type="button" id="n_agent_step"></button></div>
     <div id="source_row"><label for="n_source">Источник модели</label><select id="n_source" onchange="renderNewAgentReadiness()"></select><button type="button" onclick="configureSource()">Настроить модели</button></div>
-    <div id="n_runtime_row" hidden><label>Где работает агент</label><div class="agsel runtime-pick" id="n_runtime" role="group" aria-label="Где работает агент"><button type="button" data-runtime="wsl" onclick="pickRuntime('wsl')" aria-pressed="true"><svg class="ui-icon"><use href="#i-terminal"/></svg><span>Linux (WSL)</span></button><button type="button" data-runtime="windows" onclick="pickRuntime('windows')" aria-pressed="false"><svg class="ui-icon"><use href="#i-monitor"/></svg><span>Windows</span></button></div>
+    <div id="n_runtime_row" hidden><label id="n_runtime_label">Где работает агент</label><div class="agsel runtime-pick" id="n_runtime" role="group" aria-label="Где работает агент"><button type="button" data-runtime="wsl" onclick="pickRuntime('wsl')" aria-pressed="true"><svg class="ui-icon"><use href="#i-terminal"/></svg><span>Linux (WSL)</span></button><button type="button" data-runtime="windows" onclick="pickRuntime('windows')" aria-pressed="false"><svg class="ui-icon"><use href="#i-monitor"/></svg><span>Windows</span></button></div>
       <div id="n_win_row"><label for="n_winpath">Папка в Windows</label><input type="text" id="n_winpath" autocapitalize="off" autocorrect="off" spellcheck="false" oninput="renderProjectFolders()"><p class="hint" id="n_win_hint"></p></div></div>
     <div class="two">
       <div><label for="n_name">Имя сессии</label><input type="text" id="n_name" placeholder="myapp-auth" autocapitalize="off" autocorrect="off" spellcheck="false" required></div>
@@ -371,7 +371,60 @@ __PANEL_STYLE__</style></head><body>
       </form>
     </section>
     <section id="hub_models" role="tabpanel" aria-labelledby="tab_models" hidden>
-      <header class="hub-section-head"><h3>Локальные модели</h3><p>Серверы LM Studio на ваших компьютерах. Claude и Pi работают на этих моделях без квот подписки.</p><button type="button" class="pri" onclick="editLM()">Добавить сервер</button></header>
+      <header class="hub-section-head"><h3>Локальные модели</h3><p>Установите модель на этом компьютере или подключите сервер LM Studio. Claude Code и Pi работают на локальных моделях без подписки.</p><button type="button" onclick="editLM()">Добавить сервер</button></header>
+      <div class="hub-card" data-card="local-inference">
+        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-cpu"/></svg></span><div class="card-main"><h4>Установка на этом компьютере</h4><p id="local_running" class="card-status" role="status"></p></div></div>
+        <p id="local_error" class="card-status bad" role="alert" hidden></p>
+        <div id="local_setup" hidden>
+          <p id="local_progress_label" class="card-status" role="status"></p>
+          <progress id="local_progress" aria-labelledby="local_progress_label" hidden></progress>
+          <p id="local_previous" class="card-meta" hidden></p>
+          <div id="local_controls" class="acts" hidden>
+            <button type="button" id="local_start" onclick="localModelAction('start')">Запустить</button>
+            <button type="button" id="local_stop" onclick="localModelAction('stop')">Остановить</button>
+            <button type="button" id="local_rollback" onclick="localModelAction('rollback')">Откатить модель</button>
+          </div>
+          <div id="local_agents" hidden>
+            <p id="local_agents_status" class="card-meta" role="status"></p>
+            <div class="acts">
+              <button type="button" id="local_open_claude" onclick="openLocalInstaller('claude')" hidden>Терминал установки Claude Code</button>
+              <button type="button" id="local_open_pi" onclick="openLocalInstaller('pi')" hidden>Терминал установки Pi</button>
+              <button type="button" id="local_harnesses" onclick="localModelAction('harnesses')">Установить недостающих агентов</button>
+            </div>
+          </div>
+          <p id="local_platform_hint" class="hint"></p>
+          <form onsubmit="event.preventDefault();scanLocalModels()">
+            <label for="local_root">Дополнительная папка с моделями</label>
+            <input type="text" id="local_root" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="/mnt/models" oninput="localSetupInput('root')">
+            <div class="acts"><button type="submit" id="local_scan">Проверить GPU и кэши</button></div>
+          </form>
+          <p id="local_inventory_status" class="hint" role="status"></p>
+          <div id="local_existing_servers" hidden></div>
+          <div id="local_options" hidden>
+            <label for="local_recipe">Рецепт установки</label><select id="local_recipe" onchange="localSetupInput('recipe')"></select>
+            <p id="local_recipe_meta" class="card-meta"></p>
+            <p><a id="local_recipe_source" target="_blank" rel="noopener noreferrer">Источник рецепта</a></p>
+            <label for="local_gpu">Видеокарта</label><select id="local_gpu" onchange="localSetupInput('gpu')"></select>
+            <label for="local_candidate">Файл модели</label><select id="local_candidate" onchange="localSetupInput('candidate')"></select>
+            <p class="hint">DeckAway проверяет контрольную сумму выбранного файла перед использованием.</p>
+            <label class="integration-toggle"><span>Установить Claude Code и Pi, если их нет</span><input type="checkbox" id="local_install_agents" checked onchange="localSetupInput('install_agents')"></label>
+            <div class="acts"><button type="button" id="local_install" class="pri" onclick="installLocalModel()">Установить модель</button></div>
+          </div>
+        </div>
+      </div>
+      <div id="local_search_card" class="hub-card" hidden>
+        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-search"/></svg></span><div class="card-main"><h4>Веб-поиск для локальных агентов</h4><p id="local_search_status" class="card-status" role="status"></p></div></div>
+        <p class="hint">Claude Code и Pi смогут искать через SearXNG. Поисковая служба отправляет запросы настроенным поисковикам.</p>
+        <p id="local_search_docker_status" class="card-meta"></p>
+        <div class="acts">
+          <button type="button" id="local_search_probe" onclick="localModelAction('search_probe')">Найти локальный SearXNG</button>
+          <button type="button" id="local_search_install" onclick="localModelAction('search_install')">Установить SearXNG</button>
+          <button type="button" id="local_search_stop" onclick="localModelAction('search_stop')" hidden>Остановить SearXNG</button>
+          <button type="button" id="local_search_docker" onclick="localModelAction('search_docker')" hidden>Установить Docker Desktop с Hyper-V</button>
+          <button type="button" id="local_search_docker_terminal" onclick="openLocalJob(localSetup.dockerSession)" hidden>Терминал установки Docker Desktop</button>
+        </div>
+        <p id="local_search_error" class="card-status bad" role="alert" hidden></p>
+      </div>
       <div id="model_cards"></div>
       <form id="lm_editor" class="hub-card editor" hidden onsubmit="event.preventDefault();saveLM()">
         <h4 id="lm_editor_title">Новый сервер LM Studio</h4>

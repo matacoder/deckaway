@@ -1,0 +1,272 @@
+// Managed model setup belongs to the computer selected in Settings.
+const localSetupDrafts=new Map();
+const LOCAL_INVENTORY_REASONS={
+  unsupported_platform:"Управляемые модели требуют Windows 11 x64 или Linux x86-64.",
+  windows_unavailable:"Не удалось запустить Windows PowerShell. Проверьте установку DeckAway.",
+  powershell_unsupported:"Для установки нужен Windows PowerShell 5.1.",
+  nvidia_unavailable:"Не удалось найти NVIDIA GPU. Проверьте драйвер и nvidia-smi.",
+  unsupported_gpu:"Для установки нужна поддерживаемая видеокарта с 24 ГБ памяти."
+};
+const LOCAL_JOB_PHASES={
+  install:"Подготовка установки…", inventory:"Проверка GPU и кэшей…", download:"Загрузка файлов…",
+  extract:"Распаковка llama.cpp…", preflight:"Проверка CUDA…", verify:"Проверка файла модели…",
+  stop:"Остановка модели…", start:"Запуск модели…", probe:"Проверка ответа и инструментов…",
+  register:"Сохранение профиля…", rollback:"Откат модели…", restore:"Восстановление модели…"
+};
+const LOCAL_SEARCH_STATES={
+  not_configured:"SearXNG не подключён",unchecked:"Подключение не проверено",ready:"Поиск готов",
+  offline:"SearXNG не отвечает",stopped:"Поиск остановлен"
+};
+const LOCAL_SEARCH_PHASES={
+  probe:"Поиск локальной службы…",install:"Подготовка установки поиска…",pull:"Загрузка SearXNG…",
+  configure:"Настройка SearXNG…",start:"Запуск SearXNG…",verify:"Проверка ответа поиска…",stop:"Остановка SearXNG…"
+};
+const LOCAL_DOCKER_STATUS={
+  docker_cli_missing:"Docker не установлен",docker_daemon_unavailable:"Запустите Docker Desktop или Docker Engine",
+  docker_linux_engine_required:"Для SearXNG нужен Docker с контейнерами Linux"
+};
+let localSetup={},localPollTimer;
+function localSetupVisible(){
+  return !document.hidden&&$("settings_dlg").open&&hubSection==="models";
+}
+function resetLocalSetup(){
+  clearTimeout(localPollTimer);localSetup={};
+  const draft=localSetupDrafts.get(selectedDeck)||{};
+  $("local_root").value=draft.root||"";
+  $("local_install_agents").checked=draft.harnesses??true;
+  $("local_setup").hidden=true;
+  $("local_search_card").hidden=true;
+  $("local_running").textContent="";
+  $("local_error").hidden=true;
+}
+function localSetupInput(field){
+  const draft=localSetupDrafts.get(selectedDeck)||{};
+  const input=$("local_"+field);
+  if(field==="recipe")delete draft.candidate;
+  draft[field==="install_agents"?"harnesses":field]=input.type==="checkbox"?input.checked:input.value;
+  localSetupDrafts.set(selectedDeck,draft);
+  renderLocalSetup();
+}
+function localModelOptions(select,options,chosen){
+  const signature=JSON.stringify(options);
+  if(select.dataset.signature!==signature){
+    select.replaceChildren(...options.map(([value,label])=>{const item=el("option","",label);item.value=value;return item}));
+    select.dataset.signature=signature;
+  }
+  if(options.some(([value])=>value===chosen))select.value=chosen;
+  else if(options.length)select.selectedIndex=0;
+}
+function localSize(bytes){
+  return new Intl.NumberFormat(I18N.language,{maximumFractionDigits:1}).format(bytes/1024**3);
+}
+function localText(id,text){
+  if($(id).textContent!==text)$(id).textContent=text;
+}
+function renderExistingLocalServers(servers){
+  const box=$("local_existing_servers");
+  const visible=(servers||[]).filter(server=>!(lmData.profiles||[]).some(profile=>profile.url===server.url));
+  box.hidden=!visible.length;
+  const signature=JSON.stringify(visible);
+  if(box.dataset.signature===signature)return;
+  box.dataset.signature=signature;
+  box.replaceChildren(...visible.map(server=>hubRow({
+    title:server.url,meta:(server.models||[]).join(", "),
+    status:server.authentication_required?tr("Нужен API-ключ"):tr("Сервер модели найден"),
+    actions:[labelledButton(tr("Использовать сервер"),"",()=>editLM({
+      name:tr("Локальный сервер модели"),url:server.url,status:server.authentication_required?"needs_key":"online"
+    }),server.url)]
+  })));
+}
+function renderLocalSearch(){
+  const {data,pending,dockerSession,searchError}=localSetup,search=data?.search;
+  $("local_search_card").hidden=!search;
+  if(!search)return;
+  const docker=search.docker||{},job=search.job||{},busy=Boolean(pending||job.state==="running");
+  const status=job.state==="running"?tr(LOCAL_SEARCH_PHASES[job.phase]||"Проверка SearXNG…"):tr(LOCAL_SEARCH_STATES[search.state]||"SearXNG не подключён");
+  const location=search.url?search.url+(search.owned?"":" · "+tr("Найденный сервер")):"";
+  localText("local_search_status",[status,location].filter(Boolean).join(" · "));
+  $("local_search_status").className="card-status "+(search.state==="ready"?"ok":"idle");
+  let dockerText=LOCAL_DOCKER_STATUS[docker.reason]||"";
+  if(data.native&&!docker.installed&&docker.hyper_v===false)dockerText="Для установки Docker Desktop здесь нужен Hyper-V. Можно подключить уже работающий SearXNG.";
+  localText("local_search_docker_status",dockerText?tr(dockerText):"");
+  $("local_search_probe").disabled=busy;
+  $("local_search_install").hidden=search.state==="ready";
+  $("local_search_install").disabled=busy||!docker.available;
+  $("local_search_stop").hidden=!search.owned||search.state==="stopped";
+  $("local_search_stop").disabled=busy||!docker.available;
+  $("local_search_docker").hidden=!data.native||docker.installed||docker.hyper_v!==true||Boolean(dockerSession);
+  $("local_search_docker").disabled=busy;
+  $("local_search_docker_terminal").hidden=!dockerSession;
+  const error=searchError||(job.state==="error"?tr(job.error):"");
+  $("local_search_error").hidden=!error;
+  localText("local_search_error",error||"");
+}
+function renderLocalSetup(){
+  const {data,inventory,pending,error,harnessError}=localSetup;
+  const state=data?.state||{},job=state.job||{};
+  const active=state.releases?.find(r=>r.id===state.active),previous=state.releases?.find(r=>r.id===state.previous);
+  const busy=Boolean(pending||job.state==="running");
+  const draft=localSetupDrafts.get(selectedDeck)||{};
+  const live=$("local_running");
+  live.className="card-status "+(state.running?"ok":active?"warn":"idle");
+  localText("local_running",active?tr(state.running?"{0} запущена":"{0} остановлена",[active.name]):data?tr("Модель не установлена"):"");
+  $("local_setup").hidden=!data;
+  $("local_error").hidden=!error;
+  localText("local_error",error||"");
+  renderLocalSearch();
+  if(!data)return;
+  const windows=data.platform==="windows";
+  localText("local_platform_hint",tr(windows?
+    "Модель и агенты работают в Windows 11 x64 через PowerShell 5.1. Нужна NVIDIA RTX 3090, 4090 или 5090 с 24 ГБ видеопамяти.":
+    "Для установки на Linux x86-64 нужна NVIDIA RTX 3090, 4090 или 5090 с 24 ГБ видеопамяти."));
+  $("local_root").placeholder=windows?"D:\\models":"/mnt/models";
+  renderExistingLocalServers(inventory?.existing_servers);
+  $("local_scan").disabled=Boolean(pending);
+  const inventoryMessage=[];
+  if(pending==="inventory")inventoryMessage.push(tr(LOCAL_JOB_PHASES.inventory));
+  else if(inventory){
+    if(!inventory.supported){
+      inventoryMessage.push(tr(LOCAL_INVENTORY_REASONS[inventory.reason]||"Установка локальных моделей недоступна на этом компьютере."));
+      if(inventory.gpus?.length)inventoryMessage.push(inventory.gpus.map(g=>g.name).join(", "));
+    }else{
+      inventoryMessage.push(tr("Найдено файлов моделей: {0}",[inventory.candidates.length]));
+      if(Number.isFinite(inventory.free_disk_bytes))inventoryMessage.push(tr("Свободно на диске: {0} ГиБ",[localSize(inventory.free_disk_bytes)]));
+      if(inventory.truncated)inventoryMessage.push(tr("Показана часть результатов. Укажите папку модели для более точного поиска."));
+    }
+  }
+  localText("local_inventory_status",inventoryMessage.join(" · "));
+  $("local_options").hidden=!inventory?.supported;
+  if(inventory?.supported){
+    const recipes=data.recipes||[];
+    localModelOptions($("local_recipe"),recipes.map(r=>[r.id,r.name]),draft.recipe);
+    const recipe=recipes.find(r=>r.id===$("local_recipe").value);
+    const gpus=inventory.gpus.filter(g=>g.eligible&&g.total_mib>=(recipe?.min_vram_mib||0));
+    localModelOptions($("local_gpu"),gpus.map(g=>[g.id,tr("{0} · {1} из {2} ГиБ свободно",[g.name,localSize(g.free_mib*1024**2),localSize(g.total_mib*1024**2)])]),draft.gpu);
+    const candidates=inventory.candidates.filter(c=>c.size===recipe?.model.size);
+    localModelOptions($("local_candidate"),[...candidates.map(c=>[c.id,c.path]),["",tr("Скачать файл модели")]],draft.candidate);
+    localText("local_recipe_meta",recipe?tr("Рецепт v{0} · llama.cpp {1} · {2} ГиБ · контекст {3}",[recipe.version,recipe.runtime.version,localSize(recipe.model.size),recipe.parameters.context]):"");
+    const source=recipe?.source||recipe?.source_url||"";
+    $("local_recipe_source").hidden=!source.startsWith("https://");
+    if(source.startsWith("https://"))$("local_recipe_source").href=source;
+    $("local_install").disabled=busy||!recipe||!gpus.length||$("local_root").value.trim()!==localSetup.scannedRoot;
+  }
+  const progress=$("local_progress");
+  progress.hidden=job.state!=="running";
+  if(!progress.hidden){
+    if(job.total>0){progress.max=job.total;progress.value=job.done}
+    else progress.removeAttribute("value");
+  }
+  const label=job.state==="error"?tr(job.error||"Не удалось выполнить операцию с моделью"):
+    job.state==="done"?tr("Операция с моделью завершена"):
+    job.state==="running"?tr(LOCAL_JOB_PHASES[job.phase]||"Выполняется операция с моделью…"):"";
+  const percent=job.state==="running"&&job.total>0?" · "+new Intl.NumberFormat(I18N.language,{style:"percent"}).format(job.done/job.total):"";
+  localText("local_progress_label",label+percent);
+  $("local_progress_label").className="card-status "+(job.state==="error"?"bad":job.state==="done"?"ok":"idle");
+  $("local_previous").hidden=!previous;
+  localText("local_previous",previous?tr("Предыдущая модель: {0}",[previous.name]):"");
+  $("local_controls").hidden=!active;
+  $("local_start").hidden=Boolean(state.running);$("local_start").disabled=busy;
+  $("local_stop").hidden=!state.running;$("local_stop").disabled=busy;
+  $("local_rollback").hidden=!previous;$("local_rollback").disabled=busy;
+  $("local_agents").hidden=!active&&job.action!=="install";
+  const harnesses=data.harnesses||{};
+  const agents=[["claude","Claude Code"],["pi","Pi"]];
+  localText("local_agents_status",[...agents.map(([agent,name])=>{
+    const status=harnesses[agent]||{};
+    $("local_open_"+agent).hidden=!status.session;
+    return tr("{0} · {1}",[name,tr(status.installed?"Установлен":status.session?"Терминал установки открыт":"Не установлен")]);
+  }),...(harnessError?[harnessError]:[])].join(" · "));
+  $("local_harnesses").hidden=!agents.some(([agent])=>!harnesses[agent]?.installed&&!harnesses[agent]?.session);
+  $("local_harnesses").disabled=Boolean(pending);
+}
+function localPoll(){
+  clearTimeout(localPollTimer);
+  if(!localSetupVisible()||localSetup.unavailable)return;
+  const {state,harnesses,search}=localSetup.data||{};
+  const working=state?.job?.state==="running"||search?.job?.state==="running"||Object.values(harnesses||{}).some(h=>h.session);
+  localPollTimer=setTimeout(refreshLocalSetup,working?2000:12000);
+}
+function updateLocalSetup(data){
+  const signature=state=>JSON.stringify([state?.active,state?.running,state?.releases]);
+  const before=signature(localSetup.data?.state);
+  localSetup.data={...localSetup.data,...data};
+  if(data.state&&before!==signature(data.state))loadLM(false).then(renderSources);
+  renderLocalSetup();
+}
+async function refreshLocalSetup(){
+  if(!localSetupVisible()||localSetup.refreshing||localSetup.pending)return;
+  const current=localSetup,revision=current.revision;
+  current.refreshing=true;
+  try{
+    const data=await api("/api/local_inference");
+    if(current!==localSetup||revision!==current.revision)return;
+    current.error="";current.unavailable=false;
+    updateLocalSetup(data);
+    if(!current.inventory&&localSetupVisible())await scanLocalModels();
+    if(!current.searchScanned&&data.search?.docker?.reason==="unchecked"&&localSetupVisible()){
+      current.searchScanned=true;
+      await localModelAction("search_probe");
+    }
+  }catch(e){
+    if(current===localSetup&&revision===current.revision&&e.message!==STALE){
+      current.error=e.message;
+      current.unavailable=e.message===tr("Эта функция недоступна: обновите DeckAway на этом компьютере");
+      renderLocalSetup();
+    }
+  }finally{
+    current.refreshing=false;
+    if(current===localSetup)localPoll();
+  }
+}
+async function localModelAction(action,payload={}){
+  if(localSetup.pending)return;
+  const current=localSetup;
+  const searching=action.startsWith("search_");
+  current.pending=action;current.revision=(current.revision||0)+1;
+  if(searching)current.searchError="";else current.error="";
+  if(action==="install"||action==="harnesses")current.harnessError="";
+  renderLocalSetup();
+  try{
+    const result=await api("/api/local_"+action,payload);
+    if(current!==localSetup)return;
+    if(result.inventory){
+      current.inventory=result.inventory;
+      current.scannedRoot=payload.roots[0]||"";
+    }
+    if(result.harness_error)current.harnessError=tr(result.harness_error);
+    if(action==="search_docker"&&result.session)current.dockerSession=result.session;
+    if(result.search?.docker?.installed)delete current.dockerSession;
+    updateLocalSetup(result);
+  }catch(e){
+    if(current===localSetup&&e.message!==STALE){
+      if(searching)current.searchError=e.message;else current.error=e.message;
+    }
+  }finally{
+    current.pending=null;
+    if(current===localSetup){renderLocalSetup();localPoll()}
+  }
+}
+function localModelRoots(){
+  const path=$("local_root").value.trim();
+  return path?[path]:[];
+}
+function scanLocalModels(){
+  return localModelAction("inventory",{roots:localModelRoots()});
+}
+function installLocalModel(){
+  if($("local_install").disabled)return;
+  return localModelAction("install",{
+    recipe_id:$("local_recipe").value,gpu_id:$("local_gpu").value,candidate_id:$("local_candidate").value,
+    roots:localModelRoots(),harnesses:$("local_install_agents").checked
+  });
+}
+function openLocalInstaller(agent){
+  return openLocalJob(localSetup.data?.harnesses?.[agent]?.session);
+}
+async function openLocalJob(name){
+  const current=localSetup;
+  if(!name)return;
+  returnToNew=false;$("settings_dlg").close();
+  await load();
+  if(current===localSetup)select(name);
+}

@@ -1,327 +1,424 @@
-# DeckAway for Windows 11, running in WSL2 (Ubuntu) with the regular Linux installer.
-#
-# Run in PowerShell opened with "Run as administrator":
+# DeckAway for Windows 11 x64. Run in Windows PowerShell 5.1 as your own user:
 #   irm https://raw.githubusercontent.com/matacoder/deckaway/main/install-windows.ps1 | iex
-# Options are environment variables set before the same command, e.g.:
-#   $env:AGENT_DECK_LANGUAGE = 'ru'
-#   $env:AGENT_DECK_WINDOWS_ADMIN = '1'   # agents in Windows sessions run as administrator, without asking
-# Rerunning the command updates an existing installation; settings and sessions are kept.
-#
-# Compatible with Windows PowerShell 5.1 (the Windows 11 default). Errors are thrown, never `exit`:
-# under `irm | iex` exit would close the window together with the message.
+# Rerun to update. AGENT_DECK_WINDOWS_MODE=wsl selects the legacy WSL installer.
+# AGENT_DECK_PORT and AGENT_DECK_LANGUAGE are optional. AGENT_DECK_SOURCE can point to a local checkout.
+# Errors are thrown so irm | iex leaves the PowerShell window open.
 
 $ErrorActionPreference = 'Stop'
-$AgentDeck = @{
-    Language   = if ($env:AGENT_DECK_LANGUAGE) { $env:AGENT_DECK_LANGUAGE } else { 'en' }
-    Distro     = if ($env:AGENT_DECK_DISTRO) { $env:AGENT_DECK_DISTRO } else { 'Ubuntu-24.04' }
-    Port       = if ($env:AGENT_DECK_PORT) { [int]$env:AGENT_DECK_PORT } else { 8790 }
-    WithDocker = $env:AGENT_DECK_WITH_DOCKER -eq '1'
-    WindowsAdmin = $env:AGENT_DECK_WINDOWS_ADMIN -eq '1'
-    GetSh      = 'https://raw.githubusercontent.com/matacoder/deckaway/main/get.sh'
-    MinBuild   = 22621   # mirrored WSL networking needs Windows 11 22H2
-    TaskName   = 'Agent Deck'
-    # Hyper-V firewall rules address WSL by this fixed VM creator id.
-    WslCreator = '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}'
+$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+$env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules') + [IO.Path]::PathSeparator + $env:PSModulePath
+$AgentDeckScriptRoot = $PSScriptRoot
+$DeckAwayDownloads = @{
+    Python = @{
+        Url = 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip'
+        Bytes = 11133606
+        Sha256 = '4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3'
+    }
+    Psmux = @{
+        Url = 'https://github.com/psmux/psmux/releases/download/v3.4.0/psmux-v3.4.0-windows-x64.zip'
+        Bytes = 10003482
+        Sha256 = 'a66b6be7c13c6fa0dc3660a267b9e34eaa91a4eb7f07fbd55a0468018bd0f721'
+    }
+}
+# Only extract the native OpenSSL build and its PE imports from these UCRT packages.
+$DeckAwayTerminal = @(
+    @{
+        Package = 'ttyd-1.7.7-1'
+        Bytes = 457817
+        Sha256 = '181c9d32c29be451a3c856fb187cc005458c5e0b42259b06c5968960042d9e42'
+        Files = @('ttyd.exe')
+    }
+    @{
+        Package = 'openssl-3.6.5-1'
+        Bytes = 8297898
+        Sha256 = '773e021ebad83f14b5c103db467411e8ff064663e1c7e7f730e2be72f4117064'
+        Files = @('libcrypto-3-x64.dll', 'libssl-3-x64.dll')
+    }
+    @{
+        Package = 'libuv-1.53.0-1'
+        Bytes = 226846
+        Sha256 = '5a89b3afb8ce3a2a6e64704f7fe2ffbf57e1fc88d6033b8dae09a4c74328bcbb'
+        Files = @('libuv-1.dll')
+    }
+    @{
+        Package = 'json-c-0.19-2'
+        Bytes = 111706
+        Sha256 = 'e209dfd2e0955a9ab22bf394b13d477b2d24ae2660327e3981651efd464be0d5'
+        Files = @('libjson-c-5.dll')
+    }
+    @{
+        Package = 'zlib-1.4-2'
+        Bytes = 889083
+        Sha256 = '172541cf5e2391a402f092104988699b0163129d22be1d6b4b201bfb84af6fcf'
+        Files = @('zlib1.dll')
+    }
+)
+
+function Get-DeckAwayDownload($Asset, [string]$Destination) {
+    Invoke-WebRequest -Uri $Asset.Url -OutFile $Destination -UseBasicParsing -TimeoutSec 180
+    if ((Get-Item -LiteralPath $Destination).Length -ne $Asset.Bytes -or
+        (Get-FileHash -LiteralPath $Destination -Algorithm SHA256).Hash -ne $Asset.Sha256) {
+        throw "The download failed its size or SHA-256 check ($($Asset.Url))."
+    }
 }
 
-function Write-Step([string]$Message) { Write-Host "==> $Message" -ForegroundColor Cyan }
-
-function Merge-WslConfig([string]$Text) {
-    # Keep every other WSL setting; only make sure [wsl2] networkingMode=mirrored.
-    $lines = @()
-    if ($Text) { $lines = $Text -split "`r?`n" }
-    $out = New-Object System.Collections.Generic.List[string]
-    $inWsl2 = $false; $seenWsl2 = $false; $done = $false
-    foreach ($line in $lines) {
-        if ($line -match '^\s*\[(.+)\]\s*$') {
-            if ($inWsl2 -and -not $done) { $out.Add('networkingMode=mirrored'); $done = $true }
-            $inWsl2 = $Matches[1].Trim().ToLower() -eq 'wsl2'
-            if ($inWsl2) { $seenWsl2 = $true }
-            $out.Add($line)
-            continue
-        }
-        if ($inWsl2 -and $line -match '^\s*networkingMode\s*=') {
-            if (-not $done) { $out.Add('networkingMode=mirrored'); $done = $true }
-            continue
-        }
-        # Mirrored networking ignores this key and WSL warns about it on every start.
-        if ($inWsl2 -and $line -match '^\s*localhostForwarding\s*=') {
-            $out.Add('# ' + $line.Trim() + '  (ignored with networkingMode=mirrored)')
-            continue
-        }
-        $out.Add($line)
+function Assert-DeckAwayDirectory([string]$Path) {
+    $item = Get-Item -Force -LiteralPath $Path
+    if (-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "DeckAway needs a regular directory at $Path."
     }
-    if ($inWsl2 -and -not $done) { $out.Add('networkingMode=mirrored'); $done = $true }
-    if (-not $seenWsl2) {
-        if ($out.Count -gt 0 -and $out[$out.Count - 1].Trim() -ne '') { $out.Add('') }
-        $out.Add('[wsl2]')
-        $out.Add('networkingMode=mirrored')
-    }
-    return (Add-HostLoopback (($out -join "`r`n").TrimEnd())) + "`r`n"
 }
 
-function Add-HostLoopback([string]$Text) {
-    # With mirrored networking Windows itself reaches a WSL server on the host's own address (the
-    # Tailscale IP the panel listens on) only with [experimental] hostAddressLoopback=true.
-    $out = New-Object System.Collections.Generic.List[string]
-    $inSection = $false; $seen = $false; $done = $false
-    foreach ($line in ($Text -split "`r?`n")) {
-        if ($line -match '^\s*\[(.+)\]\s*$') {
-            if ($inSection -and -not $done) {
-                # At the end of the section's own lines, before the blank line that separates sections.
-                $at = $out.Count
-                while ($at -gt 0 -and $out[$at - 1].Trim() -eq '') { $at-- }
-                $out.Insert($at, 'hostAddressLoopback=true'); $done = $true
+function Assert-DeckAwayOwned([string]$Path, [Security.Principal.SecurityIdentifier]$Sid) {
+    $item = Get-Item -Force -LiteralPath $Path
+    $acl = Get-Acl -LiteralPath $Path
+    $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
+    if (($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or $owner -ne $Sid) {
+        throw "Use a regular path that belongs to your account ($Path)."
+    }
+}
+
+function Protect-DeckAwayDirectory([string]$Path, [Security.Principal.SecurityIdentifier]$Sid) {
+    $acl = New-Object Security.AccessControl.DirectorySecurity
+    $acl.SetOwner($Sid)
+    $acl.SetAccessRuleProtection($true, $false)
+    $rule = New-Object Security.AccessControl.FileSystemAccessRule(
+        $Sid, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+    $acl.AddAccessRule($rule)
+    if (Get-Item -Force -LiteralPath $Path -ErrorAction SilentlyContinue) {
+        Assert-DeckAwayDirectory $Path
+        Assert-DeckAwayOwned $Path $Sid
+        Set-Acl -LiteralPath $Path -AclObject $acl
+    } else {
+        # An elevated token can otherwise make Administrators the default owner.
+        [IO.Directory]::CreateDirectory($Path, $acl) | Out-Null
+        Assert-DeckAwayDirectory $Path
+        Assert-DeckAwayOwned $Path $Sid
+    }
+}
+
+function Set-DeckAwaySettingsOwner([string]$Path, $Identity) {
+    $item = Get-Item -Force -LiteralPath $Path
+    if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+        throw 'The DeckAway settings file is not an ordinary file.'
+    }
+    $acl = Get-Acl -LiteralPath $Path
+    $owner = $acl.GetOwner([Security.Principal.SecurityIdentifier])
+    if ($owner -eq $Identity.User) { return }
+    if ($owner -ne $Identity.Owner) { throw 'The DeckAway settings file belongs to a different user.' }
+    $acl.SetOwner($Identity.User)
+    Set-Acl -LiteralPath $Path -AclObject $acl
+    Assert-DeckAwayOwned $Path $Identity.User
+}
+
+function Assert-DeckAwaySource([string]$Path, [Security.Principal.SecurityIdentifier]$Sid) {
+    Assert-DeckAwayOwned $Path $Sid
+    $rights = [Security.AccessControl.FileSystemRights]
+    $writes = $rights::Write -bor $rights::Delete -bor $rights::DeleteSubdirectoriesAndFiles -bor
+              $rights::ChangePermissions -bor $rights::TakeOwnership
+    $allowed = @($Sid.Value, 'S-1-5-18', 'S-1-5-32-544')
+    $acl = Get-Acl -LiteralPath $Path
+    foreach ($rule in $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+        if ($rule.AccessControlType -eq 'Allow' -and ($rule.FileSystemRights -band $writes) -and
+            ($rule.IdentityReference.Value -notin $allowed)) {
+            throw "Another account can write to the local source path $Path."
+        }
+    }
+}
+
+function Copy-DeckAwaySource([string]$Source, [string]$Target, [Security.Principal.SecurityIdentifier]$Sid) {
+    Assert-DeckAwayDirectory $Source
+    Assert-DeckAwaySource $Source $Sid
+    foreach ($name in @('panel', 'integrations', 'locales')) {
+        $folder = Join-Path $Source $name
+        Assert-DeckAwayDirectory $folder
+        Assert-DeckAwaySource $folder $Sid
+        $destination = Join-Path $Target $name
+        [IO.Directory]::CreateDirectory($destination) | Out-Null
+        foreach ($entry in Get-ChildItem -LiteralPath $folder -File) {
+            if ($entry.Name -notmatch '^[A-Za-z0-9_][A-Za-z0-9_.-]*\.(py|html|json|png|webmanifest)$' -and
+                ($name -ne 'panel' -or $entry.Name -ne 'VERSION')) { continue }
+            Assert-DeckAwaySource $entry.FullName $Sid
+            [IO.File]::Copy($entry.FullName, (Join-Path $destination $entry.Name))
+        }
+    }
+}
+
+function Expand-DeckAwaySource([string]$Zip, [string]$Target) {
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $archive = [IO.Compression.ZipFile]::OpenRead($Zip)
+    try {
+        $total = 0
+        foreach ($entry in $archive.Entries) {
+            if ($entry.FullName -notmatch '^[^/]+/(panel|integrations|locales)/([A-Za-z0-9_][A-Za-z0-9_.-]*\.(py|html|json|png|webmanifest)|VERSION)$') {
+                continue
             }
-            $inSection = $Matches[1].Trim().ToLower() -eq 'experimental'
-            if ($inSection) { $seen = $true }
-            $out.Add($line)
-            continue
+            $folder = Join-Path $Target $Matches[1]
+            $file = Join-Path $folder $Matches[2]
+            $total += $entry.Length
+            if ($entry.Length -gt 16MB -or $total -gt 32MB) { throw 'The DeckAway source archive is too large.' }
+            [IO.Directory]::CreateDirectory($folder) | Out-Null
+            # Extract the allowlisted file as data, even when a zip entry has symlink attributes.
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, $file, $false)
         }
-        if ($inSection -and $line -match '^\s*hostAddressLoopback\s*=') {
-            if (-not $done) { $out.Add('hostAddressLoopback=true'); $done = $true }
-            continue
+    } finally {
+        $archive.Dispose()
+    }
+}
+
+function Install-DeckAwayTerminal([string]$Target, [string]$Binary) {
+    $tar = Join-Path $env:SystemRoot 'System32\tar.exe'
+    if (-not (Test-Path -LiteralPath $tar -PathType Leaf)) { throw 'The Windows tar.exe command is unavailable.' }
+    foreach ($asset in $DeckAwayTerminal) {
+        $package = 'mingw-w64-ucrt-x86_64-' + $asset.Package + '-any.pkg.tar.zst'
+        $archive = Join-Path $Target $package
+        $download = @{
+            Url = 'https://mirror.msys2.org/mingw/ucrt64/' + $package
+            Bytes = $asset.Bytes
+            Sha256 = $asset.Sha256
         }
-        $out.Add($line)
-    }
-    if ($inSection -and -not $done) { $out.Add('hostAddressLoopback=true'); $done = $true }
-    if (-not $seen) {
-        if ($out.Count -gt 0 -and $out[$out.Count - 1].Trim() -ne '') { $out.Add('') }
-        $out.Add('[experimental]')
-        $out.Add('hostAddressLoopback=true')
-    }
-    return ($out -join "`r`n").TrimEnd()
-}
-
-function Select-TailscaleIPv4([string[]]$Lines) {
-    foreach ($line in $Lines) {
-        $value = "$line".Trim()
-        if ($value -match '^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]{1,3}\.[0-9]{1,3}$') { return $value }
-    }
-    return $null
-}
-
-function Test-InstallOptions($Options) {
-    # Values end up in a bash command line inside WSL: only accept plain, expected shapes.
-    if ($Options.Language -notmatch '^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$') { throw "AGENT_DECK_LANGUAGE must look like 'en' or 'pt-BR'." }
-    if ($Options.Distro -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') { throw 'AGENT_DECK_DISTRO is not a valid WSL distribution name.' }
-    if ($Options.Port -lt 1024 -or $Options.Port -gt 65535) { throw 'AGENT_DECK_PORT must be between 1024 and 65535.' }
-}
-
-function Get-LinuxCommand($Options, [string]$Address) {
-    $docker = if ($Options.WithDocker) { '1' } else { '0' }
-    # pipefail: without it a failed download ends in an empty script, and bash reports success.
-    return "set -o pipefail; curl -fsSL $($Options.GetSh) | BIND_HOST=$Address PANEL_PORT=$($Options.Port) PANEL_LANGUAGE=$($Options.Language) WITH_DOCKER=$docker bash"
-}
-
-function Invoke-Wsl([string[]]$Arguments) {
-    $env:WSL_UTF8 = '1'   # wsl.exe prints UTF-16 otherwise, which breaks parsing.
-    $output = & wsl.exe @Arguments 2>&1
-    return @{ Code = $LASTEXITCODE; Output = (($output | ForEach-Object { "$_" }) -join "`n") -replace "`0", '' }
-}
-
-function Assert-Prerequisites($Options) {
-    $principal = New-Object Security.Principal.WindowsPrincipal([Security.Principal.WindowsIdentity]::GetCurrent())
-    if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        throw 'Open PowerShell with "Run as administrator" (Start > type PowerShell > Run as administrator) and paste the command again.'
-    }
-    $build = [int](Get-CimInstance Win32_OperatingSystem).BuildNumber
-    if ($build -lt $Options.MinBuild) {
-        throw "Windows 11 22H2 or newer is required (build $($Options.MinBuild)+); this computer has build $build. Update Windows and run the command again."
-    }
-}
-
-function Install-Wsl {
-    # Returns $false when Windows must restart before WSL can be used.
-    if ((Invoke-Wsl @('--status')).Code -ne 0) {
-        Write-Step 'Installing WSL (Windows Subsystem for Linux)'
-        & wsl.exe --install --no-distribution | Out-Host  # Its text must not join the returned value.
-        Write-Host ''
-        Write-Host 'Restart Windows, then open PowerShell as administrator and run the same command again.' -ForegroundColor Yellow
-        return $false
-    }
-    Write-Step 'Updating WSL'
-    & wsl.exe --update | Out-Null
-    return $true
-}
-
-function Get-TailscaleAddress {
-    $tailscale = Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe'
-    if (-not (Test-Path $tailscale)) {
-        Write-Step 'Installing Tailscale'
-        if (-not (Get-Command winget.exe -ErrorAction SilentlyContinue)) {
-            throw 'Install Tailscale from https://tailscale.com/download/windows, sign in, and run the command again.'
+        Get-DeckAwayDownload $download $archive
+        $members = @($asset.Files | ForEach-Object { 'ucrt64/bin/' + $_ })
+        & $tar -x -f $archive -C $Binary --strip-components 2 @members
+        if ($LASTEXITCODE -ne 0) { throw "Could not extract the pinned $($asset.Package) package." }
+        foreach ($file in $asset.Files) {
+            $entry = Get-Item -LiteralPath (Join-Path $Binary $file)
+            if ($entry.PSIsContainer -or ($entry.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                throw "The terminal runtime contains an unexpected file ($file)."
+            }
         }
-        & winget.exe install --id Tailscale.Tailscale --exact --silent --accept-source-agreements --accept-package-agreements | Out-Host
-        if (-not (Test-Path $tailscale)) { throw 'Tailscale was not installed. Install it from https://tailscale.com/download/windows and rerun.' }
-    }
-    $address = Select-TailscaleIPv4 (& $tailscale ip -4 2>$null)
-    if (-not $address) {
-        Write-Step 'Sign in to Tailscale (a browser window opens)'
-        & $tailscale up | Out-Host
-        $address = Select-TailscaleIPv4 (& $tailscale ip -4 2>$null)
-    }
-    if (-not $address) { throw 'Tailscale has no IPv4 address yet. Sign in from the Tailscale tray icon and rerun.' }
-    return $address
-}
-
-function Set-WslNetworking {
-    # Returns $true when WSL has to restart to apply the change.
-    $path = Join-Path $env:USERPROFILE '.wslconfig'
-    $old = ''
-    if (Test-Path $path) { $old = [IO.File]::ReadAllText($path) }
-    $new = Merge-WslConfig $old
-    if ($new -eq $old) { return $false }
-    if ($old) { Copy-Item $path "$path.agent-deck-backup" -Force }
-    [IO.File]::WriteAllText($path, $new)
-    return $true
-}
-
-# What WSL itself said when the distribution would not start: the same advice for every cause hid the real one.
-function Get-DistroFailure([string]$Distro, [string]$Output) {
-    $lines = @($Output -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-    $said = ($lines | Select-Object -Last 6) -join ' '
-    if ($said.Length -gt 600) { $said = $said.Substring($said.Length - 600) }
-    if ($said -match 'HCS_E_HYPERV_NOT_INSTALLED|Virtual Machine Platform|virtualization|0x80370102') {
-        $advice = 'Turn on virtualization (SVM / Intel VT-x) in the BIOS or UEFI settings, run "wsl --install --no-distribution" as administrator, restart Windows, and run the command again.'
-    } elseif ($said -match 'restart|reboot|0x80370114|0x8007019e') {
-        $advice = 'Restart Windows and run the command again.'
-    } else {
-        $advice = "Run 'wsl -d $Distro' to see whether it starts; if it does not, 'wsl --shutdown' and run the command again, or remove it with 'wsl --unregister $Distro' (this deletes its files) and rerun."
-    }
-    if (-not $said) { $said = 'no message' }
-    return "'$Distro' does not start. WSL said: $said. $advice"
-}
-
-function Install-Distribution($Options) {
-    $distro = $Options.Distro
-    $names = (Invoke-Wsl @('--list', '--quiet')).Output -split "`n" | ForEach-Object { $_.Trim() }
-    if ($names -notcontains $distro) {
-        Write-Step "Installing $distro"
-        & wsl.exe --install -d $distro --no-launch | Out-Host
-    }
-    if ((Invoke-Wsl @('-d', $distro, '-u', 'root', '--', 'true')).Code -ne 0) {
-        # Store-packaged distributions register on first launch; root setup avoids the interactive user prompt.
-        $launcher = 'ubuntu' + ($distro -replace '[^0-9]', '') + '.exe'
-        if (Get-Command $launcher -ErrorAction SilentlyContinue) { & $launcher install --root | Out-Host }
-    }
-    $check = Invoke-Wsl @('-d', $distro, '-u', 'root', '--', 'true')
-    if ($check.Code -ne 0) { throw (Get-DistroFailure $distro $check.Output) }
-    # The Linux installer runs DeckAway as systemd user services.
-    if ((Invoke-Wsl @('-d', $distro, '-u', 'root', '--', 'sh', '-c', 'grep -qs "^systemd=true" /etc/wsl.conf')).Code -ne 0) {
-        Invoke-Wsl @('-d', $distro, '-u', 'root', '--', 'sh', '-c', 'printf "\n[boot]\nsystemd=true\n" >> /etc/wsl.conf') | Out-Null
-        return $true
-    }
-    return $false
-}
-
-function Set-Firewall($Options) {
-    $port = $Options.Port
-    # The panel listens only on the Tailscale address; allow nothing but the tailnet range.
-    Remove-NetFirewallRule -Name 'AgentDeck-Tailscale' -ErrorAction SilentlyContinue
-    New-NetFirewallRule -Name 'AgentDeck-Tailscale' -DisplayName 'DeckAway (Tailscale)' -Direction Inbound -Action Allow `
-        -Protocol TCP -LocalPort $port -RemoteAddress '100.64.0.0/10' | Out-Null
-    if (Get-Command New-NetFirewallHyperVRule -ErrorAction SilentlyContinue) {
-        Remove-NetFirewallHyperVRule -Name 'AgentDeck-WSL' -ErrorAction SilentlyContinue
-        New-NetFirewallHyperVRule -Name 'AgentDeck-WSL' -DisplayName 'DeckAway (WSL)' -Direction Inbound -Action Allow `
-            -VMCreatorId $Options.WslCreator -Protocol TCP -LocalPorts $port -RemoteAddresses '100.64.0.0/10' | Out-Null
+        Remove-Item -LiteralPath $archive
     }
 }
 
-function Get-KeepAliveRunLevel($Options, $Existing) {
-    # Windows programs started from WSL get the rights of this task's wsl.exe. Elevated only on request,
-    # and kept so when the installer is run again for an update without the option.
-    if ($Options.WindowsAdmin) { return 'Highest' }
-    if ($Existing -and "$($Existing.Principal.RunLevel)" -eq 'Highest') { return 'Highest' }
-    return 'Limited'
+function Install-DeckAwayRuntime([string]$Target) {
+    $binary = Join-Path $Target 'bin'
+    $python = Join-Path $Target 'python'
+    [IO.Directory]::CreateDirectory($binary) | Out-Null
+    [IO.Directory]::CreateDirectory($python) | Out-Null
+    $pyZip = Join-Path $Target 'python.zip'
+    $muxZip = Join-Path $Target 'psmux.zip'
+    $muxDir = Join-Path $Target 'psmux-extract'
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    Get-DeckAwayDownload $DeckAwayDownloads.Python $pyZip
+    [IO.Compression.ZipFile]::ExtractToDirectory($pyZip, $python)
+    # Embedded Python uses only these application-relative search paths and the standard library.
+    Set-Content -LiteralPath (Join-Path $python 'python312._pth') -Encoding ASCII -Value @(
+        'python312.zip', '.', '..', '..\panel')
+    Get-DeckAwayDownload $DeckAwayDownloads.Psmux $muxZip
+    [IO.Compression.ZipFile]::ExtractToDirectory($muxZip, $muxDir)
+    $mux = @(Get-ChildItem -LiteralPath $muxDir -Recurse -File -Filter 'psmux.exe')
+    if ($mux.Count -ne 1) { throw 'The verified psmux package did not contain the expected executable.' }
+    [IO.File]::Copy($mux[0].FullName, (Join-Path $binary 'psmux.exe'))
+    Install-DeckAwayTerminal $Target $binary
+    Remove-Item -LiteralPath $pyZip, $muxZip
+    Remove-Item -LiteralPath $muxDir -Recurse -Force
 }
 
-function Register-KeepAlive($Options) {
-    # WSL stops an idle distribution; a hidden process started at sign-in keeps the panel running.
-    $wsl = Join-Path $env:WINDIR 'System32\wsl.exe'
-    $action = New-ScheduledTaskAction -Execute (Join-Path $env:WINDIR 'System32\conhost.exe') `
-        -Argument "--headless `"$wsl`" -d $($Options.Distro) -u root --exec /bin/sleep infinity"
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
-    $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-        -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-    $principal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive `
-        -RunLevel (Get-KeepAliveRunLevel $Options (Get-ScheduledTask -TaskName $Options.TaskName -ErrorAction SilentlyContinue))
-    Register-ScheduledTask -TaskName $Options.TaskName -Action $action -Trigger $trigger -Settings $settings `
-        -Principal $principal -Description 'Keeps the DeckAway WSL distribution running while you are signed in.' -Force | Out-Null
-    Start-ScheduledTask -TaskName $Options.TaskName
-}
-
-function Add-StartMenuShortcut([string]$Url) {
-    $path = Join-Path ([Environment]::GetFolderPath('Programs')) 'Agent Deck.url'
-    [IO.File]::WriteAllText($path, "[InternetShortcut]`r`nURL=$Url`r`n")
-}
-
-# The same words the sign-in page offers (integrations/sign_in_help.py), so either way leads to them.
-$ShowLoginGrep = 'grep -h -e ^PANEL_USER= -e ^PANEL_PASSWORD= /home/*/.config/cc-panel/env'
-
-function Get-ShowLoginCommand($Options) {
-    return "wsl -d $($Options.Distro) -u root -- sh -c '$ShowLoginGrep'"
-}
-
-function Read-PanelLogin([string]$Text) {
-    $login = @{}
-    foreach ($line in ($Text -split "`n")) {
-        if ($line -match '^PANEL_(USER|PASSWORD)=(.+)$') { $login[$Matches[1]] = $Matches[2].Trim() }
+function Get-DeckAwayTailnetAddress {
+    $cli = Get-Command tailscale.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    $path = if ($cli) { $cli.Source } else { Join-Path $env:ProgramFiles 'Tailscale\tailscale.exe' }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw 'Install Tailscale and connect this Windows computer to your tailnet, then rerun the DeckAway installer.'
     }
-    return $login
+    foreach ($line in (& $path ip -4)) {
+        $value = $line.Trim()
+        $ip = $null
+        if ([Net.IPAddress]::TryParse($value, [ref]$ip) -and $ip.AddressFamily -eq 'InterNetwork') {
+            $bytes = $ip.GetAddressBytes()
+            if ($bytes[0] -eq 100 -and $bytes[1] -ge 64 -and $bytes[1] -le 127) { return $ip.ToString() }
+        }
+    }
+    throw 'Connect Tailscale and rerun the DeckAway installer.'
 }
 
-# Printed last: the WSL installer's own lines scroll the first ones away, and the first user missed them.
-function Show-PanelLogin($Options) {
-    $found = Invoke-Wsl @('-d', $Options.Distro, '-u', 'root', '--', 'sh', '-c', $ShowLoginGrep)
-    $login = if ($found.Code -eq 0) { Read-PanelLogin $found.Output } else { @{} }
-    Write-Host ''
-    Write-Host '  ========================================================' -ForegroundColor Green
-    Write-Host '    Sign in to DeckAway with'
-    if ($login['USER'] -and $login['PASSWORD']) {
-        Write-Host "      login:     $($login['USER'])" -ForegroundColor Yellow
-        Write-Host "      password:  $($login['PASSWORD'])" -ForegroundColor Yellow
-    } else {
-        Write-Host '      (they could not be read just now; the command below shows them)'
+function Get-DeckAwayFirewallScope([uri]$Url, [string]$Adapter, [string]$Profile) {
+    if (-not $Adapter -or $Profile -notin @('Domain','Private','Public')) {
+        throw 'Could not identify the network profile of the Tailscale adapter.'
     }
-    Write-Host '    Window closed? Show them again in PowerShell with:'
-    Write-Host "      $(Get-ShowLoginCommand $Options)"
-    Write-Host '  ========================================================' -ForegroundColor Green
+    return @{
+        InterfaceAlias = $Adapter
+        Profile = $Profile
+        LocalAddress = $Url.Host
+        LocalPort = $Url.Port
+        RemoteAddress = '100.64.0.0/10'
+        Direction = 'Inbound'
+        Protocol = 'TCP'
+        Action = 'Allow'
+        Enabled = 'True'
+    }
 }
 
-function Install-AgentDeck($Options) {
-    Write-Step 'DeckAway for Windows 11 (WSL2)'
-    Test-InstallOptions $Options
-    Assert-Prerequisites $Options
-    if (-not (Install-Wsl)) { return }
-    $address = Get-TailscaleAddress
-    $restart = Set-WslNetworking
-    $restart = (Install-Distribution $Options) -or $restart
-    if ($restart) {
-        Write-Step 'Restarting WSL to apply settings (Linux programs running in WSL will stop)'
-        & wsl.exe --shutdown
+function Add-DeckAwayFirewall([uri]$Url, $Identity) {
+    if ($env:AGENT_DECK_WINDOWS_FIREWALL -ne '1' -or
+        -not ([Security.Principal.WindowsPrincipal]$Identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        Write-Host 'If another tailnet device cannot reach this address, rerun with AGENT_DECK_WINDOWS_FIREWALL=1 in administrator PowerShell.'
+        return
     }
-    Set-Firewall $Options
-    Write-Step "Installing DeckAway inside $($Options.Distro)"
-    & wsl.exe -d $Options.Distro -u root -- bash -c (Get-LinuxCommand $Options $address)
-    if ($LASTEXITCODE -ne 0) { throw 'The Linux installer inside WSL failed; the message above explains why. Fix it and run the command again.' }
-    Register-KeepAlive $Options
-    $url = "http://$($address):$($Options.Port)"
-    Add-StartMenuShortcut $url
-    Write-Host ''
-    Write-Host "DeckAway is running: $url" -ForegroundColor Green
-    Write-Host 'Open it from the Start menu (Agent Deck) or on your phone over Tailscale.'
-    Show-PanelLogin $Options
-    Start-Process $url
+    try {
+        $adapter = Get-NetIPAddress -AddressFamily IPv4 -IPAddress $Url.Host | Select-Object -First 1
+        $profile = Get-NetConnectionProfile -InterfaceIndex $adapter.InterfaceIndex | Select-Object -First 1
+        $category = if ($profile.NetworkCategory -eq 'DomainAuthenticated') { 'Domain' } else { [string]$profile.NetworkCategory }
+        $scope = Get-DeckAwayFirewallScope $Url $adapter.InterfaceAlias $category
+        $name = 'DeckAway-Native-' + $Identity.User.Value
+        $description = 'Managed by the DeckAway native Windows installer.'
+        $rule = @(Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue)
+        if ($rule.Count -gt 1 -or ($rule.Count -eq 1 -and $rule[0].Description -ne $description)) {
+            throw 'A firewall rule with this name belongs to another application.'
+        }
+        if ($rule.Count -eq 1) {
+            Set-NetFirewallRule -Name $name @scope
+        } else {
+            New-NetFirewallRule -Name $name -DisplayName 'DeckAway Native on Tailscale' -Description $description @scope | Out-Null
+        }
+    } catch {
+        Write-Warning ('The Tailscale-only DeckAway firewall rule could not be saved (' + $_.Exception.GetType().Name + '). Check the adapter profile and firewall policy.')
+    }
+}
+
+function Wait-DeckAwayReady([string]$Address, [int]$Port, [string]$Root, [string]$Config) {
+    $marker = Join-Path $Config 'native-ready.json'
+    $deadline = [DateTime]::UtcNow.AddSeconds(45)
+    while ([DateTime]::UtcNow -lt $deadline) {
+        try {
+            $status = Get-Content -Raw -LiteralPath $marker | ConvertFrom-Json
+            if ($status.root -eq $Root -and $status.port -eq $Port -and (Get-Process -Id $status.pid -ErrorAction Stop)) {
+                $hello = Invoke-RestMethod -UseBasicParsing -TimeoutSec 3 -Uri "http://${Address}:${Port}/api/hello"
+                if ($hello.app -eq 'away-deck' -and $hello.id) { return }
+            }
+        } catch {
+            # The panel has not yet bound its address or published the new marker.
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    throw "DeckAway did not start on ${Address}:${Port}. Check $(Join-Path $Config 'native.log')."
+}
+
+function Register-DeckAway([string]$Root, [string]$Address, [string]$Config, $Identity) {
+    $sid = $Identity.User
+    $task = 'DeckAway Native ' + $sid.Value
+    $settingsPath = Join-Path $Config 'native.env'
+    $old = Get-ScheduledTask -TaskName $task -TaskPath '\' -ErrorAction SilentlyContinue
+    $oldTask = $null
+    $oldSettings = $null
+    if (Test-Path -LiteralPath $settingsPath) {
+        Assert-DeckAwayOwned $settingsPath $sid
+        $oldSettings = [IO.File]::ReadAllBytes($settingsPath)
+    }
+    if ($old) {
+        $versions = [IO.Path]::GetFullPath((Split-Path -Parent $Root)).TrimEnd('\') + '\'
+        if ($old.Actions.Count -ne 1 -or
+            -not $old.Actions[0].Execute.StartsWith($versions, [StringComparison]::OrdinalIgnoreCase) -or
+            $old.Actions[0].Arguments -ne '-m integrations.windows_native run') {
+            throw "The scheduled task $task belongs to another application."
+        }
+        $principal = $old.Principal.UserId
+        if ($principal -ne $sid.Value -and $principal -ne $Identity.Name) {
+            throw "The scheduled task $task belongs to a different user."
+        }
+        $oldTask = Export-ScheduledTask -TaskName $task -TaskPath '\'
+    }
+    $python = Join-Path $Root 'python\python.exe'
+    $pythonw = Join-Path $Root 'python\pythonw.exe'
+    $configure = @('-m', 'integrations.windows_native', 'configure', $Address)
+    if ($env:AGENT_DECK_PORT) { $configure += @('--port', $env:AGENT_DECK_PORT) }
+    if ($env:AGENT_DECK_LANGUAGE) { $configure += @('--language', $env:AGENT_DECK_LANGUAGE) }
+    $port = & $python @configure
+    if ($LASTEXITCODE -ne 0 -or $port -notmatch '^\d{4,5}$') { throw 'DeckAway could not save the native settings.' }
+    $switched = $false
+    try {
+        Set-DeckAwaySettingsOwner $settingsPath $Identity
+        $action = New-ScheduledTaskAction -Execute $pythonw -Argument '-m integrations.windows_native run' -WorkingDirectory $Root
+        $trigger = New-ScheduledTaskTrigger -AtLogOn -User $Identity.Name
+        $principal = New-ScheduledTaskPrincipal -UserId $Identity.Name -LogonType Interactive -RunLevel Limited
+        $options = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) `
+            -ExecutionTimeLimit ([TimeSpan]::Zero) -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+        if ($old -and $old.State -eq 'Running') { Stop-ScheduledTask -TaskName $task -TaskPath '\' }
+        Register-ScheduledTask -TaskName $task -TaskPath '\' -Action $action -Principal $principal -Trigger $trigger -Settings $options -Force | Out-Null
+        $switched = $true
+        Start-ScheduledTask -TaskName $task -TaskPath '\'
+        Wait-DeckAwayReady $Address ([int]$port) $Root $Config
+    } catch {
+        if ($switched) { Stop-ScheduledTask -TaskName $task -TaskPath '\' -ErrorAction SilentlyContinue }
+        if ($oldSettings) {
+            $temporary = Join-Path $Config ('native-env-' + [Guid]::NewGuid().ToString('N'))
+            [IO.File]::WriteAllBytes($temporary, $oldSettings)
+            [IO.File]::Replace($temporary, $settingsPath, [NullString]::Value)
+        }
+        if ($oldTask) {
+            Register-ScheduledTask -TaskName $task -TaskPath '\' -Xml $oldTask -Force | Out-Null
+            Start-ScheduledTask -TaskName $task -TaskPath '\'
+        } elseif ($switched) {
+            Unregister-ScheduledTask -TaskName $task -TaskPath '\' -Confirm:$false
+        }
+        throw
+    }
+    return "http://${Address}:${port}"
+}
+
+function Install-DeckAwayNative {
+    $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
+    if ([Environment]::OSVersion.Version.Build -lt 22000 -or $arch -ne 'AMD64') {
+        throw 'DeckAway native needs Windows 11 x64.'
+    }
+    $address = Get-DeckAwayTailnetAddress
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $sid = $identity.User
+    Assert-DeckAwayDirectory $env:LOCALAPPDATA
+    Assert-DeckAwayDirectory $env:USERPROFILE
+    $app = Join-Path $env:LOCALAPPDATA 'DeckAway'
+    [IO.Directory]::CreateDirectory($app) | Out-Null
+    Assert-DeckAwayDirectory $app
+    $versions = Join-Path $app 'versions'
+    Protect-DeckAwayDirectory $versions $sid
+    $configParent = Join-Path $env:USERPROFILE '.config'
+    [IO.Directory]::CreateDirectory($configParent) | Out-Null
+    Assert-DeckAwayDirectory $configParent
+    $config = Join-Path $configParent 'cc-panel'
+    Protect-DeckAwayDirectory $config $sid
+    $lock = [IO.File]::Open((Join-Path $config 'native-install.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+    try {
+        $candidate = Join-Path $versions ('app-' + [Guid]::NewGuid().ToString('N'))
+        [IO.Directory]::CreateDirectory($candidate) | Out-Null
+        $source = $env:AGENT_DECK_SOURCE
+        if (-not $source -and $AgentDeckScriptRoot -and (Test-Path -LiteralPath (Join-Path $AgentDeckScriptRoot 'panel\VERSION'))) {
+            $source = $AgentDeckScriptRoot
+        }
+        if ($source) {
+            Copy-DeckAwaySource ([IO.Path]::GetFullPath($source)) $candidate $sid
+        } else {
+            $archive = Join-Path $candidate 'source.zip'
+            Invoke-WebRequest -Uri 'https://codeload.github.com/matacoder/deckaway/zip/refs/heads/main' -OutFile $archive -UseBasicParsing -TimeoutSec 120
+            if ((Get-Item -LiteralPath $archive).Length -gt 32MB) { throw 'The DeckAway source archive is too large.' }
+            Expand-DeckAwaySource $archive $candidate
+            Remove-Item -LiteralPath $archive
+        }
+        Write-Host 'Installing DeckAway Windows runtime...'
+        Install-DeckAwayRuntime $candidate
+        $python = Join-Path $candidate 'python\python.exe'
+        & $python -m integrations.windows_native verify
+        if ($LASTEXITCODE -ne 0) { throw 'DeckAway could not verify the staged runtime.' }
+        $url = Register-DeckAway $candidate $address $config $identity
+        Write-Host "DeckAway is running at $url"
+        Add-DeckAwayFirewall $url $identity
+        Write-Host 'To show this installation''s login and password, run:'
+        Write-Host 'Get-Content -LiteralPath (Join-Path $env:USERPROFILE ''.config/cc-panel/native.env'') | Select-String ''^PANEL_(USER|PASSWORD)='''
+    } finally {
+        $lock.Dispose()
+    }
 }
 
 if (-not $env:AGENT_DECK_NO_MAIN) {
-    # wsl.exe and Ubuntu print UTF-8; the console's legacy code page would turn it into garbage.
-    # Hosts without a real console (PowerShell ISE) refuse the change: then output stays as it was.
-    $consoleEncoding = $null
-    try { $consoleEncoding = [Console]::OutputEncoding; [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
-    $env:WSL_UTF8 = '1'
-    try { Install-AgentDeck $AgentDeck }
-    catch { Write-Host "xx $($_.Exception.Message)" -ForegroundColor Red }
-    finally { if ($consoleEncoding) { try { [Console]::OutputEncoding = $consoleEncoding } catch { } } }
+    if ($env:AGENT_DECK_WINDOWS_MODE -eq 'wsl') {
+        if ($AgentDeckScriptRoot -and (Test-Path -LiteralPath (Join-Path $AgentDeckScriptRoot 'install-windows-wsl.ps1'))) {
+            & (Join-Path $AgentDeckScriptRoot 'install-windows-wsl.ps1')
+        } else {
+            Invoke-Expression (Invoke-RestMethod -Uri 'https://raw.githubusercontent.com/matacoder/deckaway/main/install-windows-wsl.ps1')
+        }
+    } elseif (-not $env:AGENT_DECK_WINDOWS_MODE -or $env:AGENT_DECK_WINDOWS_MODE -eq 'native') {
+        Install-DeckAwayNative
+    } else {
+        throw 'AGENT_DECK_WINDOWS_MODE must be native or wsl.'
+    }
 }

@@ -53,13 +53,13 @@ class DependencyTests(unittest.TestCase):
     def test_platform_keys_match_the_lock_for_supported_systems(self):
         cases = [('linux', 'x86_64', ('glibc', '2.35'), 'cp312-linux-x86_64'), ('linux', 'aarch64', ('glibc', '2.39'), 'cp312-linux-aarch64'),
                  ('darwin', 'arm64', ('', ''), 'cp312-darwin-arm64'), ('darwin', 'x86_64', ('', ''), 'cp312-darwin-x86_64'),
-                 ('linux', 'x86_64', ('', ''), None), ('win32', 'AMD64', ('', ''), None)]
+                 ('linux', 'x86_64', ('', ''), None), ('win32', 'AMD64', ('', ''), 'cp312-win32-x86_64')]
         for system, machine, libc, expected in cases:
             with patch.object(D.sys, 'platform', system), patch.object(D.platform, 'machine', return_value=machine), \
                  patch.object(D.platform, 'libc_ver', return_value=libc), patch.object(D.sys, 'version_info', (3, 12, 0)):
                 self.assertEqual(D.platform_key(), expected, (system, machine))
         for key in PINNED:
-            self.assertRegex(key, r'^cp3(10|11|12|13|14)-(linux-(x86_64|aarch64)|darwin-(arm64|x86_64))$')
+            self.assertRegex(key, r'^cp3(10|11|12|13|14)-(linux-(x86_64|aarch64)|darwin-(arm64|x86_64)|win32-x86_64)$')
 
     def test_every_pinned_wheel_comes_from_pypi_with_a_sha256(self):
         for key, wheels in PINNED.items():
@@ -89,7 +89,7 @@ class DependencyTests(unittest.TestCase):
         self.assertFalse((self.root.parent / 'escape.py').exists())
 
     def test_unsupported_platform_reports_what_is_supported(self):
-        with self.assertRaisesRegex(ValueError, 'Linux \\(glibc\\) and macOS'):
+        with self.assertRaisesRegex(ValueError, 'x64 Windows'):
             D.install('cp312-win32-amd64', self.root, self.opener(self.good))
 
     def test_a_new_lock_replaces_the_previous_directory(self):

@@ -48,3 +48,23 @@ class ActivityTests(unittest.TestCase):
         self.assertEqual(activity.shown(key, '60x30', 1020, 1020.0, screen=read), 1012)
         self.assertEqual(activity.shown(key, '60x30', 1025, 1025.0, screen=read), 1012)
         self.assertEqual(activity.shown(key, '60x30', 1027, 1027.0, screen=read), 1012)
+
+    def test_sampled_screen_activity_works_with_a_fixed_multiplexer_timestamp(self):
+        activity, key = Activity(), ('windows', '1')
+        visible = ['prompt']
+        reads = []
+        def read():
+            reads.append(visible[0])
+            return visible[0]
+
+        self.assertEqual(activity.observed(key, '120x30', 900, 1000, read), 900)
+        visible[0] = 'agent is working'
+        self.assertEqual(activity.observed(key, '120x30', 900, 1000.5, read), 900)
+        self.assertEqual(len(reads), 1)
+        self.assertEqual(activity.observed(key, '120x30', 900, 1001, read), 1001)
+        self.assertEqual(activity.observed(key, '120x30', 900, 1002, read), 1001)
+        visible[0] = 'agent is\nworking'
+        self.assertEqual(activity.observed(key, '60x30', 900, 1003, read), 1001)
+        self.assertEqual(activity.observed(key, '60x30', 900, 1008, read), 1001)
+        visible[0] = 'agent completed'
+        self.assertEqual(activity.observed(key, '60x30', 900, 1009, read), 1009)

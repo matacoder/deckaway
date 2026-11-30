@@ -1,0 +1,168 @@
+import base64
+import io
+import json
+import subprocess
+import tempfile
+from pathlib import Path
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, call, patch
+
+from integrations import local_windows as local
+from integrations.private_files import write_json
+
+
+class TransportTests(unittest.TestCase):
+    def test_short_bootstrap_with_native_unicode_payload_and_no_secrets_in_argv(self):
+        service = Mock()
+        service.run.return_value = SimpleNamespace(returncode=0, stdout='{"ready":true}')
+        payload = {'path': 'C:\\Users\\\u043c\u043e\u0434\u0435\u043b\u0438\\space path', 'key': 'private-test'}
+        with patch.object(local, 'native_windows', return_value=True), patch.object(
+            local.Path, 'is_file', return_value=True
+        ):
+            self.assertEqual(local.invoke('test body ' * 4000, payload, windows=service), {'ready': True})
+        args = service.run.call_args.args[0]
+        self.assertEqual(args[-2], '-EncodedCommand')
+        self.assertLess(len(args[-1]), 5000)
+        self.assertEqual(base64.b64decode(args[-1]).decode('utf-16-le'), local._BOOTSTRAP)
+        self.assertEqual(json.loads(service.run.call_args.kwargs['input'])['payload'], payload)
+        self.assertNotIn('private-test', ' '.join(args))
+        service.program.assert_not_called()
+
+    def test_wsl_transport_uses_interop_and_sanitizes_failed_process_output(self):
+        service = Mock()
+        service.program.return_value = 'powershell.exe'
+        service.socket = ''
+        service.lock = Mock()
+        service.lock.__enter__ = Mock()
+        service.lock.__exit__ = Mock()
+        service.run.side_effect = subprocess.TimeoutExpired(['secret-argv'], 10, stderr=b'secret-stderr')
+        with patch.object(local, 'native_windows', return_value=False), patch.object(
+            local, 'interop', return_value={'WSL_INTEROP': '/run/WSL/chosen'}
+        ), self.assertRaisesRegex(local.InferenceError, r'\(TimeoutExpired\)$'):
+            local.invoke('test', {}, windows=service)
+        self.assertEqual(service.run.call_args.kwargs['env']['WSL_INTEROP'], '/run/WSL/chosen')
+
+    def test_linux_ipv4_and_ipv6_listeners_shadow_windows_even_if_only_one_table_matches(self):
+        with patch.object(local, 'native_windows', return_value=False), patch(
+            'builtins.open', side_effect=[io.StringIO('header\n'), io.StringIO('header\n0 0000:21FC 0:0 0A\n')]
+        ):
+            self.assertFalse(local.unshadowed(8700))
+        with patch.object(local, 'native_windows', return_value=True), patch('builtins.open') as opens:
+            self.assertTrue(local.unshadowed(8700))
+        opens.assert_not_called()
+
+
+class ManagerTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name) / 'control'
+        self.register = Mock(return_value='registered')
+        self.in_use = Mock(return_value=False)
+        self.windows = Mock(program=Mock(return_value=None))
+        self.service = local.WindowsLocalInference(self.root, self.register, self.in_use, windows=self.windows)
+        self.patch_control(self.service)
+        self.recipe = local.get_recipe('qwen38-official-v1', 'windows')
+        self.gpu = 'GPU-7ac05fff-731c-a4c1-6847-480aa99834a0'
+        self.scan = {'supported': True, 'gpus': [{'id': self.gpu, 'eligible': True, 'total_mib': 24576,
+                                                'free_mib': 24000}],
+                     'candidates': [{'id': 'candidate', 'path': 'D:\\Models\\cached model.gguf'}]}
+
+    def patch_control(self, service):
+        control = patch.object(service, '_prepare_control_state')
+        control.start()
+        self.addCleanup(control.stop)
+
+    def finish(self, expected='done'):
+        self.service.thread.join(5)
+        self.assertFalse(self.service.thread.is_alive())
+        status = self.service.status()
+        self.assertEqual(status['job']['state'], expected, status)
+        return status
+
+    def tracked(self, identifier, port, profile='known'):
+        release = {'id': identifier * 24, 'profile_id': profile, 'name': self.recipe['name'],
+                   'recipe_id': self.recipe['id'], 'model': self.recipe['model']['alias'], 'gpu_id': self.gpu,
+                   'port': port, 'url': f'http://127.0.0.1:{port}' if port else ''}
+        self.service._record(release)
+        return release
+
+    def test_install_passes_pinned_windows_assets_and_cached_copy_to_native_only(self):
+        key = 'a' * 64
+        own = Mock(side_effect=[{'port': 8700}, {'owned': False}, {'running': True, 'key': key}])
+        with patch.object(self.service, 'scan', return_value=self.scan), patch.object(
+            local, 'unshadowed', return_value=True
+        ), patch.object(self.service, '_native', own), patch.object(
+            local, 'model_request', return_value={'data': [{'id': self.recipe['model']['alias']}]}
+        ) as request:
+            self.service.install(self.recipe['id'], self.gpu, 'candidate', ['D:\\Models'])
+            status = self.finish()
+        self.assertEqual([item.args[0] for item in own.call_args_list], ['stage', 'inspect', 'start'])
+        payload = own.call_args_list[0].kwargs
+        self.assertEqual(payload['recipe']['runtime']['executable'], 'llama-server.exe')
+        self.assertEqual(payload['candidate'], self.scan['candidates'][0]['path'])
+        request.assert_called_once_with(8700, '/v1/models', key)
+        self.register.assert_called_once_with(status['active'], self.recipe['name'], 'http://127.0.0.1:8700',
+                                               self.recipe['model']['alias'], key, 131072)
+        self.assertNotIn(key, self.service.path.read_text())
+        self.assertFalse((self.root / 'releases').exists())
+
+    def test_wsl_shadow_is_refused_before_keyed_probe_and_registration(self):
+        with patch.object(self.service, 'scan', return_value=self.scan), patch.object(
+            local, 'unshadowed', side_effect=[True, True, False]
+        ), patch.object(self.service, '_native', side_effect=[
+            {'port': 8700}, {'owned': False}, {'running': True, 'key': 'a' * 64}, {}, {}
+        ]) as native, patch.object(local, 'model_request') as request:
+            self.service.install(self.recipe['id'])
+            status = self.finish('error')
+        self.assertIn('shadowed inside WSL', status['job']['error'])
+        self.assertEqual([item.args[0] for item in native.call_args_list], ['stage', 'inspect', 'start', 'stop', 'cleanup'])
+        self.register.assert_not_called()
+        request.assert_not_called()
+
+    def test_existing_gpu_use_is_not_terminated_and_avoids_artifact_transfer(self):
+        self.scan['gpus'][0]['free_mib'] = 12000
+        with patch.object(self.service, 'scan', return_value=self.scan), patch.object(self.service, '_native') as native:
+            self.service.install(self.recipe['id'])
+            status = self.finish('error')
+        self.assertIn('use the model already running', status['job']['error'])
+        native.assert_not_called()
+
+    def test_native_restore_discards_interrupted_release_before_starting_active(self):
+        active = self.tracked('a', 8700)
+        interrupted = self.tracked('b', 0, '')
+        self.service._save(active=active['id'], wanted=True)
+        self.service = local.WindowsLocalInference(self.root, self.register, self.in_use, windows=Mock())
+        self.patch_control(self.service)
+        with patch.object(self.service, '_native') as native, patch.object(
+            self.service, '_start'
+        ) as start, patch.object(self.service, '_available', return_value=False):
+            self.service.restore()
+            self.finish()
+        native.assert_called_once_with('cleanup', interrupted)
+        start.assert_called_once_with(active)
+        self.assertEqual(set(self.service.state['releases']), {active['id']})
+
+    def test_unowned_listener_cannot_serve_managed_profile(self):
+        active = self.tracked('a', 8700)
+        self.service._save(active=active['id'], wanted=True)
+        with patch.object(local, 'unshadowed', return_value=True), patch.object(
+            self.service, '_native', return_value={'running': False}
+        ) as native:
+            self.assertFalse(self.service.available('known', managed=True))
+            self.assertFalse(self.service.available('missing', managed=True))
+            self.assertTrue(self.service.available('manual'))
+        self.assertEqual(native.call_args_list, [call('inspect', active)])
+
+    def test_native_state_refuses_remotely_addressed_release(self):
+        active = self.tracked('a', 8700)
+        state = dict(self.service.state, active=active['id'], releases={active['id']: dict(active, url='http://other:8700')})
+        write_json(self.service.path, state)
+        fresh = local.WindowsLocalInference(self.root, self.register, self.in_use)
+        self.assertEqual(fresh.status()['job']['state'], 'error')
+        self.assertFalse(fresh.available('known', managed=True))
+
+
+if __name__ == '__main__':
+    unittest.main()

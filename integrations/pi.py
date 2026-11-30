@@ -8,6 +8,7 @@ import secrets
 import shutil
 import uuid
 from .relay import Bindings, private_write, read_json
+from .private_files import write_private
 
 
 def executable():
@@ -31,7 +32,16 @@ def session_file(directory, sid, cwd):
     return str(matches[0])
 
 
-def prepare_local(directory, identity, sid, resume=False, name=None, cwd=None):
+def model_config(base_url, model, context):
+    return {'providers': {'agent-deck-local': {
+        'baseUrl': base_url, 'api': 'anthropic-messages', 'apiKey': '${AGENT_DECK_LOCAL_TOKEN}',
+        'models': [{'id': model, 'name': model, 'reasoning': False,
+                    'input': ['text'], 'contextWindow': context, 'maxTokens': min(8192, context // 4),
+                    'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}}],
+    }}}
+
+
+def prepare_local(directory, identity, sid, resume=False, name=None, cwd=None, search=''):
     if not isinstance(sid, str) or str(uuid.UUID(sid)) != sid:
         raise ValueError('Invalid Pi conversation ID')
     directory = Path(directory)
@@ -69,13 +79,8 @@ def prepare_local(directory, identity, sid, resume=False, name=None, cwd=None):
     context = model.get('context_length') or model.get('max_context_length') or 32768
     if type(context) is not int or context < 4:
         context = 32768
-    config = {'providers': {'agent-deck-local': {
-        'baseUrl': f'http://127.0.0.1:{port}/providers/{identity}',
-        'api': 'anthropic-messages', 'apiKey': '${AGENT_DECK_LOCAL_TOKEN}',
-        'models': [{'id': binding['model'], 'name': binding['model'], 'reasoning': False,
-                    'input': ['text'], 'contextWindow': context, 'maxTokens': min(8192, context//4),
-                    'cost': {'input': 0, 'output': 0, 'cacheRead': 0, 'cacheWrite': 0}}]}}}
-    private_write(home/'models.json', config)
+    base = f'http://127.0.0.1:{port}/providers/{identity}'
+    private_write(home/'models.json', model_config(base, binding['model'], context))
     env = dict(os.environ)
     for key in ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'OPENAI_API_KEY', 'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'PI_CODING_AGENT_DIR', 'ANTHROPIC_BASE_URL', 'OPENAI_BASE_URL'):
         env.pop(key, None)
@@ -87,4 +92,9 @@ def prepare_local(directory, identity, sid, resume=False, name=None, cwd=None):
         args += ['--session-id', sid]
     if name:
         args += ['--name', name]
+    if search:
+        from .local_search import pi_extension
+        extension = home / 'search.ts'
+        write_private(extension, pi_extension(search))
+        args += ['--extension', str(extension)]
     return binary, args, env

@@ -2,7 +2,6 @@
 """Unprivileged, detached updater for an installed panel; never runs release scripts."""
 import argparse
 from contextlib import contextmanager
-import fcntl
 import io
 import json
 import os
@@ -19,8 +18,8 @@ import urllib.request
 REPO_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*")
 TAG_RE = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
 REQUIRED = {"panel.py", "index.html", "login.html", "VERSION", "updater.py", "session_hook.py"}
-PACKAGES = {"integrations/" + name for name in ("__init__.py", "questions.py", "leftovers.py", "decisions.py", "upkeep.py", "spend.py", "skills.py", "skill_bundle.py", "store.py", "telegram.py", "telegram_decisions.py", "lmstudio.py", "relay.py", "pi.py", "preferences.py", "names.py", "decks.py", "deck_transport.py", "deck_discovery.py", "updates.py", "backups.py",
-                                                              "dependencies.py", "dependency_lock.py", "macos_metrics.py", "sign_outs.py", "push.py", "webpush.py", "images.py", "gateway.py", "usage.py", "files.py", "local_open.py", "git.py", "feature_groups.py", "gallery.py", "session_info.py", "page_delivery.py", "sign_in_help.py", "scrollback.py", "limits.py", "schedule.py", "quick_prompts.py", "containers.py", "lan.py", "here.py", "agents.py", "providers.py", "pictures.py", "direct.py", "private_files.py", "voice.py", "windows.py", "board.py", "activity.py")}
+PACKAGES = {"integrations/" + name for name in ("__init__.py", "questions.py", "leftovers.py", "decisions.py", "upkeep.py", "spend.py", "skills.py", "skill_bundle.py", "store.py", "telegram.py", "telegram_decisions.py", "lmstudio.py", "relay.py", "local_recipes.py", "model_inventory.py", "local_inference.py", "local_search.py", "pi.py", "preferences.py", "names.py", "decks.py", "deck_transport.py", "deck_discovery.py", "updates.py", "backups.py",
+                                                              "dependencies.py", "dependency_lock.py", "macos_metrics.py", "sign_outs.py", "push.py", "webpush.py", "images.py", "gateway.py", "usage.py", "files.py", "local_open.py", "git.py", "feature_groups.py", "gallery.py", "session_info.py", "page_delivery.py", "sign_in_help.py", "scrollback.py", "limits.py", "schedule.py", "quick_prompts.py", "containers.py", "lan.py", "here.py", "agents.py", "providers.py", "pictures.py", "direct.py", "private_files.py", "voice.py", "windows.py", "windows_native.py", "windows_harness.py", "windows_inventory.py", "local_windows.py", "board.py", "activity.py")}
 LOCALES = {"locales/__init__.py", "locales/en.json", "locales/ru.json"}
 REQUIRED |= PACKAGES | LOCALES
 ALLOWED = REQUIRED | {"icon-180.png", "icon-192.png", "icon-512.png", "manifest.webmanifest", "make_icons.py"}
@@ -30,6 +29,10 @@ RUNNING = {"checking", "downloading", "installing", "restarting"}
 def available(target, repo):
     target = Path(target)
     if not repo or not REPO_RE.fullmatch(repo):
+        return False
+    # The Windows installer switches complete, versioned application folders and validates
+    # the new instance. An in-place Unix update must never mutate a Windows installation.
+    if os.name == "nt":
         return False
     # A development checkout must be updated through git, never overwritten by a release.
     return (os.geteuid() != 0 and target.is_dir() and not target.is_symlink()
@@ -54,6 +57,8 @@ def write_state(path, phase, **fields):
 
 
 def sync_directory(path):
+    if os.name == "nt":
+        return  # Directory handles cannot be flushed on Windows.
     fd = os.open(path, os.O_RDONLY)
     try:
         os.fsync(fd)
@@ -64,9 +69,14 @@ def sync_directory(path):
 def lock(path):
     fd = os.open(str(path) + ".lock", os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
         return fd
-    except BlockingIOError:
+    except (BlockingIOError, PermissionError):
         os.close(fd)
         return None
 

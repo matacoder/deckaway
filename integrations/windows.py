@@ -1,4 +1,4 @@
-"""Agents that run in Windows itself, started by DeckAway installed in WSL on the same computer.
+"""Agents that run in Windows PowerShell, from the native app or through WSL interop.
 
 Such a session's pane still belongs to tmux in WSL, so the screen, keys, permission questions and reconnecting
 work as for any other; what runs in it is powershell.exe through WSL interop, and in it the Windows build of
@@ -24,11 +24,16 @@ POWERSHELL = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
 AGENTS = {'claude': ('claude', '--dangerously-skip-permissions'),
           'codex': ('codex', '--dangerously-bypass-approvals-and-sandbox'),
           'antigravity': ('agy', '--dangerously-skip-permissions'),
+          'pi': ('pi', ''),
           'shell': (None, '')}
 # Official PowerShell installers and sign-in commands for Windows agents.
 INSTALLERS = {
     'claude': ('irm https://claude.ai/install.ps1 | iex', 'Claude'),
     'codex': ("$env:CODEX_NON_INTERACTIVE = '1'; irm https://chatgpt.com/codex/install.ps1 | iex", 'Codex'),
+    'pi': ("$npm = (Get-Command npm.cmd -CommandType Application -ErrorAction SilentlyContinue).Source; "
+           "if (-not $npm) { throw 'Install Node.js with npm for Windows, then run the Pi installer again' }; "
+           "& $npm install --global @earendil-works/pi-coding-agent@1.0.2 --no-audit --no-fund; "
+           "if ($LASTEXITCODE -ne 0) { throw 'Pi installation failed' }", 'Pi'),
     'antigravity': ("irm https://antigravity.google/cli/install.ps1 | iex; "
                     "$agy = Join-Path $env:LOCALAPPDATA 'agy\\bin\\agy.exe'; "
                     "if (Test-Path $agy) { & $agy update }", 'Antigravity CLI'),
@@ -39,6 +44,7 @@ LOGINS = {
     'antigravity': ('agy', ()),
 }
 DRIVE = re.compile(r'/mnt/([a-z])(/[^\x00-\x1f]*)?\Z')
+WINDOWS_CHILD = {'creationflags': subprocess.CREATE_NO_WINDOW} if os.name == 'nt' else {}
 WINDOWS = re.compile(r'([A-Za-z]):([\\/][^\x00-\x1f<>"|?*]*)?\Z')
 SID = re.compile(r'[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z')
 LOOK_AGAIN = 60
@@ -48,18 +54,18 @@ LOOK_AGAIN = 60
 # own installer puts claude.exe in ~\.local\bin; Antigravity CLI puts agy.exe in %LOCALAPPDATA%\agy\bin.
 FRESH_PATH = ("$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + "
               "[Environment]::GetEnvironmentVariable('Path','User') + ';' + $PSHOME + ';' + [Environment]::SystemDirectory"
-              " + ';' + $env:USERPROFILE + '\\.local\\bin' + ';' + $env:LOCALAPPDATA + '\\agy\\bin'")
+              " + ';' + $env:USERPROFILE + '\\.local\\bin' + ';' + $env:LOCALAPPDATA + '\\agy\\bin' + ';' + $env:APPDATA + '\\npm'")
 # Programs Windows can start by themselves: npm also leaves a .ps1, which the default execution policy refuses,
 # and an extensionless shell script, which PowerShell lists as an application but Windows only offers to open.
 RUNNABLE = "Where-Object { $_.Extension -in '.exe','.cmd','.bat' }"
 PROBE = ("$ProgressPreference = 'SilentlyContinue'; " + FRESH_PATH +
-         "; $map = [ordered]@{claude='claude'; codex='codex'; antigravity='agy'}; "
+         "; $map = [ordered]@{claude='claude'; codex='codex'; antigravity='agy'; pi='pi'}; "
          "$found = @(foreach ($k in $map.Keys) { "
          "if (Get-Command $map[$k] -CommandType Application -ErrorAction SilentlyContinue | " + RUNNABLE + ") { $k } }); "
          "try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}; "
          "$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole("
          "[Security.Principal.WindowsBuiltInRole]::Administrator); "
-         "$json = @{version = $PSVersionTable.PSVersion.ToString(); home = $env:USERPROFILE; agents = $found; admin = $admin} | "
+         "$json = @{version = $PSVersionTable.PSVersion.ToString(); home = $env:USERPROFILE; local_app_data = $env:LOCALAPPDATA; agents = $found; admin = $admin} | "
          "ConvertTo-Json -Compress; "
          "'DECKAWAY_B64:' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))")
 
@@ -108,6 +114,8 @@ def parse_probe_output(stdout):
 
 
 def in_wsl():
+    if os.name == 'nt':
+        return False
     try:
         return 'microsoft' in Path('/proc/version').read_text(errors='replace').lower()
     except OSError:
@@ -115,6 +123,9 @@ def in_wsl():
 
 
 def powershell():
+    if os.name == 'nt':
+        from .windows_native import WINDOWS_SHELL
+        return str(WINDOWS_SHELL) if WINDOWS_SHELL.is_file() else None
     return shutil.which('powershell.exe') or (POWERSHELL if os.access(POWERSHELL, os.X_OK) else None)
 
 
@@ -146,6 +157,11 @@ def socket_age(path):
 
 def to_windows(path):
     """/mnt/c/Users/me -> C:\\Users\\me; None for a folder that is not on a Windows drive."""
+    if os.name == 'nt':
+        try:
+            return to_linux(path)
+        except ValueError:
+            return None
     match = DRIVE.match(os.path.normpath(path)) if isinstance(path, str) else None
     if not match:
         return None
@@ -160,6 +176,11 @@ def to_linux(text):
     parts = [p for p in re.split(r'[\\/]', match.group(2) or '') if p]
     if any(p in ('.', '..') or p.endswith((' ', '.')) for p in parts):
         raise ValueError('В пути к папке Windows не может быть . и ..')
+    if os.name == 'nt':
+        reserved = r'(?i)(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)'
+        if any(':' in part or re.match(reserved, part) for part in parts):
+            raise ValueError('Invalid Windows drive path')
+        return match.group(1).upper() + ':\\' + '\\'.join(parts)
     return '/'.join(['/mnt', match.group(1).lower(), *parts])
 
 
@@ -205,7 +226,9 @@ def quote(text):
 def script(agent, folder, sid=None, resume=False, skip=False):
     """What PowerShell runs: the agent in the folder, or PowerShell itself for a terminal."""
     if agent not in AGENTS:
-        raise ValueError('В Windows запускаются только Claude, Codex, Antigravity и терминал')
+        raise ValueError('В Windows запускаются Claude, Codex, Antigravity, Pi и терминал')
+    if agent == 'pi':
+        raise ValueError('Select a local model for Pi')
     program, flag = AGENTS[agent]
     lines = [FRESH_PATH, 'Set-Location -LiteralPath ' + quote(folder)]
     if program is None:
@@ -235,7 +258,7 @@ def script(agent, folder, sid=None, resume=False, skip=False):
 def install_script(agent, folder):
     """PowerShell script that installs or updates a Windows agent."""
     if agent not in INSTALLERS:
-        raise ValueError('В Windows устанавливаются только Claude, Codex и Antigravity')
+        raise ValueError('В Windows устанавливаются Claude, Codex, Antigravity и Pi')
     body, label = INSTALLERS[agent]
     done = f"Write-Host ''; Write-Host '✅ {label} установлен/обновлён в Windows. Сессию можно закрыть.'"
     return '; '.join([
@@ -280,8 +303,12 @@ def agent_signed_in(agent, home):
 
 def valid_folder(path):
     """Validate that a Linux path is a valid folder on a Windows drive (any drive, not only C:\\Users)."""
-    if not isinstance(path, str) or not DRIVE.match(path):
+    if not isinstance(path, str) or not (WINDOWS if os.name == 'nt' else DRIVE).match(path):
         raise ValueError('Папка сессии не на диске Windows')
+    if os.name == 'nt':
+        from .files import _resolve
+        _, real = _resolve(str(Path.home()), path)
+        path = str(real)
     if os.path.islink(path) or (os.path.exists(path) and not os.path.isdir(path)):
         raise ValueError('Это не папка')
     return path
@@ -378,7 +405,7 @@ class Windows:
         self.socket = None  # The interop socket agents are started through: an elevated one when there is one.
 
     def program(self):
-        return self.find() if self.wsl() else None
+        return self.find() if os.name == 'nt' or self.wsl() else None
 
     def invalidate(self):
         with self.lock:
@@ -398,12 +425,16 @@ class Windows:
             _, win_projects = projects_root(cached['home'], cached.get('windows_home'), saved_projects, create=True)
             cached['projects_dir'] = win_projects
             cached['signed_in'] = {a: agent_signed_in(a, cached['home']) for a in cached.get('agents') or ()}
+        if os.name == 'nt':
+            cached['native'] = True
         return cached
 
     def probe(self):
         program = self.program()
         if not program:
             return {'available': False}, None
+        if os.name == 'nt':
+            return self.ask(program, None), None
         first = None
         for socket in candidates() or [None]:
             status = self.ask(program, socket)
@@ -417,7 +448,7 @@ class Windows:
         env = {**os.environ, **({'WSL_INTEROP': socket} if socket else {})}
         try:
             done = self.run([program, '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded(PROBE)],
-                            input='', capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30, env=env)
+                            input='', capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30, env=env, **WINDOWS_CHILD)
             data = parse_probe_output(done.stdout) if done.returncode == 0 else None
         except (OSError, ValueError, IndexError, subprocess.SubprocessError) as error:
             return {'available': True, 'ready': False, 'error': f'{type(error).__name__} while starting PowerShell'}
@@ -428,8 +459,14 @@ class Windows:
                     if vsock else f'PowerShell exited with code {done.returncode}'}
         agents = data.get('agents') or []
         home = to_linux(data['home']) if isinstance(data.get('home'), str) and WINDOWS.match(data['home']) else None
+        local_app_data = data.get('local_app_data')
+        try:
+            local_app_data = to_linux(local_app_data) if local_app_data else None
+        except ValueError:
+            local_app_data = None
         return {'available': True, 'ready': True, 'version': str(data.get('version') or ''), 'home': home,
                 'windows_home': data.get('home') if home else None, 'admin': data.get('admin') is True,
+                **({'local_app_data': local_app_data} if local_app_data else {}),
                 'agents': [a for a in (agents if isinstance(agents, list) else [agents]) if a in AGENTS]}
 
     def home(self):
@@ -441,7 +478,7 @@ class Windows:
         """A folder for a new session on any mounted Windows drive, made if missing."""
         status = self.status()
         if not status.get('ready'):
-            raise ValueError(f"Windows недоступен с этого компьютера: {status.get('error') or 'not WSL'}")
+            raise ValueError(f"PowerShell is unavailable: {status.get('error') or 'Windows is unavailable'}")
         path = valid_folder(to_linux(text))
         os.makedirs(path, exist_ok=True)
         return path
@@ -457,6 +494,8 @@ class Windows:
         program = self.program()
         if not program:
             raise ValueError('Windows недоступен с этого компьютера')
+        if os.name == 'nt':
+            return f'& {quote(program)} -NoLogo -NoProfile -EncodedCommand {encoded(ps)}'
         with self.lock:
             socket = self.socket if self.socket and os.path.exists(self.socket) else None
         env = ''.join(f'{key}={shlex.quote(value)} ' for key, value in ({'WSL_INTEROP': socket} if socket else interop()).items())
@@ -498,7 +537,7 @@ class Windows:
             done = self.run([program, '-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand',
                              encoded(USAGE_ANTIGRAVITY)],
                             input='', capture_output=True, text=True, encoding='utf-8', errors='replace',
-                            timeout=60, env=env)
+                            timeout=60, env=env, **WINDOWS_CHILD)
         except (OSError, subprocess.SubprocessError):
             return ''
         if done.returncode != 0:

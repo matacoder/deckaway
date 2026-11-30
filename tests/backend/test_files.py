@@ -163,6 +163,40 @@ class FileBrowserTests(unittest.TestCase):
             F.save_text(self.home, str(self.home / '.config/cc-panel/env'), 'PANEL_PASSWORD=x\n', None)
 
 
+    def test_windows_app_private_roots_are_hidden_without_hiding_other_files(self):
+        appdata = self.home / 'redirected-appdata'
+        deck = appdata / 'DeckAway'
+        private = F.windows_private_roots(appdata)
+        for folder in private:
+            folder.mkdir(parents=True)
+            (folder / 'key').write_text('private')
+        (deck / 'uploads').mkdir()
+        (deck / 'uploads/id.txt').write_text('ordinary')
+        alias = self.project / 'private-alias'
+        alias.symlink_to(deck / 'inference')
+        (deck / 'agent-config/public-alias').symlink_to(deck / 'uploads')
+        self.assertEqual([item['name'] for item in F.listing(self.home, str(deck), private_roots=private)['entries']],
+                         ['uploads'])
+        self.assertNotIn('private-alias', [item['name'] for item in
+                                         F.listing(self.home, str(self.project), private_roots=private)['entries']])
+        for path in (deck / 'agent-config/key', deck / 'inference/key', deck / 'versions/key', alias / 'key',
+                     deck / 'agent-config/public-alias/id.txt'):
+            for operation in (F.read_text, F.read_preview, F.read_download, F.make_dir):
+                with self.subTest(path=path, operation=operation), self.assertRaisesRegex(ValueError, 'ключи панели'):
+                    operation(self.home, str(path), private_roots=private)
+            with self.assertRaisesRegex(ValueError, 'ключи панели'):
+                F.save_text(self.home, str(path), 'replacement', None, private_roots=private)
+        self.assertEqual(F.read_text(self.home, str(deck / 'uploads/id.txt'), private_roots=private)['content'],
+                         'ordinary')
+
+    def test_wsl_can_identify_standard_windows_private_roots_without_a_probe(self):
+        standard = Path('/mnt/d/Users/Default/AppData/Local/DECKAWAY/Inference/releases/key')
+        redirect = Path('/mnt/d/AppData-redirected/DeckAway/agent-config')
+        self.assertTrue(F._blocked(standard, self.home))
+        self.assertTrue(F._blocked(Path(str(redirect).upper().replace('/MNT/', '/mnt/') + '/launch.json'),
+                                   self.home, {redirect}))
+        self.assertFalse(F._blocked(Path('/mnt/d/dev/DeckAway/inference/notes.md'), self.home))
+
     def test_windows_mode_uses_windows_home_and_drives_without_showing_linux_root(self):
         mnt = self.home / 'fake-mnt'
         (mnt / 'c/Users/dmata/pc').mkdir(parents=True)
@@ -225,3 +259,25 @@ class PanelFileTests(PanelCase):
         Path(home, '.config/cc-panel/env').write_text('PANEL_PASSWORD=secret\n')
         with self.assertRaisesRegex(ValueError, 'ключи панели'):
             self.panel.file_payload({'name': ['demo'], 'path': ['../../.config/cc-panel/env']})
+
+
+    def test_wsl_file_api_respects_redirected_windows_private_roots_for_every_operation(self):
+        redirects = self.home / 'appdata'
+        private = redirects / 'DeckAway/agent-config'
+        private.mkdir(parents=True)
+        key = private / 'launch.json'
+        key.write_text('private')
+        alias = self.home / 'alias'
+        alias.symlink_to(private)
+        service = Mock()
+        service.status.return_value = {'local_app_data': str(redirects)}
+        self.panel._windows = service
+        with patch('integrations.windows.in_wsl', return_value=True):
+            for operation in (self.panel.files_payload, self.panel.file_payload,
+                              self.panel.file_preview_payload, self.panel.download_file):
+                with self.subTest(operation=operation), self.assertRaisesRegex(ValueError, 'ключи панели'):
+                    operation({'path': [str(alias / 'launch.json')]})
+            for operation in (self.panel.action_file_save, self.panel.action_file_mkdir,
+                              self.panel.action_open_folder):
+                with self.subTest(operation=operation), self.assertRaisesRegex(ValueError, 'ключи панели'):
+                    operation({'path': str(alias / 'new'), 'content': 'outside'})

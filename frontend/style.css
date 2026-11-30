@@ -259,7 +259,7 @@ body.is-codex .question-key{display:inline-flex!important;align-items:center;jus
 /* A session in Windows: its folder is a Windows one; git, GitHub, models and containers belong to WSL. */
 #n_win_row{display:none;margin-top:10px}
 .windows-run #n_win_row{display:block}
-.windows-run #n_proj_box,.windows-run #gh,.windows-run #n_adv,.windows-run #source_row,.windows-run #n_containers_row{display:none!important}
+.windows-run #n_proj_box,.windows-run #gh,.windows-run #n_adv,.windows-run #n_containers_row{display:none!important}
 .win-agents-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
 .win-agent-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg2)}
 .win-agent-meta{display:flex;align-items:center;gap:8px;min-width:0}
@@ -610,6 +610,10 @@ dialog:focus,dialog:focus-visible{outline:none}
 .hub-card input:not([type=checkbox]):not([type=radio]){width:100%}
 /* WebKit counts a long option text past the box as page width: the settings scrolled sideways on an iPhone. */
 .hub-card select{width:100%;min-width:0;max-width:100%;margin:12px 0 0;overflow:hidden;text-overflow:ellipsis}
+#local_options label + select{margin-top:0}
+#local_options .integration-toggle{margin-top:12px}
+#local_progress{display:block;width:100%;accent-color:var(--acc)}
+#local_recipe_source{color:var(--link);text-underline-offset:2px}
 .hub-card .acts{padding:12px 0 0;margin-top:12px;flex-wrap:wrap}
 .hub-card details{margin-top:10px}
 .hub-card summary{font-size:12.5px;color:var(--mut);padding:10px 0;cursor:pointer}

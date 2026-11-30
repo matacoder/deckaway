@@ -6,6 +6,19 @@ from pathlib import Path
 import tempfile
 
 
+def _replace(temporary, path):
+    if os.name != 'nt':
+        os.replace(temporary, path)
+        return
+    import ctypes
+    replace = ctypes.WinDLL('kernel32', use_last_error=True).MoveFileExW
+    replace.argtypes = (ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_uint32)
+    replace.restype = ctypes.c_int
+    # REPLACE_EXISTING and WRITE_THROUGH, the same-volume Windows rename with a durable result.
+    if not replace(os.fspath(temporary), os.fspath(path), 0x1 | 0x8):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
 def write_private(path, data):
     """Replace path with data (bytes or text) in mode 0600; a crash leaves the old file or the new one."""
     path = Path(path)
@@ -19,13 +32,14 @@ def write_private(path, data):
             stream.write(data.encode() if isinstance(data, str) else data)
             stream.flush()
             os.fsync(stream.fileno())  # Otherwise a power cut after the rename can leave an empty file.
-        os.replace(temporary, path)
+        _replace(temporary, path)
         # The renamed entry must reach disk before a durable claim can permit terminal input.
-        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(directory)
-        finally:
-            os.close(directory)
+        if hasattr(os, 'O_DIRECTORY'):
+            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(temporary)

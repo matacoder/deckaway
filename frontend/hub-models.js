@@ -33,7 +33,7 @@ function lmCard(p,selection){
 function renderModelCards(){
   if(editorInUse($("lm_editor")))return;
   const selections=new Map([...$("model_cards").querySelectorAll("select")].map(x=>[x.dataset.profile,x.value]));
-  const cards=(lmData.profiles||[]).map(p=>lmCard(p,selections.get(p.id)));
+  const cards=(lmData.profiles||[]).filter(p=>!p.managed_release).map(p=>lmCard(p,selections.get(p.id)));
   if(!cards.length&&$("lm_editor").hidden)cards.push(el("p","hub-empty",tr("Серверов пока нет. Добавьте адрес LM Studio или найдите его в сети ниже.")));
   $("model_cards").replaceChildren(...placeEditor(cards,"lm:"+$("lm_id").value,$("lm_editor")));
 }

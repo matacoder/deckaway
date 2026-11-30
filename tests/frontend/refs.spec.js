@@ -59,6 +59,8 @@ test('a home path without a slash at its end opens as a folder when it is one an
   await app.open({ width: 390, height: 844 });
   await page.locator('#pre a.file-link', { hasText: '1.4.0' }).click();
   await expect.poll(() => listed.at(-1)).toBe('/home/test/projects/demo/store/1.4.0');
+  await expect(page.locator('#project_dlg')).toBeVisible();
+  await expect(page.locator('.files-crumbs .here')).toHaveText('1.4.0');
   await page.evaluate(() => closeProject());
   await page.locator('#pre a.file-link', { hasText: 'Makefile' }).click();
   await expect.poll(() => downloads.at(-1)).toBe('/home/test/projects/demo/Makefile');

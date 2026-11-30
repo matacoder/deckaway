@@ -22,7 +22,7 @@ import zipfile
 from .dependency_lock import WHEELS
 
 MAX_WHEEL = 32 * 1024 * 1024
-ROOT = Path.home() / '.local/share/agent-deck/python'
+ROOT = Path.home() / ('.config/cc-panel/python' if os.name == 'nt' else '.local/share/agent-deck/python')
 _state = {'ready': False, 'installing': False, 'error': '', 'previous': False}
 _lock = threading.Lock()
 
@@ -37,7 +37,7 @@ def platform_key():
         arch = 'aarch64' if arch == 'arm64' else arch
     elif system == 'darwin':
         arch = 'arm64' if arch in ('arm64', 'aarch64') else arch
-    else:
+    elif system != 'win32':
         return None
     return f'cp{sys.version_info[0]}{sys.version_info[1]}-{system}-{arch}'
 
@@ -67,6 +67,8 @@ def _extract(data, folder):
             # Wheels are plain files under relative paths; anything else is refused.
             if name.is_absolute() or '..' in name.parts or (mode and (mode & 0o170000) == 0o120000):
                 raise ValueError('Unsafe path in wheel: ' + member.filename[:80])
+            if os.name == 'nt' and any(':' in part or chr(92) in part for part in name.parts):
+                raise ValueError('Unsafe Windows path in wheel: ' + member.filename[:80])
             if member.is_dir():
                 continue
             path = folder / Path(*name.parts)
@@ -85,7 +87,7 @@ def prune(folder):
 def install(key=None, root=None, opener=None, keep_previous=False):
     key = key or platform_key()
     if key not in WHEELS:
-        raise ValueError(f'No prebuilt cryptography for {key or sys.platform}; Linux (glibc) and macOS are supported')
+        raise ValueError(f'No prebuilt cryptography for {key or sys.platform}; Linux (glibc), macOS and x64 Windows are supported')
     folder = target(key, root)
     if (folder / '.complete').is_file():
         return folder

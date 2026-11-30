@@ -3,9 +3,9 @@ const {WINDOWS_AGENTS,WINDOWS_INSTALLABLE,mntToWindowsPath,sessionDisplayPath,se
 const {breadcrumbParts,displayFilePath,joinFilePath}=require('../../frontend/files');
 const {boot,settle}=require('./harness');
 
-test('Windows runtime supports Claude, Codex, Antigravity and terminal',()=>{
-  expect(WINDOWS_AGENTS).toEqual(['claude','codex','antigravity','shell']);
-  expect(WINDOWS_INSTALLABLE).toEqual(['claude','codex','antigravity']);
+test('Windows runtime supports Claude, Codex, Antigravity, Pi and terminal',()=>{
+  expect(WINDOWS_AGENTS).toEqual(['claude','codex','antigravity','pi','shell']);
+  expect(WINDOWS_INSTALLABLE).toEqual(['claude','codex','antigravity','pi']);
 });
 
 test('Windows project root defaults to dev under Windows home and honors configured directory',()=>{
@@ -56,6 +56,14 @@ test('file browser breadcrumbs and paths work for home, Windows drives and root'
   expect(displayFilePath('windows-drives','/mnt/c/Users/dmata')).toBe('');
   expect(joinFilePath('/','opt')).toBe('/opt');
   expect(joinFilePath('/opt','app')).toBe('/opt/app');
+});
+
+test('native drive paths stay native in the file browser',()=>{
+  const root='D:\\',project='D:\\projects\\DeckAway';
+  expect(breadcrumbParts({path:project,runtime:'windows'},s=>s)).toEqual([
+    ['Диски','windows-drives'],[root,root],['projects','D:\\projects'],['DeckAway',project],
+  ]);
+  expect(joinFilePath(project,'notes.md')).toBe(project+'\\notes.md');
 });
 
 test('session header shows Windows badge and Windows path, and local open folder button appears when on this computer',async()=>{

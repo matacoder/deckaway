@@ -1,6 +1,6 @@
 # Unit checks for install-windows.ps1 helpers; runs on any PowerShell 7 (CI uses Linux pwsh).
 $ErrorActionPreference = 'Stop'
-$script = Join-Path $PSScriptRoot '../../install-windows.ps1'
+$script = Join-Path $PSScriptRoot '../../install-windows-wsl.ps1'
 $errors = $null
 [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$null, [ref]$errors) | Out-Null
 if ($errors.Count) { throw "Syntax errors: $($errors | ForEach-Object { $_.Message })" }

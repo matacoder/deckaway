@@ -1,8 +1,8 @@
 """Open a folder (or reveal a file) in the computer's own file manager: Finder on macOS,
 File Explorer from WSL on Windows, or xdg-open on a Linux desktop.
 
-Files are only revealed, never executed. The panel's own secrets folder (~/.config/cc-panel)
-remains unreachable here just as in the file browser.
+Files are only revealed, never executed. The panel's private roots remain unreachable
+just as in the file browser.
 """
 import os
 import shutil
@@ -40,7 +40,7 @@ def supported(platform=None, wsl=None, which=shutil.which, environ=None):
     if plat == 'darwin':
         return bool(which('open'))
     is_wsl = windows.in_wsl() if wsl is None else wsl
-    if is_wsl:
+    if plat == 'win32' or is_wsl:
         return bool(explorer_binary(which))
     env = os.environ if environ is None else environ
     if plat.startswith('linux'):
@@ -49,9 +49,9 @@ def supported(platform=None, wsl=None, which=shutil.which, environ=None):
 
 
 def open_path(home, path, platform=None, wsl=None, which=shutil.which, environ=None,
-              popen=subprocess.Popen, run=subprocess.run):
+              popen=subprocess.Popen, run=subprocess.run, *, private_roots=()):
     """Open a folder in the local file manager, or reveal a file in its parent folder."""
-    _, real = files._resolve(home, path)
+    _, real = files._resolve(home, path, private_roots=private_roots)
     if not real.exists():
         raise FileNotFoundError('Файл или папка не найдены')
     plat = sys.platform if platform is None else platform
@@ -63,13 +63,14 @@ def open_path(home, path, platform=None, wsl=None, which=shutil.which, environ=N
         if not opener:
             raise ValueError('Открытие папок недоступно на этом компьютере')
         cmd = [opener, '-R', str(real)] if is_file else [opener, str(real)]
-    elif is_wsl:
+    elif plat == 'win32' or is_wsl:
         exe = explorer_binary(which)
         if not exe:
             raise ValueError('Проводник Windows недоступен с этого компьютера')
-        win_path = wsl_windows_path(str(real), run=run)
+        win_path = str(real) if plat == 'win32' else wsl_windows_path(str(real), run=run)
         cmd = [exe, '/select,' + win_path] if is_file else [exe, win_path]
-        env.update(windows.interop(env))
+        if is_wsl:
+            env.update(windows.interop(env))
     elif plat.startswith('linux'):
         opener = which('xdg-open')
         if not opener or not (env.get('DISPLAY') or env.get('WAYLAND_DISPLAY')):

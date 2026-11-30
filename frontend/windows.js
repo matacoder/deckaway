@@ -2,16 +2,18 @@
 // choice in the new-session dialog, installing/signing in Windows agents and moving a session to the other side.
 // Bundled before app.js.
 const windowsState={deck:null,status:null,at:0};
-const WINDOWS_AGENTS=["claude","codex","antigravity","shell"];
-const WINDOWS_INSTALLABLE=["claude","codex","antigravity"];
+const WINDOWS_AGENTS=["claude","codex","antigravity","pi","shell"];
+const WINDOWS_INSTALLABLE=["claude","codex","antigravity","pi"];
 let newRuntime="wsl";
+function nativeWindows(){return Boolean(currentHost?.platform==="windows"||windowsState.deck===(selectedDeck||"")&&windowsState.status?.native)}
 function savedRuntime(){
+  if(nativeWindows())return "windows";
   try{const v=deckLocalStorage.getItem("cc.runtime");if(v==="windows"||v==="wsl")return v}catch(e){}
   return "wsl";
 }
 function mntToWindowsPath(path){
   const drive=/^\/mnt\/([a-z])(\/.*)?$/i.exec(path||"");
-  return drive?drive[1].toUpperCase()+":"+(drive[2]||"\\").replace(/\//g,"\\"):"";
+  return drive?drive[1].toUpperCase()+":"+(drive[2]||"\\").replace(/\//g,"\\"):/^[a-z]:[\\/]/i.test(path||"")?path.replace(/\//g,"\\"):"";
 }
 function sessionDisplayPath(session){
   const raw=session?.path||"";
@@ -90,23 +92,26 @@ function pickRuntime(value,remember=true){
   renderNewRuntime();renderProjectFolders();
 }
 function renderNewRuntime(){
-  const offered=windowsOffered(),win=offered&&newRuntime==="windows",status=windowsState.status||{};
+  const offered=windowsOffered()||nativeWindows(),win=offered&&newRuntime==="windows",status=windowsState.status||{};
+  $("n_runtime").hidden=nativeWindows();
+  $("n_runtime_label").hidden=nativeWindows();
   $("n_runtime_row").hidden=!offered;
   for(const b of $("n_runtime").children){const on=b.dataset.runtime===(win?"windows":"wsl");b.classList.toggle("on",on);b.setAttribute("aria-pressed",String(on))}
   $("dlg").classList.toggle("windows-run",win);
   $("n_winpath").placeholder=windowsFolder($("n_name").value.trim());
   const agents=(status.agents||[]).map(a=>AGENTS[a]?.label||a).join(", ");
   $("n_win_hint").textContent=!win?"":!status.ready?tr("Windows-программы не запускаются с этого компьютера: {0}",[status.error||""])
-    :!WINDOWS_AGENTS.includes(newAgent)?tr("В Windows запускаются Claude, Codex, Antigravity и терминал")
+    :!WINDOWS_AGENTS.includes(newAgent)?tr("В Windows запускаются Claude, Codex, Antigravity, Pi и терминал")
     :tr(status.admin?"PowerShell {0}. Установлены в Windows: {1}. Агент работает от имени администратора.":"PowerShell {0}. Установлены в Windows: {1}. Агент работает без прав администратора.",[status.version||"",agents||tr("нет")]);
   $("n_win_hint").classList.toggle("warn",win&&(!status.ready||!WINDOWS_AGENTS.includes(newAgent)));
-  renderNewAgentReadiness();
+  renderSources();
 }
-// What createSession adds to its request. The account or model and the containers picked for WSL are hidden
-// for Windows and must not be sent with it: the computer refuses a Windows session with a source.
+// A Windows session keeps a selected local model and its Windows project path.
 function newRuntimeFields(){
-  if(!windowsOffered()||newRuntime!=="windows")return {};
-  return {runtime:"windows",windows_path:$("n_winpath").value.trim()||windowsFolder($("n_name").value.trim()),source:undefined,containers:undefined};
+  if((!windowsOffered()&&!nativeWindows())||newRuntime!=="windows")return {};
+  const chosen=$("n_source").value,source=chosen?JSON.parse(chosen):null;
+  return {runtime:"windows",windows_path:$("n_winpath").value.trim()||windowsFolder($("n_name").value.trim()),
+    source:source?.kind==="lmstudio"?source:undefined,containers:undefined};
 }
 function syncWindowsDirectoryField(){
   const box=$("win_project_dir_box");if(!box)return;
@@ -129,7 +134,7 @@ async function saveWindowsProjectDirectory(){
 }
 function renderSessionMove(){
   const s=cur(),item=$("s_move");
-  item.hidden=!s||!windowsOffered()||!WINDOWS_AGENTS.includes(agentOf(s));
+  item.hidden=!s||nativeWindows()||!windowsOffered()||isLocal(s)||!WINDOWS_AGENTS.includes(agentOf(s));
   if(!item.hidden)$("s_move_label").textContent=tr(s.runtime==="windows"?"Перенести в Linux (WSL)":"Перенести в Windows");
 }
 function openMove(){

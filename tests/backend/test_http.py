@@ -307,7 +307,7 @@ class HTTPTests(PanelCase):
         cookie = self.login()
         status, headers, body = self.request("GET", "/api/sessions", headers={"Cookie": cookie})
         self.assertEqual(status, 200)
-        self.assertEqual(json.loads(body), {"sessions": []})
+        self.assertEqual(json.loads(body)["sessions"], [])
         self.assertEqual(headers["Cache-Control"], "no-store")
         status, headers, _ = self.request("POST", "/logout", headers={"Cookie": cookie})
         self.assertEqual(status, 303)

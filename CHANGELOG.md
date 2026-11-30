@@ -2,6 +2,13 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.0.0
+
+- DeckAway installs on Windows 11 as a native PowerShell application. Existing WSL panel installs remain supported as a legacy option.
+- Settings → Local models installs pinned Qwen3.8 27B recipes on supported RTX 3090, 4090 and 5090 cards. Windows uses a native CUDA runtime, and Linux x86-64 has its own runtime. DeckAway scans model caches and offers matching files or a download. A release becomes a model source for Claude Code and Pi after a message and tool-call check.
+- Settings can install missing Windows agents, start or stop the model, and roll back to a verified release. Existing sessions retain their model and conversation. See [local model setup](docs/local-models.md) for requirements and hardware verification.
+- Local Claude Code and Pi can use SearXNG through a local Docker Engine or an existing loopback search service. Windows users can opt into Docker Desktop with the Hyper-V backend where supported.
+
 ## 1.96.2
 
 - Windows subscription limits: `/api/usage` now checks Windows agent sign-in alongside WSL so Claude, Codex, and Antigravity limits show up on Windows PCs where agents run in Windows (not WSL) — reading Claude and Codex credentials from the Windows profile (preferring the fresher token when both exist) and running Windows `agy.exe -p /usage --output-format json` via PowerShell when WSL has no signed-in Antigravity CLI.

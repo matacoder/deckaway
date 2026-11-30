@@ -64,7 +64,7 @@ function newAgentReadiness(agent,status,source){
 }
 function renderNewAgentReadiness(){
   const box=$("n_readiness"),step=$("n_agent_step");
-  if(windowsOffered()&&newRuntime==="windows"){
+  if((windowsOffered()||nativeWindows())&&newRuntime==="windows"){
     const status=windowsState.status||{};
     if(!status.ready||!WINDOWS_AGENTS.includes(newAgent)){box.hidden=true;return}
     box.hidden=false;
@@ -76,7 +76,14 @@ function renderNewAgentReadiness(){
       step.onclick=()=>{$("dlg").close();agentAction("install",newAgent,"windows")};
       return;
     }
-    if(status.signed_in&&status.signed_in[newAgent]===false){
+    const selected=$("n_source").selectedOptions[0];
+    const source=selected?.value?JSON.parse(selected.value):null;
+    if(selected?.disabled||newAgent==="pi"&&!source){
+      $("n_agent_status").textContent=tr(selected?.disabled?"Запустите установленную модель":"Для Pi подключите локальную модель");
+      step.hidden=false;step.textContent=tr("Настроить модели");step.onclick=configureSource;
+      return;
+    }
+    if(source?.kind!=="lmstudio"&&newAgent!=="pi"&&status.signed_in&&status.signed_in[newAgent]===false){
       $("n_agent_status").textContent=tr("Агенту нужен вход");
       step.hidden=false;step.textContent=tr("Войти в Windows");
       step.onclick=()=>{$("dlg").close();agentAction("login",newAgent,"windows")};
@@ -87,7 +94,7 @@ function renderNewAgentReadiness(){
   }
   box.hidden=false;
   const value=$("n_source").value,source=value?JSON.parse(value):null;
-  const ready=newAgentReadiness(newAgent,lastAg,source);
+  const ready=$("n_source").selectedOptions[0]?.disabled?{text:"Запустите установленную модель",section:"models",step:"Настроить модели"}:newAgentReadiness(newAgent,lastAg,source);
   $("n_agent_status").textContent=tr(ready.text);
   step.hidden=!ready.section;step.textContent=ready.step?tr(ready.step):"";
   step.onclick=()=>{returnToNew=true;$("dlg").close();openSettings(ready.section)};

@@ -36,6 +36,7 @@ button:active{opacity:.85}
 .help code{display:block;padding:10px 12px;border-radius:var(--r);border:1px solid var(--bd);background:var(--field);color:var(--fg2);font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;word-break:break-all;user-select:all;-webkit-user-select:all}
 </style></head><body>
 <form class="box" method="post" action="/login">
+  <input type="hidden" name="browser" value="1">
   <img class="logo" src="/icon-180.png" alt="">
   <h1>DeckAway</h1>
   <div class="err">{{ERROR}}</div>

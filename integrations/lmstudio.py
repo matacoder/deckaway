@@ -1,6 +1,7 @@
 """Private LM Studio profiles and bounded discovery: known Tailscale peers and the local network."""
 import concurrent.futures
 import copy
+import hashlib
 import http.client
 import ipaddress
 import json
@@ -38,13 +39,16 @@ def endpoint(value):
     return value.rstrip('/').removesuffix('/v1')
 
 
-def request(url, path, method='GET', body=None, key='', timeout=3):
+def request(url, path, method='GET', body=None, key='', timeout=3, *, verify=None):
     parsed = urlsplit(endpoint(url))
     connection = (http.client.HTTPSConnection if parsed.scheme == 'https' else http.client.HTTPConnection)(parsed.hostname, parsed.port, timeout=timeout)
     headers = {'Accept': 'application/json', 'Content-Type': 'application/json', 'anthropic-version': '2023-06-01'}
     if key:
         headers.update({'Authorization': 'Bearer ' + key, 'x-api-key': key})
     try:
+        if verify is not None:
+            connection.connect()
+            verify()
         connection.request(method, parsed.path.rstrip('/') + path, json.dumps(body) if body is not None else None, headers)
         response = connection.getresponse()
         if response.status != 200:
@@ -153,6 +157,26 @@ class LMStudio:
             self.profiles[identity] = p
             self.persist()
             return self.public(p)
+
+    def register_managed(self, release_id, name, url, model, key, context):
+        url = endpoint(url)
+        parsed = urlsplit(url)
+        if parsed.scheme != 'http' or parsed.hostname != '127.0.0.1' or not parsed.port or parsed.path or not key:
+            raise ValueError('Managed models require an authenticated loopback server')
+        identity = hashlib.sha256(('deckaway-local:' + release_id).encode()).hexdigest()[:24]
+        with self.lock:
+            old = self.profiles.get(identity)
+            if old and (old.get('managed_release') != release_id or old['url'] != url
+                        or [item['id'] for item in old['models']] != [model]):
+                raise ValueError('Saved local model profile differs from its release')
+            profile = dict(old or {}, id=identity, name=name, url=url, key=key, managed_release=release_id,
+                           status='online', error='', models=[dict(id=model, name=model, loaded=True,
+                               context_length=context, max_context_length=context, trained_for_tool_use=True,
+                               tool_tested=True)])
+            profiles = {**self.profiles, identity: profile}
+            private_write(self.path, profiles)
+            self.profiles = profiles
+            return identity
 
     def remove(self, identity):
         with self.lock:

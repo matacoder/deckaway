@@ -104,6 +104,24 @@ launchctl bootout gui/$(id -u)/com.agent-deck.panel; launchctl bootout gui/$(id 
 rm ~/Library/LaunchAgents/com.agent-deck.{panel,ttyd}.plist
 ```
 
+### Windows 11 x64
+
+Connect this computer to Tailscale and open Windows PowerShell as your signed-in user. Run:
+
+```powershell
+irm https://raw.githubusercontent.com/matacoder/deckaway/main/install-windows.ps1 | iex
+```
+
+The installer downloads embedded Python, psmux, and the OpenSSL build of ttyd. It verifies each runtime package before extracting it under `%LOCALAPPDATA%\DeckAway\versions`. The installer prints the panel's Tailscale address and the command to show your login. The native panel uses port 8790 when available and looks for another free port if an existing service uses it.
+
+DeckAway starts when you sign in through the **DeckAway Native** task for your Windows account. Create a PowerShell or agent session in the panel. Sessions use your Windows project folders and keep running while the panel restarts. The panel restores saved sessions after a Windows restart when their project paths and conversations are available. Its private settings and session records live under `%USERPROFILE%\.config\cc-panel`.
+
+Rerun the same command to update the native app. It stages the new runtime and returns to the previous task and settings if the new panel fails its startup check. You can set `AGENT_DECK_LANGUAGE` or `AGENT_DECK_PORT` before running the command. Set `AGENT_DECK_SOURCE` to install from a local checkout owned by your Windows account.
+
+If another device on the tailnet cannot reach the native panel, a Windows administrator can rerun the installer with `AGENT_DECK_WINDOWS_FIREWALL=1`. This adds an inbound TCP rule scoped to the panel's Tailscale address and port, the Tailscale adapter, its active firewall profile, and addresses in the tailnet range.
+
+If you already run DeckAway in WSL, the native app uses its own task, settings, and terminal sessions.
+
 ### Windows 11 (WSL2)
 
 DeckAway runs inside WSL2 (Ubuntu 24.04) with the regular Linux installer; agents work in Linux.
@@ -111,7 +129,7 @@ Requirements: Windows 11 22H2 or newer and virtualization enabled (it is on most
 **PowerShell as administrator** (Start → type *PowerShell* → *Run as administrator*) and run:
 
 ```powershell
-irm https://raw.githubusercontent.com/matacoder/deckaway/main/install-windows.ps1 | iex
+irm https://raw.githubusercontent.com/matacoder/deckaway/main/install-windows-wsl.ps1 | iex
 ```
 
 The script installs WSL (on a fresh PC it asks you to restart Windows once and run the command
@@ -129,7 +147,7 @@ $env:AGENT_DECK_LANGUAGE = 'ru'
 ```
 
 ```powershell
-irm https://raw.githubusercontent.com/matacoder/deckaway/main/install-windows.ps1 | iex
+irm https://raw.githubusercontent.com/matacoder/deckaway/main/install-windows-wsl.ps1 | iex
 ```
 
 Other options are set the same way before the command: `AGENT_DECK_PORT` (default `8790`),
@@ -237,11 +255,13 @@ Full update on Linux, including system setup:
 sudo /opt/agent-deck/update.sh
 ```
 
-Full update on Windows 11 — rerun the installer in PowerShell as administrator:
+Full update of the native Windows app — rerun the installer in Windows PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/matacoder/deckaway/main/install-windows.ps1 | iex
 ```
+
+For a WSL installation, rerun [the WSL2 installer](#windows-11-wsl2) in an administrator PowerShell window.
 
 Full update on macOS — rerun the installer:
 

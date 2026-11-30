@@ -77,3 +77,24 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  windows-native:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Windows PowerShell 5.1 runtime and harness fixtures
+        shell: powershell
+        run: |
+          python -c "import os; from pathlib import Path; from integrations import windows_harness,local_windows; d=Path(os.environ['RUNNER_TEMP']); scripts={'prepare':windows_harness.PREPARE,'harness':windows_harness.RUN_HARNESS,'inference':local_windows._SCRIPT}; [(d/('deckaway-'+name+'.ps1')).write_text(body,encoding='ascii') for name,body in scripts.items()]"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the PowerShell fixtures.' }
+          & .\tests\windows\local-inference.tests.ps1 -ScriptPath (Join-Path $env:RUNNER_TEMP 'deckaway-inference.ps1')
+          & .\tests\windows\local-harness.tests.ps1 -PreparePath (Join-Path $env:RUNNER_TEMP 'deckaway-prepare.ps1') -RunPath (Join-Path $env:RUNNER_TEMP 'deckaway-harness.ps1')
+      - name: Native Windows model inventory
+        run: python -m unittest discover -s tests/backend -p test_windows_inventory.py
+      - name: Authenticated native panel and persistent ConPTY sessions
+        shell: powershell
+        run: '& .\tests\windows\native-smoke.ps1'

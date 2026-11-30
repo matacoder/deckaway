@@ -1,4 +1,5 @@
 """Loopback-only Anthropic pass-through and text-free per-request measurements."""
+from contextlib import ExitStack, nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
 import errno
@@ -18,6 +19,7 @@ from .private_files import read_json, write_json  # noqa: F401 (read_json: impor
 
 # Large local prompts can take several minutes to prefill before the first token.
 UPSTREAM_IDLE_TIMEOUT = 600
+QWEN38_MODELS = ('qwen/qwen3.8-27b', 'qwen3.8-27b-heretic-abliterated-uncensored')
 
 IDENTITY = re.compile(r'^[0-9a-f]{24}$')
 _lock = threading.RLock()
@@ -156,6 +158,15 @@ def normalize_system_messages(payload):
     return {**payload, 'system': '\n\n'.join(instructions), 'messages': turns}
 
 
+def normalize_managed_effort(payload, profile):
+    # Claude sends Anthropic's "high"; the pinned Qwen3.8 templates expose "xhigh" above "medium".
+    config = payload.get('output_config')
+    if (profile.get('managed_release') and payload.get('model') in QWEN38_MODELS
+            and isinstance(config, dict) and config.get('effort') in ('high', 'max')):
+        return {**payload, 'output_config': {**config, 'effort': 'xhigh'}}
+    return payload
+
+
 class LoopbackHTTPServer(ThreadingHTTPServer):
     def server_bind(self):
         # HTTPServer's reverse DNS lookup can block launchd startup on macOS.
@@ -164,8 +175,9 @@ class LoopbackHTTPServer(ThreadingHTTPServer):
 
 
 class Relay:
-    def __init__(self, directory, profiles):
+    def __init__(self, directory, profiles, claim=lambda profile: nullcontext()):
         self.directory, self.profiles = Path(directory), profiles
+        self.claim = claim
         self.bindings = Bindings(directory)
         self.config = self.directory / 'model-relay.json'
         self.server = None
@@ -225,6 +237,7 @@ class Relay:
                     if not semaphore.acquire(blocking=False):
                         return self.error(503, 'Too many concurrent model requests')
                     connection = None
+                    claim = ExitStack()
                     headers_sent = False
                     streaming = False
                     live_path = None
@@ -244,9 +257,20 @@ class Relay:
                         profile = relay.profiles.get(binding['profile'])
                         if profile['url'] != binding['url']:
                             return self.error(409, 'Saved session server differs from the current profile')
+                        try:
+                            verify = claim.enter_context(relay.claim(profile))
+                        except ValueError:
+                            return self.error(503, 'This local model is unavailable; check Local models in DeckAway Settings')
                         upstream = urlsplit(binding['url'])
                         klass = http.client.HTTPSConnection if upstream.scheme == 'https' else http.client.HTTPConnection
                         connection = klass(upstream.hostname, upstream.port, timeout=UPSTREAM_IDLE_TIMEOUT)
+                        if verify is not None:
+                            connection.connect()
+                            try:
+                                # Pin the TCP connection before rechecking who owns the listener.
+                                verify()
+                            except ValueError:
+                                return self.error(503, 'This local model is unavailable; check Local models in DeckAway Settings')
                         headers = {'Content-Type':'application/json','Accept':'text/event-stream, application/json'}
                         for key in ('anthropic-version','anthropic-beta'):
                             if self.headers.get(key):
@@ -264,7 +288,7 @@ class Relay:
                                 except OSError:
                                     pass  # Telemetry must never interrupt model output.
                         publish()
-                        body = json.dumps(normalize_system_messages(payload)).encode()
+                        body = json.dumps(normalize_managed_effort(normalize_system_messages(payload), profile)).encode()
                         connection.request('POST',upstream.path.rstrip('/')+match[2],body,headers)
                         response = connection.getresponse()
                         if 300 <= response.status < 400:
@@ -314,9 +338,12 @@ class Relay:
                                 live_path.unlink(missing_ok=True)
                             except OSError:
                                 pass
-                        if connection:
-                            connection.close()
-                        semaphore.release()
+                        try:
+                            if connection:
+                                connection.close()
+                        finally:
+                            claim.close()
+                            semaphore.release()
 
             try:
                 self.server = LoopbackHTTPServer(('127.0.0.1',port),Handler)

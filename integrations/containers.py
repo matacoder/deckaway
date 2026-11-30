@@ -30,6 +30,8 @@ SOCKET = re.compile(r'[0-9a-f]{24}\.sock\Z')
 
 
 def engine_paths(home, environ, skip):
+    if os.name == 'nt':
+        return []  # The Unix socket tunnel does not address Windows named pipes.
     runtime = environ.get('XDG_RUNTIME_DIR') or f'/run/user/{os.getuid()}'
     host = environ.get('DOCKER_HOST', '')
     found = [host[7:]] if host.startswith('unix://') else []
@@ -41,6 +43,8 @@ def engine_paths(home, environ, skip):
 
 def start_command(home, environ, run, platform=sys.platform):
     """How this computer's own Docker is started without a password, or None when the panel cannot."""
+    if platform == 'win32':
+        return None
     if platform == 'darwin':
         for app in ('Docker', 'OrbStack'):
             if any((Path(root) / (app + '.app')).is_dir() for root in ('/Applications', Path(home) / 'Applications')):
@@ -453,6 +457,8 @@ class Containers:
 
     # ----- background -----
     def start(self):
+        if os.name == 'nt':
+            return
         with self.lock:
             if self.started:
                 return

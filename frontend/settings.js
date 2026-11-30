@@ -15,7 +15,7 @@ async function saveSessionName({request,input,button,dialog,refresh,notify}){
 
 async function refreshModelCatalog(request){
   const current=await request("/api/lmstudio");
-  await Promise.allSettled((current.profiles||[]).map(profile=>request("/api/lm_probe",{id:profile.id})));
+  await Promise.allSettled((current.profiles||[]).filter(profile=>!profile.managed_release).map(profile=>request("/api/lm_probe",{id:profile.id})));
   return request("/api/lmstudio");
 }
 

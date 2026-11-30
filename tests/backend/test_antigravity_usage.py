@@ -85,6 +85,7 @@ class AntigravityUsageTests(PanelCase):
 
             with patch.object(W, 'in_wsl', return_value=True), \
                  patch('integrations.agents.executable', return_value=None), \
+                 patch.object(self.panel, 'agent_status', return_value={'installed': False, 'logged_in': False}), \
                  patch.object(self.panel, 'http_json', side_effect=fake_http):
                 data = self.panel.usage()
             self.assertEqual(data['claude']['windows'][0]['percent'], 25)

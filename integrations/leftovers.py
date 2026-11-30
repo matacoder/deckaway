@@ -28,6 +28,8 @@ def seconds(etime):
 
 def processes(run):
     """This user's processes: pid -> ppid, resident KB, age in seconds, command line."""
+    if os.name == 'nt':
+        return {}  # POSIX environment probes cannot identify detached Windows processes.
     output = run(['ps', '-axww', '-o', 'pid=,ppid=,uid=,rss=,etime=,command='])
     uid, found = os.getuid(), {}
     for line in output.splitlines():
@@ -165,6 +167,8 @@ class Leftovers:
         threading.Thread(target=self.finish, args=(targets, time.monotonic()), daemon=True).start()
 
     def finish(self, targets, since):
+        if os.name == 'nt':
+            return
         self.sleep(TERM_WAIT)
         # A pid can be taken again in the meantime: only a process at least as old as the one signalled is it.
         waited = time.monotonic() - since

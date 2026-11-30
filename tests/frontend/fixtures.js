@@ -50,6 +50,8 @@ const test = base.extend({
       revision: 'fixture-version', sends: [], uploads: [], sendError: null,
       uploadError: null, sendGate: null, navigations: 0, usage: {},
       version: { version: '0.1.0', update: false, can_update: true, job: { phase: 'idle' } },
+      localInference:{recipes:[],state:{active:null,previous:null,running:false,releases:[],job:null},harnesses:{}},
+      localInventory:{supported:false,reason:'nvidia_unavailable',gpus:[],candidates:[]},localActions:[],
       lmstudio:{available:true,profiles:[],discovery:{phase:"idle",results:[]}},lmActions:[],newSessions:[],updates: [], updateError: null, kimiConfig: {configured: false, model: "k3"}, kimiSaves: [],
       telegramConfig:{available:true,configured:false,paired:false,enabled:true},telegramSaves:[],
       board: {}, boardRequests: [], quiets: [],
@@ -96,6 +98,13 @@ const test = base.extend({
           app.navigations++;
           const language=(await page.context().cookies(url.toString())).find(x=>x.name==='cc_lang')?.value||app.language;
           return route.fulfill({ contentType: 'text/html', body: renderLocalized(html.replace('__PANEL_REVISION__', app.revision),language,app.catalogs[language]) });
+        case '/api/local_inference': return json(app.localInference);
+        case '/api/local_inventory': return json({inventory:app.localInventory});
+        case '/api/local_install': case '/api/local_start': case '/api/local_stop': case '/api/local_rollback':
+        case '/api/local_harnesses': {
+          app.localActions.push({path:url.pathname,data:route.request().postDataJSON()});
+          return json({ok:true,state:app.localInference.state,harnesses:app.localInference.harnesses});
+        }
         case '/api/lmstudio': return json(app.lmstudio);
         case '/api/lm_save': case '/api/lm_probe': case '/api/lm_test': case '/api/lm_benchmark': case '/api/lm_remove': case '/api/lm_discover': { const data=route.request().postDataJSON();app.lmActions.push({path:url.pathname,data});return json({profile:app.lmstudio.profiles[0],result:{ok:true},discovery:app.lmstudio.discovery}); }
         case '/api/locales': return json({languages:languages.map(({code,name})=>({code,name}))});

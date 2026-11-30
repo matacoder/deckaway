@@ -7,9 +7,22 @@ const files={session:null,listing:null,file:null,seq:0,error:"",path:"",picking:
 function formatSize(bytes){
   return bytes<1024?bytes+" B":bytes<1048576?(bytes/1024).toFixed(1)+" KB":(bytes/1048576).toFixed(1)+" MB";
 }
-function joinFilePath(dir,name){return dir==="/"?"/"+name:dir+"/"+name}
+function nativeDrivePath(path){return /^[A-Za-z]:[\\/]/.test(path||"")}
+function joinFilePath(dir,name){
+  if(nativeDrivePath(dir))return dir.replace(/[\\/]+$/,"")+"\\"+name;
+  return dir==="/"?"/"+name:dir+"/"+name;
+}
+function fileBasename(path){return path.split(nativeDrivePath(path)?/[\\/]/:/\//).pop()}
+function fileParentPath(path){
+  if(nativeDrivePath(path)){
+    const parent=path.replace(/[\\/][^\\/]*$/,"");
+    return parent.length===2?parent+"\\":parent;
+  }
+  return path.replace(/\/[^/]*$/,"")||"/";
+}
 function displayFilePath(path,home){
   if(path==="windows-drives")return "";
+  if(nativeDrivePath(path))return path.replace(/\//g,"\\");
   if(/^\/mnt\/([a-z])(\/.*)?$/i.test(path||"")){
     const m=/^\/mnt\/([a-z])(\/.*)?$/i.exec(path);
     return m[1].toUpperCase()+":"+(m[2]||"\\").replace(/\//g,"\\");
@@ -21,6 +34,12 @@ function breadcrumbParts(listing,translate){
   const path=listing.path||"/",home=listing.home||"",win=listing.runtime==="windows";
   const drivesLabel=typeof translate==="function"?translate("Диски"):(typeof tr==="function"?tr("Диски"):"Диски");
   if(path==="windows-drives")return [[drivesLabel,"windows-drives"]];
+  if(nativeDrivePath(path)){
+    const root=path.slice(0,1).toUpperCase()+":\\";
+    const rest=path.slice(3).split(/[\\/]/).filter(Boolean);
+    const prefix=win?[[drivesLabel,"windows-drives"],[root,root]]:[[root,root]];
+    return [...prefix,...rest.map((name,i)=>[name,root+rest.slice(0,i+1).join("\\")])];
+  }
   const drive=/^\/mnt\/([a-z])(\/.*)?$/i.exec(path);
   if(drive){
     const root="/mnt/"+drive[1].toLowerCase(),label=drive[1].toUpperCase()+":\\";
@@ -81,7 +100,7 @@ async function openFile(path,session){
     files.file=preview?{path:data.path,preview:previewBlob(data)}:{...data,saved:data.content,isNew:false,rendered:isMarkdown(data.path)};
     // Opened from the screen before any folder was listed: its own folder, without closing the file.
     if(!files.listing){
-      const listing=await api("/api/files?name="+encodeURIComponent(files.session)+"&path="+encodeURIComponent(data.path.replace(/\/[^/]*$/,"")),null,false,{timeout:60000});
+      const listing=await api("/api/files?name="+encodeURIComponent(files.session)+"&path="+encodeURIComponent(fileParentPath(data.path)),null,false,{timeout:60000});
       if(seq!==files.seq)return;
       files.listing=listing;
     }
@@ -241,7 +260,7 @@ async function fetchPicked(paths){
   const out=[];let next=0,done=0;
   const worker=async()=>{
     while(next<paths.length){
-      const index=next++,path=paths[index],name=path.split("/").pop();
+      const index=next++,path=paths[index],name=fileBasename(path);
       const r=await fetch(activePath("/api/download?path="+encodeURIComponent(path)),{cache:"no-store"});
       if(!r.ok){let message="";try{message=(await r.json()).error}catch(e){}throw new Error(message||tr("Не удалось скачать файл"))}
       out[index]=new File([await r.blob()],name,{type:shareType(name)});
@@ -279,7 +298,7 @@ async function downloadPicked(){
 // Files open for reading: wrapped lines with numbers, selectable without the keyboard popping up and the
 // layout jumping. Editing is a separate step, and a new file starts in it.
 function renderEditor(box,listing){
-  const file=files.file,name=file.path.split("/").pop();
+  const file=files.file,name=fileBasename(file.path);
   const head=el("div","files-path",fileButton(tr("К папке"),"files-up",leaveFile,"arrow-up"),el("code","",displayFilePath(file.path,listing.home)));
   if(!file.isNew&&typeof canOpenLocalFolder==="function"&&canOpenLocalFolder()){
     head.append(fileButton(tr("Показать в папке"),"files-up files-open-local",()=>openLocalFolder(file.path),"external"));
@@ -338,7 +357,7 @@ function renderReader(box,head,file){
 }
 // Images show here; a PDF opens from a link, a direct tap, so no popup blocker stands in the way.
 function renderPreview(box,head,file){
-  const name=file.path.split("/").pop(),{type,url,size}=file.preview;
+  const name=fileBasename(file.path),{type,url,size}=file.preview;
   box.append(head);
   if(type.startsWith("image/")){const img=el("img","files-image");img.src=url;img.alt=name;box.append(el("div","files-view files-picture",img))}
   else box.append(el("p","files-empty",tr("PDF-документ · {0}",[formatSize(size)])));
@@ -366,7 +385,7 @@ function fileMatches(text,taken=[]){
 // A Markdown file opens in the file viewer instead, where it is read rendered and can be commented on.
 function fileLink(session,path,runs,from,to,folder=false){
   const read=isMarkdown(path),link=el("a","file-link");link.href="#";
-  link.title=folder===true?tr("Открыть папку")+" "+path:folder?path:tr(read?"Открыть файл {0}":"Скачать файл {0}",[path.split("/").pop()]);
+  link.title=folder===true?tr("Открыть папку")+" "+path:folder?path:tr(read?"Открыть файл {0}":"Скачать файл {0}",[fileBasename(path)]);
   appendStyledRange(link,runs,from,to);
   link.onclick=event=>{
     event.preventDefault();
@@ -394,7 +413,7 @@ const downloading=new Set();
 async function downloadFile(session,path){
   const url=activePath("/api/download?"+(session?"name="+encodeURIComponent(session)+"&":"")+"path="+encodeURIComponent(path));
   if(downloading.has(url))return;
-  const name=path.split("/").pop();
+  const name=fileBasename(path);
   downloading.add(url);toast(tr("Скачиваю файл {0}…",[name]),"info");
   try{
     const r=await fetch(url,{cache:"no-store"});

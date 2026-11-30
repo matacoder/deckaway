@@ -320,16 +320,17 @@ def launch(mode, args):
 
 
 def local_context(directory, binding):
-    """Context window LM Studio actually loaded for the bound model."""
+    """Context window loaded for the bound model."""
     from integrations.lmstudio import LMStudio, models
     profile = LMStudio(directory).get(binding['profile'])
     if profile['url'] != binding['url']:
         return None
     found = []
-    try:
-        found = models(profile['url'], profile.get('key', ''))
-    except (OSError, ValueError, http.client.HTTPException):
-        pass  # An unreachable server keeps the window seen at the last profile check.
+    if not profile.get('managed_release'):
+        try:
+            found = models(profile['url'], profile.get('key', ''))
+        except (OSError, ValueError, http.client.HTTPException):
+            pass  # An unreachable server keeps the window seen at the last profile check.
     for model in found + profile.get('models', []):
         size = model.get('context_length') if isinstance(model, dict) and model.get('id') == binding['model'] else None
         if type(size) is int and size > 0:
@@ -352,11 +353,11 @@ def launch_provider(identity, model, args):
     os.execve(binary, [binary, *provider_args(KIMI_TOOLS), *args], environment(provider, model, os.environ))
 
 
-def launch_local(identity, args):
+def launch_local(identity, args, search=''):
     here = Path(__file__).resolve().parent
     if (here.parent / 'integrations').is_dir():
         sys.path.insert(0, str(here.parent))
-    from integrations.relay import Bindings, read_json
+    from integrations.relay import Bindings, private_write, read_json
     directory = Path(os.path.expanduser('~/.config/cc-panel/integrations'))
     binding = Bindings(directory).get(identity)
     relay = read_json(directory / 'model-relay.json', {})
@@ -391,6 +392,11 @@ def launch_local(identity, args):
     for tier in ('FABLE','OPUS','SONNET','HAIKU'):
         env['ANTHROPIC_DEFAULT_'+tier+'_MODEL'] = model
     tuning = provider_args(LOCAL_TOOLS, local_context(directory, binding))
+    if search:
+        from integrations.local_search import mcp_command
+        mcp = directory / 'model-search' / (identity + '.json')
+        private_write(mcp, {'mcpServers': {'deckaway-search': mcp_command(search)}})
+        tuning += ['--strict-mcp-config', '--mcp-config', str(mcp)]
     os.execve(binary, [binary, '--model', model, *tuning, *args], env)
 
 
@@ -405,16 +411,23 @@ if __name__ == "__main__":
             parser = argparse.ArgumentParser()
             parser.add_argument('--session-id', required=True)
             parser.add_argument('--deck-resume', action='store_true')
+            parser.add_argument('--deck-search', default='')
             parser.add_argument('--name')
             options = parser.parse_args(sys.argv[3:])
-            binary, args, env = prepare_local(Path.home()/'.config/cc-panel/integrations', sys.argv[2], options.session_id, options.deck_resume, options.name)
+            directory = Path.home() / '.config/cc-panel/integrations'
+            binary, args, env = prepare_local(directory, sys.argv[2], options.session_id, options.deck_resume,
+                                              options.name, search=options.deck_search)
             os.execve(binary, args, env)
         except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
             print('Could not start Pi; check local profile, relay and saved conversation', file=sys.stderr)
             sys.exit(1)
     elif len(sys.argv) > 2 and sys.argv[1] == 'claude-local':
         try:
-            launch_local(sys.argv[2], sys.argv[3:])
+            args = sys.argv[3:]
+            search = ''
+            if len(args) >= 2 and args[0] == '--deck-search':
+                search, args = args[1], args[2:]
+            launch_local(sys.argv[2], args, search=search)
         except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
             print('Could not start local model; check profile, relay and Claude Code installation', file=sys.stderr)
             sys.exit(1)

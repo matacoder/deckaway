@@ -53,17 +53,17 @@ One command on a Linux server. [macOS, Windows, Docker, SteamOS](#install-anywhe
 |---|---|
 | **Linux server** (Ubuntu, Debian, Raspberry Pi OS 64-bit) | `curl -fsSL https://raw.githubusercontent.com/matacoder/deckaway/main/get.sh \| sudo bash` |
 | **macOS**, without sudo | `curl -fsSL https://raw.githubusercontent.com/matacoder/deckaway/main/get.sh \| bash` |
-| **Windows 11**, PowerShell as administrator | `irm https://raw.githubusercontent.com/matacoder/deckaway/main/install-windows.ps1 \| iex` |
+| **Windows 11 x64**, Windows PowerShell | `irm https://raw.githubusercontent.com/matacoder/deckaway/main/install-windows.ps1 \| iex` |
 | **Docker** | `git clone https://github.com/matacoder/deckaway.git && cd deckaway && docker compose up -d --build` |
 | **SteamOS** | `git clone https://github.com/matacoder/deckaway.git ~/agent-deck && ~/agent-deck/install-steamos.sh` |
 
-The installer prints the address, login and password last. Closed the window? The sign-in page ("Where are the login and password?") gives the command that prints them again on that computer. Then:
+The installer prints the address and how to get the login and password. Closed the window? The sign-in page ("Where are the login and password?") gives the command that prints them again on that computer. Then:
 
 1. Open the address and log in.
 2. Sign in to your agents in **Settings → Agents**.
 3. On a phone, add the page to the Home Screen.
 
-On Windows DeckAway runs in WSL, and an agent can also run in Windows itself: choose **Windows** in a new session (or **Move to Windows** in the session menu) to start the Windows build of Claude Code or Codex in PowerShell, in a folder of your Windows user, without administrator rights. To have them run as administrator (no UAC prompt, full access to services, scheduled tasks and `HKLM`), run the installer with `$env:AGENT_DECK_WINDOWS_ADMIN = '1'` set first.
+On Windows 11 x64, sign in to Tailscale first. DeckAway runs under your Windows account and opens PowerShell sessions on your Windows drives. If you want a Linux environment for your agents, use the separate [WSL2 installer](docs/install.md#windows-11-wsl2).
 
 Your own domain with HTTPS, a Russian interface from the first launch, memory limits and the other options:
 [Installing and updating](docs/install.md).

@@ -16,6 +16,7 @@ PLATFORMS = {
     'linux-aarch64': ('50.0.2', ('manylinux2014_aarch64',)),
     'darwin-arm64': ('50.0.2', ('macosx_11_0_arm64', 'universal2')),
     'darwin-x86_64': ('48.0.1', ('x86_64', 'universal2')),
+    'win32-x86_64': ('50.0.2', ('win_amd64',)),
 }
 CFFI, PYCPARSER, TYPING = '2.1.1', '3.0', '4.15.0'
 
@@ -61,10 +62,11 @@ def main():
     for key, (version, platforms) in PLATFORMS.items():
         crypto = release('cryptography', version)
         system = key.split('-')[0]
-        crypto_file = stable_abi([f for f in crypto if ('macosx' in f['filename']) == (system == 'darwin')], platforms)
+        crypto_platforms = [f for f in crypto if (system != 'darwin' or 'macosx' in f['filename'])]
+        crypto_file = stable_abi(crypto_platforms, platforms)
         for python in PYTHONS:
-            cffi_files = [f for f in cffi if f'-cp{python}-cp{python}-' in f['filename'] and ('macosx' in f['filename']) == (system == 'darwin')]
-            wheels = [crypto_file, pick_platform(cffi_files, f'cp{python}', platforms if system == 'linux' else ('arm64',) if key.endswith('arm64') else ('x86_64',)), pick(pycparser, 'py3-none-any')]
+            cffi_files = [f for f in cffi if f'-cp{python}-cp{python}-' in f['filename'] and (system != 'darwin' or 'macosx' in f['filename'])]
+            wheels = [crypto_file, pick_platform(cffi_files, f'cp{python}', platforms if system != 'darwin' else ('arm64',) if key.endswith('arm64') else ('x86_64',)), pick(pycparser, 'py3-none-any')]
             if python == '310':
                 wheels.append(pick(typing, 'py3-none-any'))
             lock[f'cp{python}-{key}'] = wheels

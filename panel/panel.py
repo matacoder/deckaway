@@ -8,6 +8,7 @@
 """
 import base64
 import binascii
+from contextlib import contextmanager, nullcontext
 import dataclasses
 import gzip
 import hashlib
@@ -21,6 +22,7 @@ import shlex
 import select
 import signal
 import socket
+import ssl
 import sqlite3
 import urllib.request
 import urllib.error
@@ -65,13 +67,17 @@ def usable_bind_host(host, run=subprocess.run):
     return host
 
 
+NATIVE_WINDOWS = os.name == "nt"
+native_terminal = None
+
 BIND_HOST = usable_bind_host(os.environ.get("BIND_HOST", "127.0.0.1"))
 BIND_PORT = int(os.environ.get("BIND_PORT", "8790"))
 PANEL_USER = os.environ.get("PANEL_USER", "dev")
 PANEL_PASSWORD = os.environ["PANEL_PASSWORD"]
-TTYD_SOCK = os.environ.get("TTYD_SOCK", f"/run/user/{os.getuid()}/cc-ttyd.sock")
+TTYD_SOCK = None if NATIVE_WINDOWS else os.environ.get("TTYD_SOCK", f"/run/user/{os.getuid()}/cc-ttyd.sock")
 PROJECTS = os.path.expanduser(os.environ.get("PROJECTS_DIR", "~/dev"))
-TMUX_COMMAND = ["tmux"] + (["-L", os.environ["TMUX_SOCKET_NAME"]] if os.environ.get("TMUX_SOCKET_NAME") else [])
+TMUX_COMMAND = [os.environ.get("AGENT_DECK_PSMUX", "psmux.exe") if NATIVE_WINDOWS else "tmux"] + (["-L", os.environ["TMUX_SOCKET_NAME"]] if os.environ.get("TMUX_SOCKET_NAME") else [])
+TMUX_PROCESS = {"creationflags": subprocess.CREATE_NO_WINDOW} if NATIVE_WINDOWS else {}
 PREFIX = "cc-"
 NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 PROJ_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$")
@@ -143,6 +149,11 @@ gateway = Gateway(lambda: remote_decks)  # Looked up on each call: the service c
 _lmstudio = None
 _model_relay = None
 _lm_lock = threading.RLock()
+_local_inference, _local_service_lock = None, threading.Lock()
+_local_switch_lock = threading.RLock()
+_local_requests = {}
+_local_harness_lock = threading.Lock()
+_local_search, _local_search_lock = None, threading.Lock()
 
 
 _providers, _providers_lock = None, threading.Lock()
@@ -199,8 +210,121 @@ def model_service():
         if _lmstudio is None:
             directory = os.path.expanduser('~/.config/cc-panel/integrations')
             _lmstudio = LMStudio(directory)
-            _model_relay = Relay(directory, _lmstudio)
+            _model_relay = Relay(directory, _lmstudio, claim=model_request)
     return _lmstudio
+
+
+def local_model_platform():
+    from integrations.windows import in_wsl
+    return 'windows' if NATIVE_WINDOWS or in_wsl() else 'linux'
+
+
+def local_model_service():
+    global _local_inference
+    with _local_service_lock:
+        if _local_inference is None:
+            directory = os.path.expanduser('~/.config/cc-panel/local-inference')
+            options = {'switch_lock': _local_switch_lock}
+            if local_model_platform() == 'windows':
+                from integrations.local_windows import WindowsLocalInference as Manager
+                options['windows'] = windows_service()
+            else:
+                from integrations.local_inference import LocalInference as Manager
+            _local_inference = Manager(directory, register_local_model, model_profile_in_use, **options)
+        return _local_inference
+
+
+def local_search_service():
+    global _local_search
+    from integrations.local_search import LocalSearch
+    with _local_search_lock:
+        if _local_search is None:
+            _local_search = LocalSearch(os.path.expanduser('~/.config/cc-panel/local-search'))
+        return _local_search
+
+
+def action_install_docker_desktop(data):
+    from integrations.local_search import docker_desktop_command
+    if not NATIVE_WINDOWS:
+        raise ValueError('Docker Desktop is installed from native Windows')
+    docker = local_search_service().status()['docker']
+    if docker['installed']:
+        raise ValueError('Docker Desktop is already installed')
+    if not docker['hyper_v']:
+        raise ValueError('Docker Desktop needs a Windows edition with Hyper-V for this setup')
+    name = 'install-docker-desktop'
+    with _local_harness_lock:
+        if not session_exists(name):
+            run_in_session(name, docker_desktop_command())
+    return {'session': name}
+
+
+def register_local_model(release_id, name, url, model, key, context):
+    return model_service().register_managed(release_id, name, url, model, key, context)
+
+
+def model_profile_in_use(identity):
+    with _local_switch_lock:
+        return bool(_local_requests.get(identity)) or any(
+            isinstance(source := session.get('source'), dict) and source.get('profile') == identity
+            for session in list_sessions() + list((load_state().get('sessions') or {}).values()))
+
+
+def local_profile_available(profile):
+    if not profile.get('managed_release'):
+        return True
+    try:
+        return local_model_service().available(profile['id'], managed=True)
+    except (ImportError, OSError, ValueError):
+        return False
+
+
+@contextmanager
+def model_request(profile):
+    if not profile.get('managed_release'):
+        yield
+        return
+    def verify():
+        if not local_profile_available(profile):
+            raise ValueError('Start the installed model in Settings → Local models')
+
+    identity = profile['id']
+    with _local_switch_lock:
+        verify()
+        _local_requests[identity] = _local_requests.get(identity, 0) + 1
+    try:
+        yield verify
+    finally:
+        with _local_switch_lock:
+            if _local_requests[identity] == 1:
+                del _local_requests[identity]
+            else:
+                _local_requests[identity] -= 1
+
+
+def model_profiles():
+    status = model_service().status()
+    if not any(profile.get('managed_release') for profile in status['profiles']):
+        return status
+    try:
+        local = local_model_service().status()
+    except (ImportError, OSError, ValueError):
+        local = {}
+    releases = {release['profile_id']: release['id'] for release in local.get('releases', [])}
+    status['profiles'] = [profile for profile in status['profiles']
+                          if not profile.get('managed_release') or profile['id'] in releases]
+    for profile in status['profiles']:
+        if profile.get('managed_release'):
+            online = local['running'] and releases[profile['id']] == local['active']
+            profile['status'] = 'online' if online else 'offline'
+    return status
+
+
+def restore_local_model():
+    try:
+        local_model_service().restore()
+    except (ImportError, OSError, ValueError) as error:
+        print(f'Local model could not be restored: {type(error).__name__}', flush=True)
 
 
 def saved_source(name):
@@ -211,7 +335,7 @@ def saved_source(name):
         return {"kind":"invalid"}
 
 
-def session_source(data, agent):
+def session_source(data, agent, runtime=None):
     source = data.get('source')
     if source is None:
         if agent == 'pi':
@@ -242,41 +366,66 @@ def session_source(data, agent):
         service = model_service()
         profile = service.get(source.get('profile'))
         model = source.get('model')
+        if not local_profile_available(profile):
+            raise ValueError('Start the installed model in Settings → Local models')
         models = profile.get('models', [])
         if not isinstance(model, str) or not any(m['id'] == model for m in models):
             raise ValueError('Select a model from the LM Studio profile')
-        if agent == 'pi':
+        if runtime == 'windows':
+            if agent not in (windows_service().status().get('agents') or []):
+                raise ValueError('Install the selected agent in Windows first')
+        elif agent == 'pi':
             from integrations.pi import executable
             if not executable():
                 raise ValueError('Install Pi first')
         elif not kimi_config.executable('claude-kimi'):
             raise ValueError('Install Claude Code first')
         binding = _model_relay.bindings.create(profile, model)
+        label = ('DeckAway · ' if profile.get('managed_release') else 'LM Studio · ') + profile['name']
         return {'kind':'lmstudio','profile':profile['id'],'model':model,'binding':binding,
-                'label':'LM Studio · '+profile['name']+' · '+model}
+                'label':label+' · '+model}
     raise ValueError('This model source is not compatible with the selected agent')
 
 
 def action_lm_save(data):
     service = model_service()
     identity = data.get('id')
-    if identity:
-        old = service.get(identity)
-        from integrations.lmstudio import endpoint
-        if endpoint(data.get('url', '')) != old['url']:
-            if any((session.get('source') or {}).get('profile') == identity for session in list_sessions() + list(load_state().get('sessions', {}).values())):
+    with _local_switch_lock:
+        if identity:
+            old = service.get(identity)
+            if old.get('managed_release'):
+                raise ValueError('Manage this model in Settings → Local models')
+            from integrations.lmstudio import endpoint
+            if endpoint(data.get('url', '')) != old['url'] and model_profile_in_use(identity):
                 raise ValueError('Close sessions using this profile before changing its address; add a separate profile instead')
-    return {'profile': service.save(data)}
+        return {'profile': service.save(data)}
 
 
 def action_lm_remove(data):
     identity = data.get('id')
-    for session in list_sessions() + list(load_state().get("sessions", {}).values()):
-        source = session.get('source') or {}
-        if source.get('profile') == identity:
+    with _local_switch_lock:
+        service = model_service()
+        if service.get(identity).get('managed_release'):
+            raise ValueError('Manage this model in Settings → Local models')
+        if model_profile_in_use(identity):
             raise ValueError('Close sessions using this LM Studio profile before removing it')
-    model_service().remove(identity)
-    return {'lmstudio': model_service().status()}
+        service.remove(identity)
+    return {'lmstudio': model_profiles()}
+
+
+def action_lm_check(action, data):
+    service = model_service()
+    profile = service.get(data.get('id'))
+    if profile.get('managed_release'):
+        if action != 'probe':
+            raise ValueError('Manage this model in Settings → Local models')
+        # The release owns its tool verification and context metadata.
+        public = service.public(profile)
+        public['status'] = 'online' if local_profile_available(profile) else 'offline'
+        return {'profile': public}
+    if action == 'probe':
+        return {'profile': service.probe(profile['id'])}
+    return getattr(service, action)(data)
 
 
 try:
@@ -490,7 +639,7 @@ os.makedirs(project_directory.get(), exist_ok=True)
 
 
 def tmux(*args, check=True):
-    r = subprocess.run([*TMUX_COMMAND, *args], capture_output=True, text=True, timeout=10, input="")
+    r = subprocess.run([*TMUX_COMMAND, *args], capture_output=True, encoding="utf-8", errors="replace", timeout=10, input="", **TMUX_PROCESS)
     if check and r.returncode:
         raise RuntimeError(r.stderr.strip() or f"tmux {args[0]} failed")
     return r.stdout
@@ -499,7 +648,7 @@ def tmux(*args, check=True):
 def session_exists(name):
     if not isinstance(name, str) or not NAME_RE.fullmatch(name):
         return False
-    return subprocess.run([*TMUX_COMMAND, "has-session", "-t", f"={PREFIX}{name}:"], capture_output=True, timeout=10, input=b"").returncode == 0
+    return subprocess.run([*TMUX_COMMAND, "has-session", "-t", f"={PREFIX}{name}:"], capture_output=True, timeout=10, input=b"", **TMUX_PROCESS).returncode == 0
 
 
 def opt(name, key):
@@ -550,8 +699,13 @@ def list_sessions(preview_name=None, preview_revision=None, question_metadata=Fa
         title = owner_title(name, title) or (auto if named else "")
         group = session_group(path)
         agent = agent or "claude"
-        screen = (lambda target=f"={sname}:": tmux("capture-pane", "-p", "-t", target, check=False)) if cli_agents.noisy_activity(agent) else None
-        activity = session_activity().shown((name, created), size, int(activity or 0), time.time(), screen=screen)
+        screen = lambda target=f"={sname}:": tmux("capture-pane", "-p", "-t", target, check=False)
+        now = time.time()
+        if NATIVE_WINDOWS:
+            activity = session_activity().observed((name, created), size, int(created or 0), now, screen)
+        else:
+            activity = session_activity().shown((name, created), size, int(activity or 0), now,
+                                                screen=screen if cli_agents.noisy_activity(agent) else None)
         item = {
             "name": name, "title": title or name, "created": int(created or 0), "attached": int(attached or 0),
             "activity": activity, "group": group, "agent": agent,
@@ -614,6 +768,7 @@ AGENTS = {
     "shell": ("Терминал", set(), ""),
 }
 SHELLS = {"bash", "zsh", "sh", "fish", "dash"}
+WINDOWS_SHELLS = {"powershell", "pwsh", "cmd"}
 # "init": how some WSL builds name a process started through interop.
 WINDOWS_PROGRAMS = {"powershell.exe", "claude.exe", "codex.exe", "agy.exe", "antigravity.exe", "init"}
 # Claude Code itself, whatever serves its model: one conversation format, one way to start and continue.
@@ -640,6 +795,12 @@ VERSION_NAME = re.compile(r'\d+\.\d+\.\d+[\w.+-]{0,24}')
 
 
 def is_running(agent, cmd, runtime=''):
+    if NATIVE_WINDOWS:
+        cmd = os.path.basename(cmd).lower().removesuffix(".exe")
+        if agent == "shell":
+            return cmd not in WINDOWS_SHELLS
+        return agent != "" and (cmd in AGENTS.get(agent, AGENTS["shell"])[1] or
+                (agent in CLAUDE_FAMILY and (cmd == "node" or VERSION_NAME.fullmatch(cmd) is not None)))
     if runtime == 'windows':
         # Through WSL the pane shows the Windows program started in it: PowerShell, the agent inside it.
         return agent != 'shell' and cmd in WINDOWS_PROGRAMS
@@ -650,6 +811,50 @@ def is_running(agent, cmd, runtime=''):
     # An agent this version does not know (a session left by a newer one) reads as a plain terminal.
     names = AGENTS.get(agent, AGENTS["shell"])[1]
     return cmd in names or ('claude' in names and VERSION_NAME.fullmatch(cmd) is not None)
+
+
+class ModelNotReady(ValueError):
+    """A managed model session can resume after its runtime becomes ready."""
+
+
+def bound_model_profile(source, *, resume=False):
+    service = model_service()
+    binding = _model_relay.bindings.get(source.get('binding'))
+    profile = service.get(binding['profile'])
+    if binding['profile'] != source.get('profile') or binding['model'] != source.get('model') or binding['url'] != profile['url']:
+        raise ValueError('Saved model binding differs from its profile')
+    if resume and profile.get('managed_release'):
+        # On Windows a process can own a listening port before it is answering model requests.
+        # Read the job before an availability probe, which can itself be slow during startup.
+        try:
+            status = local_model_service().status()
+        except (ImportError, OSError, ValueError):
+            status = {}
+        job = status.get('job') or {}
+        if not status.get('running') or (job.get('state') == 'running' and job.get('action') in ('start', 'restore')):
+            raise ModelNotReady('Start the installed model in Settings → Local models')
+    if not local_profile_available(profile):
+        raise ModelNotReady('Start the installed model in Settings → Local models')
+    if _model_relay.server is None:
+        raise ValueError('Local model relay is unavailable; restart the panel')
+    return profile
+
+
+def windows_agent_cmd(agent, path, sid, resume, skip, source=None):
+    windows = windows_service()
+    if source is None:
+        return windows.command(agent, path, sid, resume, skip)
+    if not isinstance(source, dict) or source.get('kind') != 'lmstudio' or agent not in ('claude', 'pi'):
+        raise ValueError('This model source is not compatible with the selected Windows agent')
+    from integrations.windows_harness import command
+    profile = bound_model_profile(source, resume=resume)
+    model = next((item for item in profile.get('models', []) if item['id'] == source['model']), None)
+    if model is None:
+        raise ValueError('Saved local model is unavailable')
+    context = model.get('context_length') or model.get('max_context_length')
+    search = local_search_service().selected_url() if NATIVE_WINDOWS else ''
+    return command(windows, _model_relay.directory, agent, path, sid, resume, skip, source['binding'],
+                   source['model'], context, search=search)
 
 
 def agent_cmd(agent, sid=None, resume=False, skip=False, name=None, source=None):
@@ -668,14 +873,10 @@ def agent_cmd(agent, sid=None, resume=False, skip=False, name=None, source=None)
     flag = AGENTS[agent][2] if skip else ""
     launcher = ""
     if source and source.get('kind') == 'lmstudio':
-        model_service()
-        binding = _model_relay.bindings.get(source.get('binding'))
-        profile = model_service().get(binding['profile'])
-        if binding['profile'] != source.get('profile') or binding['model'] != source.get('model') or binding['url'] != profile['url']:
-            raise ValueError('Saved model binding differs from its profile')
-        if _model_relay.server is None:
-            raise ValueError('Local model relay is unavailable; restart the panel')
+        bound_model_profile(source, resume=resume)
         launcher = shlex.join([sys.executable, os.path.join(HERE, 'session_hook.py'), 'pi-local' if agent == 'pi' else 'claude-local', source['binding']])
+        if search := local_search_service().selected_url():
+            launcher += ' --deck-search ' + shlex.quote(search)
     elif agent == "claude-provider":
         from integrations.providers import IDENTITY, MODEL
         if not IDENTITY.match(str(source.get('provider'))) or not MODEL.match(str(source.get('model'))):
@@ -779,6 +980,11 @@ def process_exists(pid):
 
 def stop_children(name):
     """Terminate whatever runs in the pane's shell (normally claude)."""
+    if NATIVE_WINDOWS:
+        # psmux verifies the pane's original process identity before ending its owned process tree.
+        from integrations.windows_native import powershell_argv
+        tmux("respawn-pane", "-k", "-t", f"={PREFIX}{name}:", "-c", session_folder(name), "--", *powershell_argv())
+        return
     shell = int(tmux("display-message", "-p", "-t", f"={PREFIX}{name}:", "#{pane_pid}").strip())
     kids = subprocess.run(["pgrep", "-P", str(shell)], capture_output=True, text=True, timeout=10, input="").stdout.split()
     pids = [int(p) for p in kids]
@@ -823,6 +1029,9 @@ def resolve_path(d, name):
         if not isinstance(raw, str) or not raw.strip() or "\x00" in raw:
             raise ValueError("неверный путь проекта")
         raw = normalize_fs_path(raw.strip())
+        if NATIVE_WINDOWS:
+            from integrations.files import _resolve
+            raw = str(_resolve(str(home), raw)[1])
         expanded = str(home) if raw == "~" else str(home / raw[2:]) if raw.startswith("~/") else os.path.expanduser(raw)
         if not os.path.isabs(expanded):
             raise ValueError("укажите полный путь к папке (начинающийся с / или ~)")
@@ -861,14 +1070,20 @@ def resolve_path(d, name):
 
 
 def create_session(name, path, agent, skip, sid=None, command=None, source=None):
-    tmux("new-session", "-d", "-s", f"{PREFIX}{name}", "-c", path, "-x", "200", "-y", "50")
+    pane = []
+    if NATIVE_WINDOWS:
+        from integrations.windows_native import powershell_argv
+        pane = ["--", *powershell_argv(command)]
+    tmux("new-session", "-d", "-s", f"{PREFIX}{name}", "-c", path, "-x", "200", "-y", "50", *pane)
+    if NATIVE_WINDOWS:
+        tmux("set-option", "-t", f"={PREFIX}{name}:", "@cc_runtime", "windows")
     tmux("set-option", "-t", f"={PREFIX}{name}:", "@cc_agent", agent)
     tmux("set-option", "-t", f"={PREFIX}{name}:", "@cc_skip", "1" if skip else "0")
     if sid:
         tmux("set-option", "-t", f"={PREFIX}{name}:", "@cc_sid", sid)
     if source:
         tmux('set-option', '-t', f'={PREFIX}{name}:', '@cc_source', json.dumps(source, separators=(',',':')))
-    if command:
+    if command and not NATIVE_WINDOWS:
         time.sleep(0.5)
         type_line(name, command)
 
@@ -896,26 +1111,29 @@ def action_new(d):
 
 
 def _action_new(d, name, agent):
-    if d.get('runtime') == 'windows':
+    if NATIVE_WINDOWS or d.get('runtime') == 'windows':
         return new_windows_session(d, name, agent)
     path = resolve_path(d, name)
     skip = bool(d.get("skip")) and agent not in ("shell", "pi")
     sid = str(uuid.uuid4()) if agent in (*CLAUDE_FAMILY, "pi") or cli_agents.keeps_id(agent) else None
     choice = containers_choice(d.get('containers')) if agent != 'shell' else None
-    source = session_source(d, agent)
-    if source and source.get('kind') == 'kimi' and agent == 'claude':
-        agent = 'claude-kimi'
-    if source and source.get('kind') == 'provider':
-        agent = 'claude-provider'
-    if source is None:
-        create_session(name, path, agent, skip, sid, with_containers(agent_cmd(agent, sid, False, skip, name), choice))
-    else:
-        try:
-            create_session(name, path, agent, skip, sid, with_containers(agent_cmd(agent, sid, False, skip, name, source), choice), source)
-        except Exception:
-            if source.get('binding'):
-                _model_relay.bindings.remove(source['binding'])
-            raise
+    selected = d.get('source')
+    guard = _local_switch_lock if isinstance(selected, dict) and selected.get('kind') == 'lmstudio' else nullcontext()
+    with guard:
+        source = session_source(d, agent)
+        if source and source.get('kind') == 'kimi' and agent == 'claude':
+            agent = 'claude-kimi'
+        if source and source.get('kind') == 'provider':
+            agent = 'claude-provider'
+        if source is None:
+            create_session(name, path, agent, skip, sid, with_containers(agent_cmd(agent, sid, False, skip, name), choice))
+        else:
+            try:
+                create_session(name, path, agent, skip, sid, with_containers(agent_cmd(agent, sid, False, skip, name, source), choice), source)
+            except Exception:
+                if source.get('binding'):
+                    _model_relay.bindings.remove(source['binding'])
+                raise
     if choice:
         tmux('set-option', '-t', f'={PREFIX}{name}:', '@cc_containers', choice)
     if agent != 'shell':  # A terminal has no agent command to carry the choice.
@@ -924,16 +1142,30 @@ def _action_new(d, name, agent):
 
 
 def new_windows_session(d, name, agent, sid=None):
-    """A session whose agent runs in Windows, in a folder inside the Windows user's own."""
+    """Start a Windows agent with its own conversation and, if selected, an exact local model."""
     from integrations.windows import AGENTS as WINDOWS_AGENTS
-    if agent not in WINDOWS_AGENTS or d.get('source'):
-        raise ValueError('В Windows запускаются только Claude, Codex, Antigravity и терминал')
+    selected = d.get('source')
+    if agent not in WINDOWS_AGENTS or (selected is not None and
+            (not isinstance(selected, dict) or selected.get('kind') not in ('default', 'lmstudio'))):
+        raise ValueError('This model source is not compatible with the selected Windows agent')
     service = windows_service()
-    path = service.folder(d.get('windows_path'))
-    skip = bool(d.get('skip')) and agent != 'shell'
-    sid = sid or (str(uuid.uuid4()) if agent == 'claude' else None)
-    create_session(name, path, agent, skip, sid, service.command(agent, path, sid, False, skip))
-    tmux('set-option', '-t', f'={PREFIX}{name}:', '@cc_runtime', 'windows')
+    path = (resolve_path(d, name) if NATIVE_WINDOWS and not d.get('windows_path')
+            else service.folder(d.get('windows_path')))
+    skip = bool(d.get('skip')) and agent not in ('shell', 'pi')
+    sid = sid or (str(uuid.uuid4()) if agent in ('claude', 'pi') else None)
+    guard = _local_switch_lock if selected and selected.get('kind') == 'lmstudio' else nullcontext()
+    with guard:
+        source = session_source(d, agent, runtime='windows')
+        if source is None:
+            create_session(name, path, agent, skip, sid, windows_agent_cmd(agent, path, sid, False, skip))
+        else:
+            try:
+                create_session(name, path, agent, skip, sid, windows_agent_cmd(agent, path, sid, False, skip, source), source)
+            except Exception:
+                _model_relay.bindings.remove(source['binding'])
+                raise
+        if not NATIVE_WINDOWS:
+            tmux('set-option', '-t', f'={PREFIX}{name}:', '@cc_runtime', 'windows')
     return {'name': name}
 
 
@@ -946,12 +1178,14 @@ WHERE = {'windows': 'in Windows (PowerShell)', 'wsl': 'in Linux (WSL)'}
 def action_session_move(d):
     """The same work in a new session on the other side: Windows itself or WSL. Agents cannot carry a
     conversation between the two, so the new one gets the old one's summary; the old session is left as is."""
+    if NATIVE_WINDOWS:
+        raise ValueError('This DeckAway installation runs Windows sessions')
     from integrations.windows import AGENTS as WINDOWS_AGENTS
     name, runtime = d.get('name', ''), d.get('runtime')
     if not session_exists(name) or runtime not in WHERE:
         raise ValueError('нет такой сессии')
     agent, before = opt(name, '@cc_agent') or 'claude', 'windows' if opt(name, '@cc_runtime') == 'windows' else 'wsl'
-    if agent not in WINDOWS_AGENTS or before == runtime:
+    if agent not in WINDOWS_AGENTS or agent == 'pi' or before == runtime or (saved_source(name) or {}).get('kind') == 'lmstudio':
         raise ValueError('Эту сессию нельзя перенести')
     folder = tmux('display-message', '-p', '-t', f'={PREFIX}{name}:', '#{pane_current_path}').strip()
     with session_creation_lock:
@@ -1052,9 +1286,10 @@ def action_restart(d):
         cmd = with_containers(agent_cmd(agent, sid, not new, skip, name, source), opt(name, '@cc_containers'))
     path = tmux("display-message", "-p", "-t", target, "#{pane_current_path}").strip()
     if windows:
-        cmd = windows_service().command(agent, path, sid, not new and agent != 'shell', skip)
-    shell = tmux("show-options", "-gv", "default-shell").strip() or "/bin/sh"
-    stop_children(name)
+        cmd = windows_agent_cmd(agent, path, sid, not new and agent != 'shell', skip, source)
+    if not NATIVE_WINDOWS:
+        shell = tmux("show-options", "-gv", "default-shell").strip() or "/bin/sh"
+        stop_children(name)
     tmux("set-option", "-t", target, "-u", "@cc_slept", check=False)
     if new and agent != "shell":
         if sid:
@@ -1063,6 +1298,10 @@ def action_restart(d):
             tmux("set-option", "-t", f"={PREFIX}{name}:", "-u", "@cc_sid")
         if windows:
             tmux("set-option", "-t", f"={PREFIX}{name}:", "@cc_since", str(int(time.time())))
+    if NATIVE_WINDOWS:
+        from integrations.windows_native import powershell_argv
+        tmux("respawn-pane", "-k", "-t", target, "-c", path, "--", *powershell_argv(cmd))
+        return
     # A killed TUI can leave mouse reporting and queued input in the old PTY.
     # Respawning resets tmux's terminal modes and runs the command directly,
     # so mouse reports cannot become part of the agent's shell command.
@@ -1075,20 +1314,34 @@ def action_restart(d):
         note_containers(name, opt(name, '@cc_containers'))
 
 
+def kill_terminal_session(name):
+    # psmux routes a session-only target to its exact registry entry. Its server-side
+    # kill handler compares that target verbatim with the session name.
+    target = f"={PREFIX}{name}" if NATIVE_WINDOWS else f"={PREFIX}{name}:"
+    tmux("kill-session", "-t", target)
+
+
 def action_kill(d):
     name = d.get("name", "")
     if session_exists(name):
         source = saved_source(name)
-        panes = set(tmux("list-panes", "-s", "-t", f"={PREFIX}{name}:", "-F", "#{pane_id}", check=False).split())
-        tmux("kill-session", "-t", f"={PREFIX}{name}:")
-        # What the session sent to the background (servers, emulators, test runs) goes with it.
-        threading.Thread(target=stop_session_leftovers, args=(panes,), daemon=True).start()
+        if NATIVE_WINDOWS:
+            with state_lock:
+                kill_terminal_session(name)
+                state = load_state()
+                if state.get("sessions", {}).pop(name, None) is not None:
+                    save_state(state)
+        else:
+            panes = set(tmux("list-panes", "-s", "-t", f"={PREFIX}{name}:", "-F", "#{pane_id}", check=False).split())
+            kill_terminal_session(name)
+            # What the session sent to the background (servers, emulators, test runs) goes with it.
+            threading.Thread(target=stop_session_leftovers, args=(panes,), daemon=True).start()
         if source and source.get("kind") == "lmstudio":
             model_service()
             _model_relay.bindings.remove(source.get("binding"))
     if isinstance(name, str) and NAME_RE.fullmatch(name):
         shutil.rmtree(os.path.join(UPLOAD_DIR, name), ignore_errors=True)
-        if windows_service().home():
+        if not NATIVE_WINDOWS and windows_service().home():
             from integrations.windows import uploads_root
             shutil.rmtree(os.path.join(uploads_root(windows_service().home()), name), ignore_errors=True)
         schedule_service().forget(name)  # A new session with this name must not inherit waiting prompts.
@@ -1166,7 +1419,10 @@ def session_held(name):
 
 def resumable(session):
     try:
-        return bool(agent_cmd(session['agent'], session.get('sid'), True, session.get('skip'), source=saved_source(session['name'])))
+        source = saved_source(session['name'])
+        if session.get('runtime') == 'windows' and source and source.get('kind') == 'lmstudio':
+            return bool(valid_sid(session.get('sid')) and bound_model_profile(source, resume=True))
+        return bool(agent_cmd(session['agent'], session.get('sid'), True, session.get('skip'), source=source))
     except (ValueError, KeyError):
         return False
 
@@ -1218,6 +1474,8 @@ def stop_session_leftovers(panes):
 
 
 def leftovers_payload():
+    if NATIVE_WINDOWS:
+        return {'processes': []}
     data = leftovers_service().payload()
     for item in data['processes']:
         item['session'] = item['session'].removeprefix(PREFIX)
@@ -1387,6 +1645,8 @@ def attachment_paths(name, attachments):
 
 
 def windows_attachments(name, paths):
+    if NATIVE_WINDOWS:
+        return paths
     from integrations.windows import share
     home = windows_service().status().get("home")
     if not home:
@@ -1405,7 +1665,7 @@ INCOMING_RE = re.compile(r'\.incoming-[0-9a-f]{32}')
 def cleanup_uploads(max_age=7 * 86400):
     """Keep sent images long enough for deferred agent reads, but not forever."""
     home = windows_service().home()
-    if home:
+    if home and not NATIVE_WINDOWS:
         from integrations.windows import uploads_root
         cleanup_folder(uploads_root(home), max_age)
     cleanup_folder(UPLOAD_DIR, max_age)
@@ -1453,15 +1713,24 @@ def paste_to_tmux(name, text, bracketed=True):
         # Repeated: removing one marker must not join its neighbours into a new one ("\x1b[20\x1b[201~1~").
         while "\x1b[200~" in text or "\x1b[201~" in text:
             text = text.replace("\x1b[200~", "").replace("\x1b[201~", "")
-    payload = "\x1b[200~" + text + "\x1b[201~" if bracketed else text
-    result = subprocess.run([*TMUX_COMMAND, "load-buffer", "-b", buffer, "-"], input=payload,
-                            text=True, capture_output=True, timeout=10)
+    payload = "\x1b[200~" + text + "\x1b[201~" if bracketed and not NATIVE_WINDOWS else text
+    # psmux keeps named buffers on the target session's own server.
+    target = f"={PREFIX}{name}:"
+    route = ["-t", target] if NATIVE_WINDOWS else []
+    options = {} if NATIVE_WINDOWS else {"encoding": "utf-8", "errors": "replace"}
+    result = subprocess.run([*TMUX_COMMAND, *route, "load-buffer", "-b", buffer, "-"],
+                            input=payload.encode("utf-8") if NATIVE_WINDOWS else payload,
+                            capture_output=True, timeout=10, **options, **TMUX_PROCESS)
     if result.returncode:
-        raise RuntimeError(result.stderr.strip() or "не удалось подготовить ввод")
+        raise RuntimeError("Could not prepare terminal input")
     try:
-        tmux("paste-buffer", "-d", "-b", buffer, "-t", f"={PREFIX}{name}:", "-r", *(["-S"] if paste_raw else []))
+        flags = ["-S"] if paste_raw else []
+        if NATIVE_WINDOWS and bracketed:
+            # Let psmux deliver brackets using the Windows console mode requested by the pane.
+            flags.append("-p")
+        tmux("paste-buffer", "-d", "-b", buffer, "-t", target, "-r", *flags)
     finally:
-        tmux("delete-buffer", "-b", buffer, check=False)
+        tmux(*route, "delete-buffer", "-b", buffer, check=False)
     time.sleep(0.2)
 
 
@@ -1606,19 +1875,23 @@ GH_LOGIN_CMD = ("gh auth login --hostname github.com --git-protocol https --web"
 
 
 def action_github_login(d):
-    run_in_session("github-login", GH_LOGIN_CMD)
+    command = GH_LOGIN_CMD
+    if NATIVE_WINDOWS:
+        command = ("gh auth login --hostname github.com --git-protocol https --web; "
+                   "if ($LASTEXITCODE -eq 0) { gh auth setup-git }")
+    run_in_session("github-login", command)
 
 
 def run_in_session(name, command):
     """(Re)create a utility session in $HOME and run a command in it."""
     if session_exists(name):
-        tmux("kill-session", "-t", f"={PREFIX}{name}:")
+        kill_terminal_session(name)
     create_session(name, os.path.expanduser("~"), "shell", False, command=command)
 
 
 def action_agent_install(d):
     agent = d.get("agent")
-    if d.get("runtime") == "windows":
+    if NATIVE_WINDOWS or d.get("runtime") == "windows":
         service = windows_service()
         cmd = service.install_command(agent)
         service.invalidate()
@@ -1631,9 +1904,72 @@ def action_agent_install(d):
     run_in_session(f"install-{agent}", f"{INSTALLERS[agent]} && echo && echo '✅ {AGENTS[agent][0]} установлен/обновлён. Сессию можно закрыть.'")
 
 
+def local_harnesses():
+    windows = local_model_platform() == 'windows'
+    if windows:
+        agents = windows_service().status().get('agents') or []
+        installed = {agent: agent in agents for agent in ('claude', 'pi')}
+    else:
+        from integrations.pi import executable
+        claude = os.path.expanduser('~/.local/bin/claude')
+        installed = {'claude': (os.path.isfile(claude) and os.access(claude, os.X_OK)) or bool(shutil.which('claude')),
+                     'pi': bool(executable())}
+    prefix = 'install-win-' if windows else 'install-'
+    return {agent: {'installed': ready, 'session': prefix + agent if not ready and session_exists(prefix + agent) else ''}
+            for agent, ready in installed.items()}
+
+
+def action_local_harnesses(data):
+    with _local_harness_lock:
+        windows = local_model_platform() == 'windows'
+        for agent, status in local_harnesses().items():
+            if not status['installed'] and not status['session']:
+                request = {'agent': agent}
+                if windows:
+                    request['runtime'] = 'windows'
+                action_agent_install(request)
+        return {'harnesses': local_harnesses()}
+
+
+def local_model_status():
+    from integrations.local_recipes import recipes
+    platform = local_model_platform()
+    return {'platform': platform, 'native': NATIVE_WINDOWS, 'recipes': recipes(platform),
+            'state': local_model_service().status(), 'harnesses': local_harnesses(),
+            'search': local_search_service().status()}
+
+
+def local_scan_roots(data):
+    from integrations.model_inventory import MAX_CUSTOM_ROOTS
+    roots = data.get('roots', [])
+    if (not isinstance(roots, list) or len(roots) > MAX_CUSTOM_ROOTS
+            or any(not isinstance(path, str) or '\0' in path for path in roots)):
+        raise ValueError('Provide up to eight model directory paths')
+    return roots
+
+
+def action_local_inventory(data):
+    return {'inventory': local_model_service().scan(local_scan_roots(data))}
+
+
+def action_local_install(data):
+    harnesses = data.get('harnesses', False)
+    if type(harnesses) is not bool:
+        raise ValueError('Invalid agent installation setting')
+    result = {'state': local_model_service().install(data.get('recipe_id'), data.get('gpu_id', ''),
+              data.get('candidate_id', ''), local_scan_roots(data))}
+    if harnesses:
+        try:
+            result.update(action_local_harnesses({}))
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            print(f'Local agent installers could not start: {type(error).__name__}', flush=True)
+            result['harness_error'] = 'Could not start the local agent installers'
+    return result
+
+
 def action_agent_login(d):
     agent = d.get("agent")
-    if d.get("runtime") == "windows":
+    if NATIVE_WINDOWS or d.get("runtime") == "windows":
         service = windows_service()
         cmd = service.login_command(agent)
         service.invalidate()
@@ -2016,9 +2352,19 @@ ACTIONS = {
     'project_directory': lambda d: {'directory': project_directory.save(d.get('directory'))},
     'windows_project_directory': action_windows_project_directory,
     'lm_save': action_lm_save,
-    'lm_probe': lambda d: {'profile':model_service().probe(d.get('id'))},
-    'lm_test': lambda d: model_service().test(d),
-    'lm_benchmark': lambda d: model_service().benchmark(d),
+    'lm_probe': lambda d: action_lm_check('probe', d),
+    'lm_test': lambda d: action_lm_check('test', d),
+    'lm_benchmark': lambda d: action_lm_check('benchmark', d),
+    'local_inventory': action_local_inventory,
+    'local_install': action_local_install,
+    'local_start': lambda d: {'state': local_model_service().start()},
+    'local_stop': lambda d: {'state': local_model_service().stop()},
+    'local_rollback': lambda d: {'state': local_model_service().rollback()},
+    'local_harnesses': action_local_harnesses,
+    'local_search_probe': lambda d: {'search': local_search_service().probe()},
+    'local_search_install': lambda d: {'search': local_search_service().install()},
+    'local_search_stop': lambda d: {'search': local_search_service().stop()},
+    'local_search_docker': action_install_docker_desktop,
     'lm_discover': lambda d: {'discovery':model_service().discover(d)},
     'lm_remove': action_lm_remove,
     "kimi_config": lambda d: {"kimi": kimi_config.save(d)}, "provider_save": action_provider_save, "provider_remove": action_provider_remove, "agent_install": action_agent_install, "agent_login": action_agent_login, "github_login": action_github_login, "new": action_new, "restart": action_restart, "kill": action_kill, "send": action_send, "upload": action_upload, "update": action_update, "discard_upload": action_discard_upload,
@@ -2748,7 +3094,9 @@ def session_folder(name):
     if not isinstance(name, str) or not NAME_RE.fullmatch(name) or not session_exists(name):
         raise ValueError("сессия не найдена")
     folder = tmux("display-message", "-p", "-t", f"={PREFIX}{name}:", "#{session_path}", check=False).strip()
-    if opt(name, "@cc_runtime") == "windows":
+    if NATIVE_WINDOWS:
+        folder = tmux("display-message", "-p", "-t", f"={PREFIX}{name}:", "#{pane_current_path}", check=False).strip()
+    elif opt(name, "@cc_runtime") == "windows":
         if not folder.startswith("/mnt/"):
             pane = tmux("display-message", "-p", "-t", f"={PREFIX}{name}:", "#{pane_current_path}", check=False).strip()
             folder = pane if pane.startswith("/mnt/") else (windows_home_dir() or folder)
@@ -2777,19 +3125,25 @@ def normalize_fs_path(path):
     return path
 
 
-def file_extra_roots(path=None):
-    home = windows_service().home()
-    if not home and isinstance(path, str) and path.startswith("/mnt/"):
-        home = windows_service().status().get("home")
-    return (home,) if home else ()
+def file_private_roots():
+    if NATIVE_WINDOWS:
+        return ()  # files._private reads the Windows process's own LOCALAPPDATA.
+    from integrations import files, windows
+    if not windows.in_wsl():
+        return ()
+    status = windows_service().status()
+    local = status.get('local_app_data')
+    if not local and status.get('home'):
+        local = os.path.join(status['home'], 'AppData', 'Local')
+    return files.windows_private_roots(local)
 
 
 def files_payload(query):
     from integrations import files
     name = query.get("name", [""])[0]
     raw = query.get("path", [""])[0]
-    win_session = is_windows_session(name)
-    win_home = windows_home_dir() if win_session else None
+    win_session = NATIVE_WINDOWS or is_windows_session(name)
+    win_home = os.path.expanduser("~") if NATIVE_WINDOWS else windows_home_dir() if win_session else None
     if raw == files.WINDOWS_DRIVES:
         return file_errors(lambda: files.windows_drives(os.path.expanduser("~"), win_home or windows_home_dir()))
     path = normalize_fs_path(raw) if raw else session_folder(name)
@@ -2797,26 +3151,26 @@ def files_payload(query):
         match = re.match(r"^(/mnt/[a-z]/Users/[^/]+)(?:/|\Z)", path, re.I)
         if match:
             win_home = match.group(1)
-    return file_errors(lambda: files.listing(os.path.expanduser("~"), path, extra_roots=file_extra_roots(path),
+    return file_errors(lambda: files.listing(os.path.expanduser("~"), path, private_roots=file_private_roots(),
                                              display_home=win_home, windows_mode=win_session))
 
 
 def file_payload(query):
     from integrations import files
     path = screen_path(query)
-    return file_errors(lambda: files.read_text(os.path.expanduser("~"), path, extra_roots=file_extra_roots(path)))
+    return file_errors(lambda: files.read_text(os.path.expanduser("~"), path, private_roots=file_private_roots()))
 
 
 def file_preview_payload(query):
     from integrations import files
     path = normalize_fs_path(query.get("path", [""])[0])
-    return file_errors(lambda: files.read_preview(os.path.expanduser("~"), path, extra_roots=file_extra_roots(path)))
+    return file_errors(lambda: files.read_preview(os.path.expanduser("~"), path, private_roots=file_private_roots()))
 
 
 def download_file(query):
     from integrations import files
     path = screen_path(query)
-    return file_errors(lambda: files.read_download(os.path.expanduser("~"), path, extra_roots=file_extra_roots(path)))
+    return file_errors(lambda: files.read_download(os.path.expanduser("~"), path, private_roots=file_private_roots()))
 
 
 def screen_path(query):
@@ -2852,26 +3206,28 @@ def action_file_save(d):
         raise ValueError("Неверная версия файла")
     path = normalize_fs_path(d.get("path"))
     return file_errors(lambda: files.save_text(os.path.expanduser("~"), path, d.get("content"), expected,
-                                               extra_roots=file_extra_roots(path)))
+                                               private_roots=file_private_roots()))
 
 
 def action_file_mkdir(d):
     from integrations import files
     path = normalize_fs_path(d.get("path"))
-    return file_errors(lambda: files.make_dir(os.path.expanduser("~"), path))
+    return file_errors(lambda: files.make_dir(os.path.expanduser("~"), path, private_roots=file_private_roots()))
 
 
 def action_open_folder(d):
     from integrations import local_open
     raw = d.get("path")
     path = normalize_fs_path(raw) if isinstance(raw, str) and raw.strip() else session_folder(d.get("name", ""))
-    return file_errors(lambda: local_open.open_path(os.path.expanduser("~"), path))
+    private = file_private_roots()
+    options = {'private_roots': private} if private else {}
+    return file_errors(lambda: local_open.open_path(os.path.expanduser("~"), path, **options))
 
 
 def host_capabilities():
     from integrations import local_open, windows
     wsl = windows.in_wsl()
-    platform = "macos" if sys.platform == "darwin" else ("wsl" if wsl else "linux")
+    platform = "windows" if NATIVE_WINDOWS else "macos" if sys.platform == "darwin" else "wsl" if wsl else "linux"
     return {"platform": platform, "wsl": wsl, "can_open_folder": local_open.supported()}
 
 
@@ -3122,7 +3478,8 @@ def grouping_chain():
     if kimi_config.read().get("key"):
         chain.append(grouping_model("kimi"))
     try:
-        local = [f"lmstudio:{p['id']}:{m['id']}" for p in model_service().status().get("profiles", []) for m in p.get("models") or []]
+        local = [f"lmstudio:{p['id']}:{m['id']}" for p in model_profiles().get("profiles", [])
+                 if not p.get('managed_release') or p['status'] == 'online' for m in p.get("models") or []]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         local = []
     if local:
@@ -3154,10 +3511,12 @@ def grouping_model(choice):
     def complete(prompt):
         # Grouping needs no reasoning; on a local machine thinking is the difference between seconds and
         # many minutes. LM Studio turns it off with reasoning_effort "none" (ignored by other models).
-        answer = lmstudio.request(profile["url"], "/v1/chat/completions", "POST",
-                                  {"model": model, "temperature": 0.2, "reasoning_effort": "none",
-                                   "messages": [{"role": "user", "content": prompt}]},
-                                  key=profile.get("key", ""), timeout=LOCAL_GROUP_TIMEOUT)
+        with model_request(profile) as verify:
+            options = {'verify': verify} if verify is not None else {}
+            answer = lmstudio.request(profile["url"], "/v1/chat/completions", "POST",
+                                      {"model": model, "temperature": 0.2, "reasoning_effort": "none",
+                                       "messages": [{"role": "user", "content": prompt}]},
+                                      key=profile.get("key", ""), timeout=LOCAL_GROUP_TIMEOUT, **options)
         return ((answer.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
     return {"label": f"{model} · {profile.get('name', 'LM Studio')}", "complete": complete}
 
@@ -3204,10 +3563,13 @@ ACTIONS.update(file_save=action_file_save, file_mkdir=action_file_mkdir, open_fo
 class PanelHTTPServer(ThreadingHTTPServer):
     # The default of 5 makes macOS reset connections when a gateway relays a phone's burst of requests.
     request_queue_size = 128
+    allow_reuse_address = not NATIVE_WINDOWS
 
     def server_bind(self):
         # HTTPServer normally reverse-resolves the bind address here. On macOS
         # this can block startup (including update recovery) waiting on DNS.
+        if NATIVE_WINDOWS:
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
 
@@ -3284,8 +3646,25 @@ class Handler(BaseHTTPRequestHandler):
                 return value.strip()
         return None
 
+    def browser_cookie_name(self):
+        # Cookies are scoped to the host. The native app and WSL panel can use different ports on it.
+        return f"{COOKIE}_{BIND_PORT}" if NATIVE_WINDOWS else COOKIE
+
+    def sign_in_cookie(self, browser=False):
+        name = self.browser_cookie_name() if browser else COOKIE
+        secure = "; Secure" if self.is_https() else ""
+        return f"{name}={make_token()}; Path=/; Max-Age={COOKIE_DAYS * 86400}; HttpOnly; SameSite=Lax{secure}"
+
+    def authenticated_token(self):
+        if NATIVE_WINDOWS:
+            browser = self.cookie(self.browser_cookie_name())
+            if token_valid(browser):
+                return browser
+        service = self.cookie(COOKIE)
+        return service if token_valid(service) else None
+
     def authorized(self):
-        if token_valid(self.cookie(COOKIE)):
+        if self.authenticated_token():
             return True
         if self.path.startswith("/api/") or self.path.startswith("/t") or self.path.startswith("/deck/"):
             self.send_json(401, {"error": "login required"})
@@ -3345,8 +3724,7 @@ class Handler(BaseHTTPRequestHandler):
             time.sleep(1)
             return self.login_page("Неверный логин или пароль", user if isinstance(user, str) else "")
         release_login(ip)
-        secure = "; Secure" if self.is_https() else ""
-        self.redirect("/", f"{COOKIE}={make_token()}; Path=/; Max-Age={COOKIE_DAYS * 86400}; HttpOnly; SameSite=Lax{secure}")
+        self.redirect("/", self.sign_in_cookie(browser=form.get("browser") == ["1"]))
 
     def here(self):
         from integrations import here
@@ -3378,7 +3756,7 @@ class Handler(BaseHTTPRequestHandler):
         return self.keyless_login(lambda data: all(isinstance(data.get(k), str) for k in ('id', 'nonce', 'proof'))
                                   and pairs.accept(data['id'], data['nonce'], data['proof']))
 
-    def keyless_login(self, accept):
+    def keyless_login(self, accept, *, browser=False):
         """A sign-in by something other than the password, under the same limit on attempts."""
         ip = self.client_ip()
         try:
@@ -3403,8 +3781,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(body)))
-        secure = "; Secure" if self.is_https() else ""
-        self.send_header('Set-Cookie', f'{COOKIE}={make_token()}; Path=/; Max-Age={COOKIE_DAYS * 86400}; HttpOnly; SameSite=Lax{secure}')
+        self.send_header('Set-Cookie', self.sign_in_cookie(browser=browser))
         self.end_headers()
         self.wfile.write(body)
 
@@ -3755,9 +4132,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, server_info())
         if self.path == "/api/agents":
             return self.send_json(200, {**{a: agent_status(a) for a in (*INSTALLERS, "claude-kimi")}, "kimi_config": kimi_config.status(), "providers": provider_store().public()})
+        if self.path == '/api/local_inference':
+            try:
+                return self.send_json(200, local_model_status())
+            except (ImportError, ValueError, OSError) as error:
+                self.log_failure(error)
+                return self.send_json(503, {'error': 'Local model settings are unavailable'})
         if self.path == '/api/lmstudio':
             try:
-                return self.send_json(200, model_service().status())
+                return self.send_json(200, model_profiles())
             except (ValueError, OSError):
                 return self.send_json(200, {'available':False,'profiles':[],'discovery':{'phase':'idle','results':[]}})
         if self.path == "/api/integrations":
@@ -3792,19 +4175,19 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == '/api/pair_login':
             return self.pair_login()
         if self.path == '/api/direct_login':
-            return self.keyless_login(lambda data: direct_links.redeem(data.get('token')))
+            return self.keyless_login(lambda data: direct_links.redeem(data.get('token')), browser=True)
         if self.path == "/logout":
             if not self.same_origin():
                 self.close_connection = True
                 return self.send_json(403, {"error": "неверный источник запроса"})
             try:
                 # Only the signed-in owner ends the links: anyone who reaches the port can call this.
-                if token_valid(self.cookie(COOKIE)):
+                if token := self.authenticated_token():
                     revoke_terminal_links()
-                    end_sign_in(self.cookie(COOKIE))
+                    end_sign_in(token)
             except (OSError, ValueError):
                 pass  # Logging out must work even when the settings folder is read-only.
-            return self.redirect("/login", f"{COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
+            return self.redirect("/login", f"{self.browser_cookie_name()}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
         if not self.authorized():
             return
         if self.path.startswith('/deck/'):
@@ -4022,12 +4405,19 @@ class Handler(BaseHTTPRequestHandler):
         if not terminal_query_ok(self.path):
             self.close_connection = True
             return self.send_json(400, {"error": "в ссылке на терминал может быть только имя сессии"})
-        backend = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        backend = None
         try:
-            backend.connect(TTYD_SOCK)
-        except OSError as e:
-            backend.close()
-            return self.send_json(502, {"error": f"ttyd unavailable: {e}"})
+            if NATIVE_WINDOWS:
+                if native_terminal is None:
+                    raise OSError("native terminal was not started")
+                backend = native_terminal()
+            else:
+                backend = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                backend.connect(TTYD_SOCK)
+        except OSError as error:
+            if backend is not None:
+                backend.close()
+            return self.send_json(502, {"error": f"ttyd unavailable ({type(error).__name__})"})
         lines = [f"{self.command} {self.path} HTTP/1.1"]
         for k, v in self.headers.items():
             if k.lower() in ("authorization",) or (not upgrade and k.lower() == "connection"):
@@ -4043,7 +4433,10 @@ class Handler(BaseHTTPRequestHandler):
         head = b"" if not upgrade else None
         try:
             while True:
-                readable, _, _ = select.select(socks, [], [], 300)
+                pending = isinstance(backend, ssl.SSLSocket) and backend.pending()
+                readable, _, _ = select.select(socks, [], [], 0 if pending else 300)
+                if pending and backend not in readable:
+                    readable.append(backend)
                 if not readable:
                     break
                 for s in readable:
@@ -4081,6 +4474,7 @@ PAGE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html
 
 # ---- persistence: survive tmux/server restarts -------------------------------------------
 STATE_FILE = os.path.expanduser("~/.config/cc-panel/sessions.json")
+_native_state_loaded = False
 state_lock = threading.Lock()
 
 
@@ -4149,16 +4543,18 @@ def restore_session(name, info):
     if not os.path.isdir(path):
         print(f"restore {name}: path {path!r} is gone, skipped", flush=True)
         return
+    sid, skip, agent = info.get("sid"), bool(info.get("skip")), info.get("agent") or "claude"
+    source, choice = info.get("source"), info.get("containers") if isinstance(info.get("containers"), str) else None
     if info.get("runtime") == "windows":
         windows_service().status()  # The Windows home folder, where this agent's conversation is found.
         return restore_windows_session(name, path, info)
-    sid, skip, agent = info.get("sid"), bool(info.get("skip")), info.get("agent") or "claude"
-    source, choice = info.get("source"), info.get("containers") if isinstance(info.get("containers"), str) else None
     try:
         if source is not None and (not isinstance(source, dict) or source.get("kind") not in SOURCE_KINDS):
             raise ValueError("Invalid saved model source")
         # The agent comes back with the Docker it had: the session's own choice, else this computer's default.
         resume = with_containers(agent_cmd(agent, sid, True, skip, source=source), choice) if info.get("running") else None
+    except ModelNotReady:
+        raise  # Keep the saved conversation pending for the next state sync.
     except (ValueError, KeyError) as error:  # KeyError: an agent this version does not know.
         print(f"restore {name}: {error}; shell only", flush=True)
         resume = None
@@ -4186,15 +4582,21 @@ def restore_titles(name, info):
 
 def restore_windows_session(name, path, info):
     sid, skip, agent = info.get("sid"), bool(info.get("skip")), info.get("agent") or "claude"
+    source = info.get('source')
     try:
-        resume = windows_service().command(agent, path, sid, agent != "shell", skip) if info.get("running") or agent == "shell" else None
-    except ValueError as error:
+        resume = windows_agent_cmd(agent, path, sid, agent != "shell", skip, source) if info.get("running") or agent == "shell" else None
+    except ModelNotReady:
+        raise  # Keep the saved conversation pending for the next state sync.
+    except (ValueError, KeyError) as error:
         print(f"restore {name}: {error}; shell only", flush=True)
         resume = None
-    create_session(name, path, agent, skip, sid, resume)
+    if source is None:
+        create_session(name, path, agent, skip, sid, resume)
+    else:
+        create_session(name, path, agent, skip, sid, resume, source)
     tmux('set-option', '-t', f'={PREFIX}{name}:', '@cc_runtime', 'windows')
     restore_titles(name, info)
-    print(f"restored {name} ({agent} in Windows{', resumed' if resume else ', shell only'})", flush=True)
+    print(f"restored {name} ({agent}{', resumed' if resume else ', shell only'})", flush=True)
 
 
 def containers_ready():
@@ -4207,13 +4609,16 @@ def containers_ready():
 
 def sync_state():
     """Save live sessions; if the tmux server changed (reboot/crash), recreate the saved ones."""
+    global _native_state_loaded
     with state_lock:
-        pid = tmux_server_pid()
+        # psmux keeps one server per session. Reconcile saved sessions once at panel startup,
+        # then save the live set even when the last session is closed.
+        pid = "windows-native" if NATIVE_WINDOWS else tmux_server_pid()
         if not pid:
             return
         state = load_state()
         pending = {}
-        if state.get("server_pid") and state["server_pid"] != pid:
+        if (NATIVE_WINDOWS and not _native_state_loaded) or (state.get("server_pid") and state["server_pid"] != pid):
             pending = dict(state.get("sessions") or {})
         else:
             pending = {name: state["sessions"][name] for name in state.get("pending_restore", [])
@@ -4221,12 +4626,14 @@ def sync_state():
         failed = {}
         if pending:
             live = live_sessions()
-            if any(name not in live for name in pending):
+            if not NATIVE_WINDOWS and any(name not in live for name in pending):
                 containers_ready()
             for name, info in pending.items():
                 if name not in live:
                     try:
                         restore_session(name, info)
+                    except ModelNotReady:
+                        failed[name] = info
                     except Exception as e:  # One session must not keep the others from coming back.
                         failed[name] = info
                         print(f"restore {name} failed: {type(e).__name__}", flush=True)
@@ -4240,6 +4647,7 @@ def sync_state():
             info.pop("created", None)
         if new != state:
             save_state(new)
+        _native_state_loaded = True
 
 
 def sync_loop():
@@ -4372,12 +4780,13 @@ def enable_terminal_links():
         print("Could not turn on terminal links in tmux", flush=True)
 
 
-def main():
+def main(on_ready=None):
     keep_sessions_on_oom()
     if sys.platform == "darwin" and os.environ.get("TMUX_SOCKET_NAME") and not tmux_server_pid():
         config = os.path.expanduser("~/.config/cc-panel/tmux.conf")
         tmux("-f", config, "new-session", "-d", "-s", "_keep")
-    enable_terminal_links()
+    if not NATIVE_WINDOWS:
+        enable_terminal_links()
     if LMStudio:
         try:
             model_service()
@@ -4386,6 +4795,7 @@ def main():
             _model_relay.bindings.prune(references)
         except (OSError, ValueError):
             print('Local model relay could not be started', flush=True)
+    threading.Thread(target=restore_local_model, name='deckaway-local-model', daemon=True).start()
     auto_update_service().run()
     threading.Thread(target=sync_loop, daemon=True).start()
     threading.Thread(target=backup_loop, name='agent-deck-backups', daemon=True).start()
@@ -4428,6 +4838,8 @@ def main():
     httpd = PanelHTTPServer((BIND_HOST, BIND_PORT), Handler)
     httpd.daemon_threads = True
     print(f"cc-panel on http://{BIND_HOST}:{BIND_PORT}", flush=True)
+    if on_ready is not None:
+        on_ready()
     httpd.serve_forever()
 
 

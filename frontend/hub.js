@@ -81,7 +81,7 @@ function settingsSection(section){
   if(section==="backups"&&open)loadBackups();
   if(section==="notifications"&&open)loadPush();
   if(section==="computers"&&open){loadFleet(true);loadLeftovers();loadUpkeep()}
-  if(section==="models"&&open)refreshLMModels();
+  if(section==="models"&&open){refreshLMModels();refreshLocalSetup()}else clearTimeout(localPollTimer);
   for(const b of document.querySelectorAll(".hub-nav button")){
     const on=b.dataset.section===section;
     b.classList.toggle("on",on);b.setAttribute("aria-selected",String(on));b.tabIndex=on?0:-1;
@@ -111,6 +111,7 @@ async function openSettings(section="agents"){
   // A pair of context limits left half-typed last time was never saved: show the ones in use.
   if(!$("settings_dlg").open){applyContextLimits();fillThemes();$("settings_dlg").showModal()}updateHubNavFade();
   renderHub();
+  if(hubSection==="models")refreshLocalSetup();
   // Push and backup state feed the getting-started card and the section dots.
   await Promise.allSettled([loadDeckSettings(),loadPush(),loadBackups(),ensureWindows(true),...(hubSection==="computers"?[loadLeftovers(),loadUpkeep()]:[]),(async()=>{const data=await api("/api/project_directory");syncField($("project_directory"),data.directory)})(),refreshLMModels(),loadIntegrations(),checkGithubFoot(),(async()=>{const data=await api("/api/locales");$("ui_language").replaceChildren(...data.languages.map(x=>{const o=el("option","",x.name);o.value=x.code;return o}));$("ui_language").value=I18N.language})()]);
   if(!$("settings_dlg").open)return;  // Closed while loading (e.g. an agent sign-in started).
@@ -138,7 +139,7 @@ async function closeSettings(){
 }
 function settingsClosed(){
   if($("settings_dlg").open)return;
-  clearInterval(lmTimer);clearInterval(deckTimer);clearTimeout(pushTimer);pushUnavailableSince=0;
+  clearInterval(lmTimer);clearTimeout(localPollTimer);clearInterval(deckTimer);clearTimeout(pushTimer);pushUnavailableSince=0;
   closeKimi();closeProvider();closeIntegrations();resetLM();closeDeckEditor();closeBackupJoin();
   if(returnToNew){returnToNew=false;$("dlg").showModal();renderSources()}
 }
@@ -147,6 +148,7 @@ function hubInit(){
   nav.addEventListener("scroll",updateHubNavFade,{passive:true});nav.addEventListener("keydown",hubNavKey);
   $("settings_dlg").addEventListener("cancel",settingsCancel);
   $("settings_dlg").addEventListener("close",settingsClosed);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)clearTimeout(localPollTimer);else refreshLocalSetup()});
   for(const id of ["telegram_token","telegram_enabled","telegram_finished"])$(id).addEventListener("input",()=>{telegramDirty=true});
   // A "more" menu closes when the tap lands anywhere else.
   document.addEventListener("click",e=>{for(const menu of document.querySelectorAll(".card-more[open]"))if(!menu.contains(e.target))menu.open=false});
