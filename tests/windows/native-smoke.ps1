@@ -50,6 +50,40 @@ try {
     foreach ($name in @('panel','integrations','locales')) {
         Copy-Item -LiteralPath (Join-Path $source $name) -Destination $app -Recurse
     }
+    & {
+        # Shadow the downloader only inside this fixture. Reject both an HTTP error and wrong bytes.
+        $sources = @('https://failed.invalid/sample', 'https://wrong.invalid/sample', 'https://ready.invalid/sample')
+        $attempts = New-Object 'System.Collections.Generic.List[string]'
+        function Invoke-WebRequest {
+            [CmdletBinding()]
+            param([string]$Uri, [string]$OutFile, [switch]$UseBasicParsing, [int]$TimeoutSec)
+            $attempts.Add($Uri)
+            if ($Uri -eq $sources[0]) {
+                [IO.File]::WriteAllText($OutFile, 'partial')
+                throw '<html>Verification fixture</html>'
+            }
+            $payload = if ($Uri -eq $sources[1]) { 'bad' } else { 'abc' }
+            [IO.File]::WriteAllText($OutFile, $payload)
+        }
+        $package = @{
+            Name = 'test package'
+            Urls = $sources
+            Bytes = 3
+            Sha256 = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+        }
+        $output = Join-Path $fixture 'download-probe'
+        Get-DeckAwayDownload $package $output
+        if (($attempts -join ',') -ne ($sources -join ',') -or [IO.File]::ReadAllText($output) -ne 'abc') {
+            throw 'Pinned download did not use the verified fallback.'
+        }
+        $package.Urls = $sources[0..1]
+        $failure = ''
+        try { Get-DeckAwayDownload $package $output } catch { $failure = $_.Exception.Message }
+        if ($failure -notlike 'Could not download verified test package*' -or
+            $failure -like '*Verification fixture*' -or (Test-Path -LiteralPath $output)) {
+            throw 'Pinned download did not fail cleanly.'
+        }
+    }
     Write-Host 'Staging the pinned Windows runtime...'
     Install-DeckAwayRuntime $app
     $python = Join-Path $app 'python\python.exe'

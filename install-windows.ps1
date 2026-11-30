@@ -11,16 +11,24 @@ $env:PSModulePath = [IO.Path]::Combine($PSHOME, 'Modules') + [IO.Path]::PathSepa
 $AgentDeckScriptRoot = $PSScriptRoot
 $DeckAwayDownloads = @{
     Python = @{
-        Url = 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip'
+        Name = 'Python 3.12.10 embeddable ZIP'
+        Urls = @('https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip')
         Bytes = 11133606
         Sha256 = '4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3'
     }
     Psmux = @{
-        Url = 'https://github.com/psmux/psmux/releases/download/v3.4.0/psmux-v3.4.0-windows-x64.zip'
+        Name = 'psmux 3.4.0 Windows x64 ZIP'
+        Urls = @('https://github.com/psmux/psmux/releases/download/v3.4.0/psmux-v3.4.0-windows-x64.zip')
         Bytes = 10003482
         Sha256 = 'a66b6be7c13c6fa0dc3660a267b9e34eaa91a4eb7f07fbd55a0468018bd0f721'
     }
 }
+# The main server and a listed tier 1 mirror avoid depending on the geo redirector.
+$DeckAwayTerminalMirrors = @(
+    'https://repo.msys2.org/mingw/ucrt64/'
+    'https://mirror.umd.edu/msys2/mingw/ucrt64/'
+    'https://mirror.msys2.org/mingw/ucrt64/'
+)
 # Only extract the native OpenSSL build and its PE imports from these UCRT packages.
 $DeckAwayTerminal = @(
     @{
@@ -56,11 +64,25 @@ $DeckAwayTerminal = @(
 )
 
 function Get-DeckAwayDownload($Asset, [string]$Destination) {
-    Invoke-WebRequest -Uri $Asset.Url -OutFile $Destination -UseBasicParsing -TimeoutSec 180
-    if ((Get-Item -LiteralPath $Destination).Length -ne $Asset.Bytes -or
-        (Get-FileHash -LiteralPath $Destination -Algorithm SHA256).Hash -ne $Asset.Sha256) {
-        throw "The download failed its size or SHA-256 check ($($Asset.Url))."
+    $failures = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($url in $Asset.Urls) {
+        $sourceHost = ([uri]$url).Host
+        Write-Host "Downloading $($Asset.Name) from $sourceHost..."
+        try {
+            Invoke-WebRequest -Uri $url -OutFile $Destination -UseBasicParsing -TimeoutSec 180 -ErrorAction Stop
+            if ((Get-Item -LiteralPath $Destination).Length -eq $Asset.Bytes -and
+                (Get-FileHash -LiteralPath $Destination -Algorithm SHA256).Hash -eq $Asset.Sha256) {
+                return
+            }
+            $reason = 'size or SHA-256 mismatch'
+        } catch {
+            # PowerShell can put an entire remote HTML error page in ErrorDetails.
+            $reason = $_.Exception.GetType().Name
+        }
+        $failures.Add("$sourceHost ($reason)")
+        [IO.File]::Delete($Destination)
     }
+    throw "Could not download verified $($Asset.Name) ($($failures -join ', '))."
 }
 
 function Assert-DeckAwayDirectory([string]$Path) {
@@ -174,7 +196,8 @@ function Install-DeckAwayTerminal([string]$Target, [string]$Binary) {
         $package = 'mingw-w64-ucrt-x86_64-' + $asset.Package + '-any.pkg.tar.zst'
         $archive = Join-Path $Target $package
         $download = @{
-            Url = 'https://mirror.msys2.org/mingw/ucrt64/' + $package
+            Name = $package
+            Urls = @($DeckAwayTerminalMirrors | ForEach-Object { $_ + $package })
             Bytes = $asset.Bytes
             Sha256 = $asset.Sha256
         }
