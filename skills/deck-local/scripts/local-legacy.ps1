@@ -255,6 +255,12 @@ try {
             throw 'The relay returned an invalid worker configuration'
         }
         [IO.File]::WriteAllText((Join-Path $scratch 'models.json'), ($receipt.pi_config | ConvertTo-Json -Depth 12 -Compress), $utf8)
+        $context = $receipt.context_length
+        if (($context -is [int] -or $context -is [long]) -and $context -ge 4 -and $context -le (16384 + 20000)) {
+            $budget = [int][Math]::Floor($context / 4)
+            $settings = @{compaction=@{reserveTokens=$budget; keepRecentTokens=$budget}}
+            [IO.File]::WriteAllText((Join-Path $scratch 'settings.json'), ($settings | ConvertTo-Json -Depth 3 -Compress), $utf8)
+        }
         $envs['PI_CODING_AGENT_DIR'] = $scratch
         $envs['PI_OFFLINE'] = '1'
         $envs['AGENT_DECK_LOCAL_TOKEN'] = $scoped

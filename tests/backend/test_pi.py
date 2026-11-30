@@ -53,6 +53,58 @@ class PiLaunchTests(unittest.TestCase):
         self.assertEqual(args[args.index('--session-id')+1], SID)
         self.assertNotIn('--continue', args)
 
+    def test_small_managed_model_fits_compaction_only_in_its_private_agent_home(self):
+        self.profile['managed_release'] = 'b' * 24
+        self.profile['models'][0]['context_length'] = 8192
+        private_write(self.directory/'lmstudio.json', {self.profile['id']: self.profile})
+        user_home = self.directory/'fake-user-home'
+        global_settings = user_home/'.pi/agent/settings.json'
+        personal = {'compaction': {'reserveTokens': 32000}, 'theme': 'personal'}
+        private_write(global_settings, personal)
+
+        with patch.dict(os.environ, {'PI_CODING_AGENT_DIR': str(global_settings.parent)}), \
+                patch.object(Path, 'home', return_value=user_home):
+            _, _, env = self.launch()
+            settings = Path(env['PI_CODING_AGENT_DIR'])/'settings.json'
+            self.assertEqual(json.loads(settings.read_text()), {
+                'compaction': {'reserveTokens': 2048, 'keepRecentTokens': 2048},
+            })
+            self.assertEqual(settings.stat().st_mode & 0o777, 0o600)
+            private_write(settings, {
+                'theme': 'private', 'compaction': {'enabled': False, 'reserveTokens': 16000, 'keepRecentTokens': 512},
+            })
+            self.launch()
+        self.assertEqual(json.loads(settings.read_text()), {
+            'theme': 'private', 'compaction': {'enabled': False, 'reserveTokens': 2048, 'keepRecentTokens': 512},
+        })
+        self.assertEqual(json.loads(global_settings.read_text()), personal)
+
+    def test_large_managed_and_small_manual_models_keep_existing_settings(self):
+        _, _, env = self.launch()
+        settings = Path(env['PI_CODING_AGENT_DIR'])/'settings.json'
+        private_write(settings, {'compaction': {'reserveTokens': 16384}, 'theme': 'private'})
+        original = settings.read_bytes()
+        for descriptor in ({'managed_release': 'b' * 24}, {}):
+            profile = {**self.profile, **descriptor}
+            profile['models'][0]['context_length'] = 131072 if descriptor else 8192
+            private_write(self.directory/'lmstudio.json', {profile['id']: profile})
+            self.launch()
+            self.assertEqual(settings.read_bytes(), original)
+
+    def test_small_paired_model_gets_the_same_private_compaction_budget(self):
+        profile = {
+            'id': 'a' * 24, 'url': '', 'models': [{'id': 'qwen', 'context_length': 16384}],
+            'paired_model': {'deck': 'b' * 24, 'instance': 'c' * 24, 'profile': 'd' * 24, 'model': 'qwen'},
+        }
+        private_write(self.directory/'lmstudio.json', {profile['id']: profile})
+        with patch('secrets.token_hex', return_value='e' * 24):
+            self.identity = Bindings(self.directory).create(profile, 'qwen')
+        _, _, env = self.launch()
+        settings = Path(env['PI_CODING_AGENT_DIR'])/'settings.json'
+        self.assertEqual(json.loads(settings.read_text())['compaction'], {
+            'reserveTokens': 4096, 'keepRecentTokens': 4096,
+        })
+
     def test_resume_requires_exact_conversation_and_project(self):
         _, _, env = self.launch()
         sessions = Path(env['PI_CODING_AGENT_DIR'])/'sessions'

@@ -52,8 +52,11 @@ def main():
         models = LMStudio(store)
         identity = models.register_managed('b' * 24, 'Windows fixture',
                                            f'http://127.0.0.1:{upstream.server_port}', 'fixture/model',
-                                           'fixture-model-key', 32768)
-        relay = Relay(store, models, claim=claim, worker_profiles=lambda: [models.get(identity)])
+                                           'fixture-model-key', 131072)
+        compact = models.register_managed('c' * 24, 'Compact fixture',
+                                          f'http://127.0.0.1:{upstream.server_port}', 'fixture/compact',
+                                          'fixture-model-key', 8192)
+        relay = Relay(store, models, claim=claim, worker_profiles=lambda: [models.get(identity), models.get(compact)])
         try:
             relay.start()
             win_data = fixture / 'app data'

@@ -2,6 +2,11 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.2.0
+
+- Apple Silicon Macs with at least 16 GiB of unified memory can install a pinned Qwen3.5 9B Metal recipe with a 32,768-token context. Setup reuses verified cached GGUF files, checks memory pressure during loading and model probes, and registers a source after text and tool calls pass.
+- Local Pi sessions and delegated workers use compaction budgets that fit smaller local models. Pi installation requires a supported Node.js version.
+
 ## 2.1.2
 
 - Claude's Review your answers screen shows Submit answers and Cancel in the panel instead of returning to an earlier question. Submitting checks the current answer summary before sending Enter.

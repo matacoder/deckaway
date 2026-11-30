@@ -2,6 +2,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -60,6 +61,76 @@ class GpuDiscoveryTests(unittest.TestCase):
         which.assert_not_called()
 
 
+class MacHardwareDiscoveryTests(unittest.TestCase):
+    def setUp(self):
+        for attribute, value in {
+            'system': 'Darwin', 'machine': 'arm64', 'mac_ver': ('15.7.4', ('', '', ''), 'arm64'),
+        }.items():
+            mocked = patch.object(model_inventory.platform, attribute, return_value=value)
+            setattr(self, attribute, mocked.start())
+            self.addCleanup(mocked.stop)
+        self.outputs = {
+            'SPDisplaysDataType': json.dumps({
+                'SPDisplaysDataType': [{
+                    'sppci_model': 'Apple M1', 'sppci_device_type': 'spdisplays_gpu',
+                    'spdisplays_mtlgpufamilysupport': 'spdisplays_metal3',
+                }],
+            }),
+            'hw.memsize': str(16 * 1024**3),
+        }
+        run = patch.object(model_inventory.subprocess, 'run', side_effect=self.run_command)
+        self.run = run.start()
+        self.addCleanup(run.stop)
+
+    def run_command(self, args, **kwargs):
+        self.assertEqual(kwargs['input'], '')
+        self.assertLessEqual(kwargs['timeout'], 5)
+        key = args[-1] if args[0] == '/usr/sbin/sysctl' else args[1]
+        return subprocess.CompletedProcess(args, 0, self.outputs.get(key, ''))
+
+    def test_native_metal_inventory_reports_total_unified_memory_and_reuses_explicit_cache(self):
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory).resolve()
+            root = home / 'bench' / 'weights'
+            root.mkdir(parents=True)
+            (root / 'test.gguf').write_bytes(b'GGUF-model')
+            report = model_inventory.inventory(roots=[root], home=home, platform='macos')
+        self.assertTrue(report['supported'])
+        self.assertEqual(report['platform'], 'macos')
+        self.assertEqual(report['memory_kind'], 'unified')
+        self.assertEqual(report['gpus'], [{
+            'id': 'metal-default', 'index': 0, 'name': 'Apple M1', 'total_mib': 16384,
+            'free_mib': None, 'memory_kind': 'unified', 'eligible': True,
+        }])
+        self.assertEqual([item['path'] for item in report['candidates']], [str(root / 'test.gguf')])
+
+    def test_old_macos_missing_metal_and_low_memory_report_distinct_reasons(self):
+        self.mac_ver.return_value = ('13.2.1', ('', '', ''), 'arm64')
+        self.assertEqual(model_inventory.macos_hardware(), ([], 'macos_version'))
+        self.run.assert_not_called()
+
+        self.mac_ver.return_value = ('13.3', ('', '', ''), 'arm64')
+        displays = self.outputs.pop('SPDisplaysDataType')
+        self.assertEqual(model_inventory.macos_hardware(), ([], 'metal_unavailable'))
+        self.outputs['SPDisplaysDataType'] = displays
+        self.outputs['hw.memsize'] = 'invalid'
+        self.assertEqual(model_inventory.macos_hardware(), ([], 'macos_memory_unavailable'))
+        self.outputs['hw.memsize'] = str(8 * 1024**3)
+        devices, reason = model_inventory.macos_hardware()
+        self.assertEqual(reason, 'insufficient_unified_memory')
+        self.assertFalse(devices[0]['eligible'])
+        self.assertEqual(devices[0]['total_mib'], 8192)
+
+    def test_intel_and_rosetta_are_reported_separately(self):
+        self.machine.return_value = 'x86_64'
+        self.assertEqual(model_inventory.macos_hardware(), ([], 'macos_intel'))
+        self.outputs['sysctl.proc_translated'] = '1'
+        self.assertEqual(model_inventory.macos_hardware(), ([], 'macos_rosetta'))
+        self.outputs['sysctl.proc_translated'] = ''
+        self.outputs['hw.optional.arm64'] = '1'
+        self.assertEqual(model_inventory.macos_hardware(), ([], 'macos_rosetta'))
+
+
 class ModelDiscoveryTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
@@ -78,6 +149,12 @@ class ModelDiscoveryTests(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(content)
         return path
+
+    def test_default_inventory_keeps_linux_contract_on_a_darwin_host(self):
+        with patch.object(sys, 'platform', 'darwin'), patch.object(model_inventory, 'macos_hardware') as mac:
+            report = model_inventory.inventory(home=self.home)
+        self.assertEqual(report['platform'], 'linux')
+        mac.assert_not_called()
 
     def test_known_roots_and_custom_directories_yield_reusable_files(self):
         local = self.file('.lmstudio/models/vendor/model/Local.gguf')

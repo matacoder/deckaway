@@ -19,6 +19,7 @@ using System.Linq;
 using System.Net;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 
 class FixtureClaude {
     static int Main(string[] args) {
@@ -29,6 +30,22 @@ class FixtureClaude {
         string task;
         using (var reader = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false, true), false))
             task = reader.ReadToEnd().Trim();
+        string pi = Environment.GetEnvironmentVariable("PI_CODING_AGENT_DIR");
+        if (!String.IsNullOrEmpty(pi)) {
+            string settings = Path.Combine(pi, "settings.json");
+            if (Environment.GetEnvironmentVariable("PI_OFFLINE") != "1" ||
+                !File.Exists(Path.Combine(pi, "models.json"))) return 8;
+            if (task == "fixture-pi-compact") {
+                if (!File.Exists(settings)) return 9;
+                string json = File.ReadAllText(settings, Encoding.UTF8);
+                if (!Regex.IsMatch(json, @"""reserveTokens""\s*:\s*2048\b") ||
+                    !Regex.IsMatch(json, @"""keepRecentTokens""\s*:\s*2048\b")) return 10;
+            } else if (task != "fixture-pi-large" || File.Exists(settings)) {
+                return 11;
+            }
+            Console.WriteLine("fixture Pi succeeded");
+            return 0;
+        }
         string token = Environment.GetEnvironmentVariable("ANTHROPIC_AUTH_TOKEN");
         string address = Environment.GetEnvironmentVariable("ANTHROPIC_BASE_URL");
         if (String.IsNullOrEmpty(token) || token.Length != 64 ||
@@ -73,6 +90,7 @@ class FixtureClaude {
 }
 '@
 Add-Type -TypeDefinition $definition -OutputAssembly (Join-Path $programs 'claude.exe') -OutputType ConsoleApplication
+[IO.File]::Copy((Join-Path $programs 'claude.exe'), (Join-Path $programs 'pi.exe'))
 $env:Path = @($programs, $PSHOME, [Environment]::SystemDirectory) -join ';'
 $env:TMUX_PANE = '%999'
 $env:PANEL_PASSWORD = 'fixture-parent-credential'
@@ -84,14 +102,14 @@ $originalInputEncoding = [Console]::InputEncoding
 try {
     # The hosted runner uses UTF-8 with a preamble. Force the same on other Windows hosts.
     [Console]::InputEncoding = [Text.Encoding]::UTF8
-    $result = Get-Content -LiteralPath $task -Encoding UTF8 -Raw | & $local run --harness claude --allow-write --timeout 30
+    $result = Get-Content -LiteralPath $task -Encoding UTF8 -Raw | & $local run --profile fixture/model --harness claude --allow-write --timeout 30
     if ($LASTEXITCODE -ne 0) { throw ('Windows no-Python worker failed: ' + ($result -join ' ')) }
     if ([Console]::InputEncoding.GetPreamble().Length -ne 3) { throw 'The worker changed the caller input encoding' }
 } finally { [Console]::InputEncoding = $originalInputEncoding }
 $receipt = ($result -join '') | ConvertFrom-Json
 if (-not $receipt.ok -or $receipt.harness -ne 'claude' -or $receipt.model -ne 'fixture/model' -or
         $receipt.output -ne 'fixture succeeded') { throw 'Windows worker receipt differed' }
-$timeout = 'fixture-worker-timeout' | & $local run --harness claude --allow-write --timeout 4
+$timeout = 'fixture-worker-timeout' | & $local run --profile fixture/model --harness claude --allow-write --timeout 4
 if ($LASTEXITCODE -eq 0 -or (($timeout -join '') | ConvertFrom-Json).ok) { throw 'The worker did not time out' }
 if (-not [IO.File]::Exists((Join-Path $project 'worker-child.pid'))) { throw 'The timeout fixture child did not start' }
 $childId = [int][IO.File]::ReadAllText((Join-Path $project 'worker-child.pid'))
@@ -103,6 +121,14 @@ if ($child) {
             $child.Kill()
             $null = $child.WaitForExit(3000)
         } finally { throw 'The Windows worker left its fixture child running' }
+    }
+}
+foreach ($case in @(@{task='fixture-pi-compact'; model='fixture/compact'}, @{task='fixture-pi-large'; model='fixture/model'})) {
+    $result = $case.task | & $local run --profile $case.model --harness pi --timeout 10
+    $piReceipt = ($result -join '') | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or -not $piReceipt.ok -or $piReceipt.harness -ne 'pi' -or
+            $piReceipt.model -ne $case.model -or $piReceipt.output -ne 'fixture Pi succeeded') {
+        throw ('Windows no-Python Pi worker settings differed: ' + ($result -join ' '))
     }
 }
 Write-Output 'WINDOWS_NO_PYTHON_WORKER_PASS'

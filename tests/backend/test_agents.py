@@ -1,11 +1,12 @@
 import re
+import shlex
 import tempfile
 import uuid
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from support import PanelCase
-from integrations import agents
+from integrations import agents, windows
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -21,6 +22,16 @@ def install(home, agent):
 
 
 class RegistryTests(PanelCase):
+    def test_pi_installers_enforce_the_pinned_packages_node_requirement(self):
+        package = '@earendil-works/pi-coding-agent@1.0.2'
+        unix = shlex.split(self.panel.INSTALLERS['pi'])
+        self.assertEqual(unix[:2], ['npm', 'install'])
+        for arg in (package, '--engine-strict'):
+            self.assertIn(arg, unix)
+        native = windows.install_script('pi', r'C:\Users\me')
+        self.assertIn('Get-Command npm.cmd -CommandType Application', native)
+        self.assertIn(f'& $npm install --global --engine-strict {package} ', native)
+
     def test_every_described_agent_is_known_to_the_panel_the_page_and_the_updater(self):
         page = (ROOT / 'frontend/agents.js').read_text()
         listed = dict(re.findall(r'\{id:"([\w-]+)",label:"[^"]+",glyph:"[^"]+",skip:"([^"]*)"', page))

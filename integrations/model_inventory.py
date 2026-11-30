@@ -1,4 +1,4 @@
-"""Read-only discovery of local GGUF files and NVIDIA cards."""
+"""Read-only discovery of local GGUF files and supported inference devices."""
 from collections import deque
 import csv
 import hashlib
@@ -12,7 +12,7 @@ import shutil
 import stat
 import subprocess
 
-from .local_recipes import MIN_VRAM_MIB
+from .local_recipes import MIN_MACOS_VERSION, MIN_UNIFIED_MEMORY_MIB, MIN_VRAM_MIB
 
 MAX_CUSTOM_ROOTS = 8
 MAX_ENTRIES = 4096  # Per root, including non-model entries.
@@ -68,6 +68,63 @@ def _hardware():
     if not cards:
         return [], 'nvidia_unavailable'
     return cards, '' if any(card['eligible'] for card in cards) else 'unsupported_gpu'
+
+
+def _macos_output(*command, timeout=2):
+    try:
+        result = subprocess.run(
+            command, input='', stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            text=True, errors='replace', timeout=timeout,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ''
+    return result.stdout.strip() if result.returncode == 0 else ''
+
+
+def _metal_device():
+    output = _macos_output('/usr/sbin/system_profiler', 'SPDisplaysDataType', '-json', '-detailLevel', 'mini', timeout=5)
+    try:
+        report = json.loads(output)
+    except ValueError:
+        return ''
+    devices = report.get('SPDisplaysDataType') if isinstance(report, dict) else None
+    if not isinstance(devices, list):
+        return ''
+    for device in devices:
+        if not isinstance(device, dict):
+            continue
+        metal = device.get('spdisplays_mtlgpufamilysupport') or device.get('spdisplays_metal')
+        if isinstance(metal, str) and re.fullmatch(r'(?:spdisplays_metal|Metal )[1-9]\d*', metal, flags=re.IGNORECASE):
+            name = device.get('sppci_model') or device.get('_name')
+            return name if isinstance(name, str) and name.strip() else 'Apple Silicon'
+    return ''
+
+
+def macos_hardware():
+    """Report a native Metal device without implying a dedicated VRAM pool."""
+    if platform.system() != 'Darwin':
+        return [], 'unsupported_platform'
+    if platform.machine().lower() != 'arm64':
+        translated = _macos_output('/usr/sbin/sysctl', '-n', 'sysctl.proc_translated')
+        apple_silicon = _macos_output('/usr/sbin/sysctl', '-n', 'hw.optional.arm64')
+        return [], 'macos_rosetta' if '1' in (translated, apple_silicon) else 'macos_intel'
+    version = re.fullmatch(r'(\d+)\.(\d+)(?:\.\d+)?', platform.mac_ver()[0])
+    if not version or tuple(map(int, version.groups())) < MIN_MACOS_VERSION:
+        return [], 'macos_version'
+    name = _metal_device()
+    if not name:
+        return [], 'metal_unavailable'
+    try:
+        total_mib = int(_macos_output('/usr/sbin/sysctl', '-n', 'hw.memsize')) // (1024 * 1024)
+    except ValueError:
+        return [], 'macos_memory_unavailable'
+    if total_mib <= 0:
+        return [], 'macos_memory_unavailable'
+    eligible = total_mib >= MIN_UNIFIED_MEMORY_MIB
+    return [{
+        'id': 'metal-default', 'index': 0, 'name': name,
+        'total_mib': total_mib, 'free_mib': None, 'memory_kind': 'unified', 'eligible': eligible,
+    }], '' if eligible else 'insufficient_unified_memory'
 
 
 def _roots(home, custom):
@@ -247,19 +304,19 @@ def _models(roots):
     return candidates, truncated
 
 
-def inventory(roots=(), home=None):
+def inventory(roots=(), home=None, *, platform='linux'):
     """Propose reusable local files. The installer verifies full size and digest."""
     home = Path(home).resolve() if home is not None else Path.home().resolve()
     custom = list(islice(roots, MAX_CUSTOM_ROOTS + 1))
     directories = list(_roots(home, custom[:MAX_CUSTOM_ROOTS]))
-    gpus, reason = _hardware()
+    gpus, reason = macos_hardware() if platform == 'macos' else _hardware()
     candidates, truncated = _models(directories)
     try:
         free_disk = shutil.disk_usage(home).free
     except OSError:
         free_disk = None
-    return {
-        'platform': 'linux',
+    result = {
+        'platform': platform,
         'supported': not reason,
         'reason': reason,
         'gpus': gpus,
@@ -268,3 +325,6 @@ def inventory(roots=(), home=None):
         'truncated': truncated or len(custom) > MAX_CUSTOM_ROOTS,
         'free_disk_bytes': free_disk,
     }
+    if platform == 'macos':
+        result['memory_kind'] = 'unified'
+    return result

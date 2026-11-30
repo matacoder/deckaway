@@ -1,11 +1,17 @@
 // Managed model setup belongs to the computer selected in Settings.
 const localSetupDrafts=new Map();
 const LOCAL_INVENTORY_REASONS={
-  unsupported_platform:"Управляемые модели требуют Windows 11 x64 или Linux x86-64.",
+  unsupported_platform:"Встроенная установка доступна на Apple Silicon, Windows 11 x64 и Linux x86-64.",
   windows_unavailable:"Не удалось запустить Windows PowerShell. Проверьте установку DeckAway.",
   powershell_unsupported:"Для установки нужен Windows PowerShell 5.1.",
   nvidia_unavailable:"Не удалось найти NVIDIA GPU. Проверьте драйвер и nvidia-smi.",
-  unsupported_gpu:"Для установки нужна поддерживаемая видеокарта с 24 ГБ памяти."
+  unsupported_gpu:"Для установки нужна поддерживаемая видеокарта с 24 ГБ памяти.",
+  macos_intel:"Для встроенной установки нужен Mac с Apple Silicon.",
+  macos_rosetta:"Для установки запустите DeckAway и Python в режиме arm64 на Apple Silicon.",
+  macos_version:"Обновите macOS до версии {0} или новее.",
+  metal_unavailable:"Metal недоступен. Проверьте поддержку Metal на этом Mac.",
+  macos_memory_unavailable:"Не удалось определить объём общей памяти на этом Mac.",
+  insufficient_unified_memory:"Для установки модели нужно не менее 16 ГиБ общей памяти."
 };
 const LOCAL_JOB_PHASES={
   install:"Подготовка установки…", inventory:"Проверка GPU и кэшей…", download:"Загрузка файлов…",
@@ -62,6 +68,11 @@ function localModelOptions(select,options,chosen){
 }
 function localSize(bytes){
   return new Intl.NumberFormat(I18N.language,{maximumFractionDigits:1}).format(bytes/1024**3);
+}
+function localDeviceName(device){
+  const total=localSize(device.total_mib*1024**2);
+  if(device.memory_kind==="unified")return tr("{0} · {1} ГиБ общей памяти",[device.name,total]);
+  return tr("{0} · {1} из {2} ГиБ свободно",[device.name,localSize(device.free_mib*1024**2),total]);
 }
 function localText(id,text){
   if($(id).textContent!==text)$(id).textContent=text;
@@ -217,19 +228,24 @@ function renderLocalSetup(){
   renderLocalSearch();
   renderRemoteModels();
   if(!data)return;
-  const windows=data.platform==="windows";
-  localText("local_platform_hint",tr(windows?
+  const windows=data.platform==="windows",macos=data.platform==="macos";
+  const version=data.recipes?.[0]?.runtime?.min_macos_version;
+  localText("local_platform_hint",macos?tr(
+    "Для установки нужны Apple Silicon и не менее 16 ГиБ общей памяти. Metal делит память с macOS и приложениями. На Mac с 16 ГиБ закройте приложения, которые занимают много памяти, перед запуском модели.")+(version?" "+tr("Нужна macOS {0} или новее.",[version]):""):tr(windows?
     "Модель и агенты работают в Windows 11 x64 через PowerShell 5.1. Нужна NVIDIA RTX 3090, 4090 или 5090 с 24 ГБ видеопамяти.":
     "Для установки на Linux x86-64 нужна NVIDIA RTX 3090, 4090 или 5090 с 24 ГБ видеопамяти."));
-  $("local_root").placeholder=windows?"D:\\models":"/mnt/models";
+  $("local_root").placeholder=windows?"D:\\models":macos?"/Users/you/Models":"/mnt/models";
+  localText("local_scan",tr(macos?"Проверить Metal и кэши":"Проверить GPU и кэши"));
+  const deviceLabel=$("local_gpu").labels[0],deviceName=tr(macos?"Устройство Metal":"Видеокарта");
+  if(deviceLabel&&deviceLabel.textContent!==deviceName)deviceLabel.textContent=deviceName;
   renderExistingLocalServers(inventory?.existing_servers);
   $("local_scan").disabled=Boolean(pending);
   const inventoryMessage=[];
-  if(pending==="inventory")inventoryMessage.push(tr(LOCAL_JOB_PHASES.inventory));
+  if(pending==="inventory")inventoryMessage.push(tr(macos?"Проверка Metal и кэшей…":LOCAL_JOB_PHASES.inventory));
   else if(inventory){
     if(!inventory.supported){
-      inventoryMessage.push(tr(LOCAL_INVENTORY_REASONS[inventory.reason]||"Установка локальных моделей недоступна на этом компьютере."));
-      if(inventory.gpus?.length)inventoryMessage.push(inventory.gpus.map(g=>g.name).join(", "));
+      inventoryMessage.push(tr(LOCAL_INVENTORY_REASONS[inventory.reason]||"Установка локальных моделей недоступна на этом компьютере.",[version||"13.3"]));
+      if(inventory.gpus?.length)inventoryMessage.push(inventory.gpus.map(g=>g.memory_kind==="unified"?localDeviceName(g):g.name).join(", "));
     }else{
       inventoryMessage.push(tr("Найдено файлов моделей: {0}",[inventory.candidates.length]));
       if(Number.isFinite(inventory.free_disk_bytes))inventoryMessage.push(tr("Свободно на диске: {0} ГиБ",[localSize(inventory.free_disk_bytes)]));
@@ -242,11 +258,14 @@ function renderLocalSetup(){
     const recipes=data.recipes||[];
     localModelOptions($("local_recipe"),recipes.map(r=>[r.id,r.name]),draft.recipe);
     const recipe=recipes.find(r=>r.id===$("local_recipe").value);
-    const gpus=inventory.gpus.filter(g=>g.eligible&&g.total_mib>=(recipe?.min_vram_mib||0));
-    localModelOptions($("local_gpu"),gpus.map(g=>[g.id,tr("{0} · {1} из {2} ГиБ свободно",[g.name,localSize(g.free_mib*1024**2),localSize(g.total_mib*1024**2)])]),draft.gpu);
+    const minimum=recipe?.min_memory_mib??recipe?.min_vram_mib??0;
+    const gpus=inventory.gpus.filter(g=>g.eligible&&g.total_mib>=minimum);
+    localModelOptions($("local_gpu"),gpus.map(g=>[g.id,localDeviceName(g)]),draft.gpu);
     const candidates=inventory.candidates.filter(c=>c.size===recipe?.model.size);
     localModelOptions($("local_candidate"),[...candidates.map(c=>[c.id,c.path]),["",tr("Скачать файл модели")]],draft.candidate);
-    localText("local_recipe_meta",recipe?tr("Рецепт v{0} · llama.cpp {1} · {2} ГиБ · контекст {3}",[recipe.version,recipe.runtime.version,localSize(recipe.model.size),recipe.parameters.context]):"");
+    const meta=recipe?tr("Рецепт v{0} · llama.cpp {1} · {2} ГиБ · контекст {3}",[recipe.version,recipe.runtime.version,localSize(recipe.model.size),recipe.parameters.context]):"";
+    const slots=macos&&recipe?tr("Слотов: {0} · KV {1}",[recipe.parameters.parallel,recipe.parameters.kv_cache]):"";
+    localText("local_recipe_meta",[meta,slots].filter(Boolean).join(" · "));
     const source=recipe?.source||recipe?.source_url||"";
     $("local_recipe_source").hidden=!source.startsWith("https://");
     if(source.startsWith("https://"))$("local_recipe_source").href=source;
@@ -258,9 +277,10 @@ function renderLocalSetup(){
     if(job.total>0){progress.max=job.total;progress.value=job.done}
     else progress.removeAttribute("value");
   }
+  const phase=macos?{inventory:"Проверка Metal и кэшей…",preflight:"Проверка Metal…"}[job.phase]:null;
   const label=job.state==="error"?tr(job.error||"Не удалось выполнить операцию с моделью"):
     job.state==="done"?tr("Операция с моделью завершена"):
-    job.state==="running"?tr(LOCAL_JOB_PHASES[job.phase]||"Выполняется операция с моделью…"):"";
+    job.state==="running"?tr(phase||LOCAL_JOB_PHASES[job.phase]||"Выполняется операция с моделью…"):"";
   $("local_progress_label").hidden=!label;
   const percent=job.state==="running"&&job.total>0?" · "+new Intl.NumberFormat(I18N.language,{style:"percent"}).format(job.done/job.total):"";
   localText("local_progress_label",label+percent);

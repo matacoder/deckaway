@@ -149,3 +149,57 @@ class LocalModelPanelTests(PanelCase):
         handler.send_response.assert_called_once_with(503)
         self.assertIn('model is unavailable', json.loads(handler.wfile.getvalue())['error']['message'])
         self.assertFalse(self.panel.model_profile_in_use(self.profile))
+
+    def test_macos_relay_passes_the_connected_socket_to_ownership_validation(self):
+        relay = self.panel._model_relay
+        profile = self.service.get(self.profile)
+        body = {'model': self.model}
+        with patch.object(self.panel.sys, 'platform', 'darwin'), patch(
+            'integrations.relay.http.client.HTTPConnection'
+        ) as upstream:
+            self.runtime.available.side_effect = [True, False]
+            with self.assertRaisesRegex(ValueError, 'local model is unavailable'):
+                with relay._open(profile, '/v1/messages', body, {}):
+                    self.fail('The unverified peer must receive no request')
+        self.runtime.available.assert_called_with(self.profile, managed=True, connected=upstream.return_value.sock)
+        upstream.return_value.request.assert_not_called()
+        upstream.return_value.close.assert_called_once_with()
+
+    def test_macos_grouping_passes_the_connected_socket_before_sending_a_prompt(self):
+        with patch.object(self.panel.sys, 'platform', 'darwin'), patch(
+            'integrations.lmstudio.http.client.HTTPConnection'
+        ) as upstream:
+            self.runtime.available.side_effect = [True, False]
+            with self.assertRaisesRegex(ValueError, 'Start the installed'):
+                self.panel.grouping_model(f'lmstudio:{self.profile}:{self.model}')['complete']('private prompt')
+        self.runtime.available.assert_called_with(self.profile, managed=True, connected=upstream.return_value.sock)
+        upstream.return_value.request.assert_not_called()
+        upstream.return_value.close.assert_called_once_with()
+
+
+class MacLocalModelPanelTests(PanelCase):
+    def test_macos_uses_the_metal_manager_with_the_existing_switch_lock(self):
+        from integrations.local_macos import MacLocalInference
+
+        with patch.object(self.panel.sys, 'platform', 'darwin'):
+            self.assertEqual(self.panel.local_model_platform(), 'macos')
+            self.assertIsInstance(manager := self.panel.local_model_service(), MacLocalInference)
+        self.assertIs(manager.switch_lock, self.panel._local_switch_lock)
+        self.assertEqual(manager.directory, self.home / '.config/cc-panel/local-inference')
+
+    def test_verified_macos_profile_exposes_the_small_context_to_worker_pi(self):
+        from integrations.local_worker import candidate
+        from integrations.pi import model_config
+
+        model = 'qwen36'
+        store = self.panel.model_service()
+        identity = self.panel.register_local_model('a' * 24, 'Qwen Metal', 'http://127.0.0.1:32100', model, 'secret', 4096)
+        profile = store.get(identity)
+        entry = candidate(profile)
+        self.assertEqual(entry['context_length'], 4096)
+        self.assertNotIn('secret', repr(entry))
+        config = model_config('http://127.0.0.1:32101/workers/test', model, entry['context_length'])
+        model_desc, = config['providers']['agent-deck-local']['models']
+        self.assertEqual(model_desc['contextWindow'], 4096)
+        self.assertEqual(model_desc['maxTokens'], 1024)
+        self.assertIsNone(candidate(dict(profile, models=[dict(profile['models'][0], tool_tested=False)])))

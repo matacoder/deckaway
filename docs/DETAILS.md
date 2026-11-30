@@ -189,7 +189,7 @@ grep PANEL_PASSWORD ~dev/.config/cc-panel/env         # panel password
 Choose **Pi** in the new-session dialog, then an LM Studio profile and model.
 Pi uses the panel's authenticated loopback relay and the same local generation
 metrics as Claude sessions. No Pi cloud account is required. Install/update uses
-`npm install --global --prefix "$HOME/.local" @earendil-works/pi-coding-agent@1.0.2`
+`npm install --global --engine-strict --prefix "$HOME/.local" @earendil-works/pi-coding-agent@1.0.2`
 and requires Node.js 22.19.0 or newer.
 
 Each model binding has private Pi configuration and transcripts under

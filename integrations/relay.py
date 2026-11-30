@@ -269,7 +269,7 @@ class Relay:
                 connection.connect()
                 if verify is not None:
                     try:
-                        verify()
+                        verify(connection.sock)
                     except ValueError:
                         raise PairedModelError(503, 'This local model is unavailable; check Local models in DeckAway Settings') from None
                 connection.sock.settimeout(UPSTREAM_IDLE_TIMEOUT)

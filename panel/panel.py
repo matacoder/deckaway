@@ -220,7 +220,9 @@ def model_service():
 
 def local_model_platform():
     from integrations.windows import in_wsl
-    return 'windows' if NATIVE_WINDOWS or in_wsl() else 'linux'
+    if NATIVE_WINDOWS or in_wsl():
+        return 'windows'
+    return 'macos' if sys.platform == 'darwin' else 'linux'
 
 
 def local_model_service():
@@ -229,9 +231,12 @@ def local_model_service():
         if _local_inference is None:
             directory = os.path.expanduser('~/.config/cc-panel/local-inference')
             options = {'switch_lock': _local_switch_lock, 'unregister': unregister_local_model}
-            if local_model_platform() == 'windows':
+            platform = local_model_platform()
+            if platform == 'windows':
                 from integrations.local_windows import WindowsLocalInference as Manager
                 options['windows'] = windows_service()
+            elif platform == 'macos':
+                from integrations.local_macos import MacLocalInference as Manager
             else:
                 from integrations.local_inference import LocalInference as Manager
             _local_inference = Manager(directory, register_local_model, model_profile_in_use, **options)
@@ -278,7 +283,7 @@ def model_profile_in_use(identity):
             for session in list_sessions() + list((load_state().get('sessions') or {}).values()))
 
 
-def local_profile_available(profile):
+def local_profile_available(profile, connected=None):
     if descriptor := profile.get('paired_model'):
         try:
             remote_models.selected_model(remote_decks, descriptor)
@@ -288,7 +293,8 @@ def local_profile_available(profile):
     if not profile.get('managed_release'):
         return True
     try:
-        return local_model_service().available(profile['id'], managed=True)
+        options = {'connected': connected} if connected is not None and sys.platform == 'darwin' else {}
+        return local_model_service().available(profile['id'], managed=True, **options)
     except (ImportError, OSError, ValueError):
         return False
 
@@ -300,8 +306,8 @@ def model_request(profile):
     if not (managed or descriptor):
         yield
         return
-    def verify():
-        if not local_profile_available(profile):
+    def verify(connected=None):
+        if not local_profile_available(profile, connected):
             raise ValueError('Start the installed model in Settings → Local models')
 
     identity = profile['id']
@@ -877,7 +883,7 @@ INSTALLERS = {
     "codex": "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh",
 }
 INSTALLERS["kimi"] = "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash"
-INSTALLERS["pi"] = 'npm install --global --prefix "$HOME/.local" @earendil-works/pi-coding-agent@1.0.2 --no-audit --no-fund'
+INSTALLERS["pi"] = 'npm install --global --engine-strict --prefix "$HOME/.local" @earendil-works/pi-coding-agent@1.0.2 --no-audit --no-fund'
 LOGINS = {
     "claude": "claude",  # first start asks to log in; afterwards /login switches accounts
     "codex": "codex login --device-auth",

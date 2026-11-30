@@ -57,32 +57,40 @@ def check_download_url(url):
         raise InferenceError('The managed download must use HTTPS')
 
 
-def transfer(source, destination, artifact, progress):
+def verify_artifact(source, artifact, progress, write=None):
     digest = hashlib.sha256()
     size = artifact['size']
     done = 0
     deadline = time.monotonic() + TRANSFER_TIMEOUT
     read = getattr(source, 'read1', source.read)
+    while block := read(CHUNK):
+        done += len(block)
+        if done > size or time.monotonic() > deadline:
+            raise InferenceError('The managed download exceeded its size or time limit')
+        digest.update(block)
+        if write is not None:
+            write(block)
+        progress(done, size)
+    if done != size or digest.hexdigest() != artifact['sha256']:
+        raise InferenceError('The file does not match the pinned size and SHA-256')
+
+
+def transfer(source, destination, artifact, progress):
     with destination.open('xb') as output:
-        while block := read(CHUNK):
-            done += len(block)
-            if done > size or time.monotonic() > deadline:
-                raise InferenceError('The managed download exceeded its size or time limit')
-            digest.update(block)
-            output.write(block)
-            progress(done, size)
-        if done != size or digest.hexdigest() != artifact['sha256']:
-            raise InferenceError('The file does not match the pinned size and SHA-256')
+        verify_artifact(source, artifact, progress, output.write)
         output.flush()
         os.fsync(output.fileno())
 
 
-def download(destination, artifact, progress):
+def download(destination, artifact, progress, *, open_artifact=None):
     check_download_url(artifact['url'])
-    opener = build_opener(HTTPSRedirects())
+    if open_artifact is None:
+        opener = build_opener(HTTPSRedirects())
+        def open_artifact(url):
+            return opener.open(url, timeout=25)
     for attempt in range(3):
         try:
-            with opener.open(artifact['url'], timeout=25) as response:
+            with open_artifact(artifact['url']) as response:
                 transfer(response, destination, artifact, progress)
             return
         except (URLError, ConnectionError, TimeoutError, http.client.HTTPException):
@@ -199,11 +207,14 @@ def owns_listener(pid, port):
     return False
 
 
-def model_request(port, path, key, body=None, timeout=4):
+def model_request(port, path, key, body=None, timeout=4, *, verify=None):
     connection = http.client.HTTPConnection(LOOPBACK, port, timeout=timeout)
     headers = {'Accept': 'application/json', 'Content-Type': 'application/json',
                'Authorization': 'Bearer ' + key, 'x-api-key': key, 'anthropic-version': '2023-06-01'}
     try:
+        if verify is not None:
+            connection.connect()
+            verify(connection.sock)
         connection.request('GET' if body is None else 'POST', path,
                            None if body is None else json.dumps(body), headers)
         response = connection.getresponse()
@@ -271,7 +282,7 @@ def valid_retirement(release):
     return not release['profile_id'] and isinstance(retired, str) and RELEASE_ID.fullmatch(retired) is not None
 
 
-def valid_state(state):
+def valid_state(state, valid_device=GPU_ID.fullmatch):
     if not isinstance(state, dict) or state.keys() != {'active', 'previous', 'wanted', 'releases'}:
         return False
     releases = state['releases']
@@ -281,7 +292,7 @@ def valid_state(state):
     for identifier, release in releases.items():
         if (not RELEASE_ID.fullmatch(identifier) or not isinstance(release, dict)
                 or any(not isinstance(release.get(field), str) for field in text)
-                or release['id'] != identifier or not GPU_ID.fullmatch(release['gpu_id'])
+                or release['id'] != identifier or not valid_device(release['gpu_id'])
                 or not valid_retirement(release)):
             return False
         port = release.get('port')
@@ -347,19 +358,19 @@ class LocalInference:
             return {'active': active, 'previous': self.state['previous'], 'releases': releases,
                     'running': running, 'job': dict(self.job) if self.job else None}
 
-    def available(self, profile_id, *, managed=False):
+    def available(self, profile_id, *, managed=False, connected=None):
         """Gate the relay without probing HTTP or accidentally sending a key to a replaced listener."""
         with self.lock:
             for release in self.state['releases'].values():
                 if release['profile_id'] == profile_id:
-                    return release['id'] == self.state['active'] and self._available(release)
+                    return release['id'] == self.state['active'] and self._available(release, connected)
             return not managed
 
-    def _available(self, release):
+    def _available(self, release, connected=None):
         if self.transition or not self.state['wanted']:
             return False
         pid = self._owned_pid(release)
-        return bool(pid and owns_listener(pid, release['port']))
+        return bool(pid and self._owns_listener(release, pid, connected))
 
     def install(self, recipe_id, gpu_id='', candidate_id='', roots=()):
         recipe = self._recipe(recipe_id)
@@ -439,7 +450,7 @@ class LocalInference:
         if failures:
             raise InferenceError('A managed model could not be removed. Retry its removal in Settings')
 
-    def _remove_files(self, release, *, delete):
+    def _private_release(self, release):
         folder = self._folder(release)
         for path in (self.directory, self.releases_dir, folder):
             try:
@@ -448,10 +459,18 @@ class LocalInference:
                 return
             if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
                 raise InferenceError('The managed release directory must be an owner-private ordinary directory')
+        return folder
+
+    def _check_removal_process(self, release):
         if not self._owned_pid(release):
             self._discover_process(release)
         if self._owned_pid(release):
             raise InferenceError('The managed release process is still running')
+
+    def _remove_files(self, release, *, delete):
+        if (folder := self._private_release(release)) is None:
+            return
+        self._check_removal_process(release)
         if delete:
             if not shutil.rmtree.avoids_symlink_attacks:
                 raise InferenceError('This system cannot securely remove the managed release directory')
@@ -531,6 +550,21 @@ class LocalInference:
             raise InferenceError('The cached model changed or disappeared. Scan again to select it')
         return card['id'], candidate
 
+    def _check_platform(self):
+        try:
+            os.close(os.pidfd_open(os.getpid()))
+        except (AttributeError, OSError):
+            raise InferenceError('This Linux kernel does not support managed process handles') from None
+
+    def _download(self, destination, artifact, progress):
+        download(destination, artifact, progress)
+
+    def _copy_model(self, source, destination, artifact, progress):
+        copy_model(source, destination, artifact, progress)
+
+    def _stage_space(self, recipe, candidate):
+        return recipe['model']['size'] + 2 * sum(artifact['size'] for artifact in recipe['runtime']['artifacts'])
+
     def _install(self, recipe, gpu_id, candidate_id, roots):
         self._progress('inventory')
         with self.switch_lock:
@@ -538,24 +572,20 @@ class LocalInference:
                 outgoing = self.state['releases'].get(self.state['active'])
             self._check_unused(outgoing)
         gpu, candidate = self._choose(recipe, gpu_id, candidate_id, roots)
-        try:
-            os.close(os.pidfd_open(os.getpid()))
-        except (AttributeError, OSError):
-            raise InferenceError('This Linux kernel does not support managed process handles') from None
+        self._check_platform()
         self._prepare_directories()
         release_id = secrets.token_hex(12)
         with tempfile.TemporaryDirectory(dir=self.releases_dir, prefix='.stage-') as temporary:
             staging = Path(temporary)
             artifacts = recipe['runtime']['artifacts']
             model = recipe['model']
-            needed = model['size'] + 2 * sum(artifact['size'] for artifact in artifacts)
-            if shutil.disk_usage(staging).free < needed:
+            if shutil.disk_usage(staging).free < self._stage_space(recipe, candidate):
                 raise InferenceError('The managed model directory does not have enough free disk space')
             paths = []
             self._progress('download')
             for index, artifact in enumerate(artifacts):
                 path = staging / f'runtime-{index}.tar.gz'
-                download(path, artifact, lambda done, total: self._progress('download', done, total))
+                self._download(path, artifact, lambda done, total: self._progress('download', done, total))
                 paths.append(path)
             self._progress('extract')
             extract_runtime(paths, staging / 'runtime')
@@ -565,11 +595,11 @@ class LocalInference:
             self._progress('preflight')
             self._preflight(executable, staging, gpu)
             if candidate:
-                copy_model(candidate['path'], staging / 'model.gguf', model,
-                           lambda done, total: self._progress('verify', done, total))
+                self._copy_model(candidate['path'], staging / 'model.gguf', model,
+                                 lambda done, total: self._progress('verify', done, total))
             else:
-                download(staging / 'model.gguf', model,
-                         lambda done, total: self._progress('download', done, total))
+                self._download(staging / 'model.gguf', model,
+                               lambda done, total: self._progress('download', done, total))
             write_private(staging / 'api-key', secrets.token_hex(32) + '\n')
             with self.lock:
                 port = free_port({release['port'] for release in self.state['releases'].values()})
@@ -662,14 +692,17 @@ class LocalInference:
             except (OSError, IndexError):
                 continue
 
-    def _spawn(self, release):
+    def _command(self, release):
         recipe = self._recipe(release['recipe_id'])
         folder = self._folder(release)
+        return [str(self._executable(release)), '--host', LOOPBACK, '--port', str(release['port']),
+                '--model', str(folder / 'model.gguf'), '--alias', release['model'],
+                '--api-key-file', str(folder / 'api-key'), *recipe['args']]
+
+    def _spawn(self, release):
+        folder = self._folder(release)
         executable = self._executable(release)
-        command = [str(executable), '--host', LOOPBACK, '--port', str(release['port']),
-                   '--model', str(folder / 'model.gguf'), '--alias', release['model'],
-                   '--api-key-file', str(folder / 'api-key'), *recipe['args']]
-        child = subprocess.Popen(command, cwd=folder, env=self._environment(executable, folder, release['gpu_id']),
+        child = subprocess.Popen(self._command(release), cwd=folder, env=self._environment(executable, folder, release['gpu_id']),
                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                  start_new_session=True)
         try:
@@ -714,20 +747,29 @@ class LocalInference:
                 if process and process[0].poll() is not None:
                     self.processes.pop(release['id'])
 
+    def _owns_listener(self, release, pid, connected=None):
+        return owns_listener(pid, release['port'])
+
     def _request(self, release, path, body=None, timeout=4):
         pid = self._owned_pid(release)
-        if not pid or not owns_listener(pid, release['port']):
+        if not pid or not self._owns_listener(release, pid):
             raise InferenceError('The managed runtime does not own its loopback endpoint')
         key = (self._folder(release) / 'api-key').read_text().strip()
         return model_request(release['port'], path, key, body, timeout)
 
+    _runtime_exit_error = 'The managed runtime exited while loading. Check available GPU memory and the NVIDIA driver'
+
+    def _check_loading(self):
+        """Check platform-specific resources during a new model start."""
+
     def _wait_model(self, release):
         deadline = time.monotonic() + LOAD_TIMEOUT
         while time.monotonic() < deadline:
+            self._check_loading()
             pid = self._owned_pid(release)
             if not pid:
-                raise InferenceError('The managed runtime exited while loading. Check available GPU memory and the NVIDIA driver')
-            if owns_listener(pid, release['port']):
+                raise InferenceError(self._runtime_exit_error)
+            if self._owns_listener(release, pid):
                 try:
                     response = self._request(release, '/v1/models')
                 except (OSError, http.client.HTTPException):
@@ -738,6 +780,7 @@ class LocalInference:
                 else:
                     if not has_model(response, release['model']):
                         raise InferenceError('The loopback endpoint did not list the expected model alias')
+                    self._check_loading()
                     return
             time.sleep(1)
         raise InferenceError('The managed runtime did not start within eight minutes')
@@ -755,7 +798,14 @@ class LocalInference:
         self._wait_model(release)
         if smoke:
             self._progress('probe')
-            probe_messages(lambda body: self._request(release, '/v1/messages', body, 120), release['model'])
+
+            def request(body):
+                self._check_loading()
+                result = self._request(release, '/v1/messages', body, 120)
+                self._check_loading()
+                return result
+
+            probe_messages(request, release['model'])
 
     def _start(self, release):
         with self.lock:
@@ -813,6 +863,7 @@ class LocalInference:
                 self._stop_process(outgoing)
             launched = self._launch(release, smoke=True)
             self._progress('register')
+            self._check_loading()
             with self.switch_lock, self.lock:
                 key = self._release_key(release, launched)
                 context = self._recipe(release['recipe_id'])['parameters']['context']
@@ -827,6 +878,7 @@ class LocalInference:
                 try:
                     self._launch(outgoing)
                 except Exception:
+                    self._stop_process(outgoing)
                     raise InferenceError('The new managed model failed and the previous model could not restart') from None
             raise
         finally:
