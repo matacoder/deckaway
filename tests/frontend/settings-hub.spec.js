@@ -94,5 +94,20 @@ test('local Claude sessions identify the model source in the drawer and header',
  await expect(page.locator('.tab').filter({hasText:'tmux'}).locator('.ag.local svg')).toBeVisible();
  await page.evaluate(()=>drawer(false));
  await expect(page.locator('#title')).toContainText('qwen-coder · Workstation');
- await expect(page.locator('#msg')).toHaveAttribute('placeholder','Сообщение в qwen-coder · Workstation…');
+ await expect(page.locator('#msg')).toHaveAttribute('placeholder','Сообщение агенту…');
+});
+
+test('a paired model and its host appear once in the header before and after the profile loads',async({app,page})=>{
+ const model='qwen3.8-27b-heretic',label='Qwen3.8 27B Heretic · RED',profile='a'.repeat(24);
+ app.sessions[0].agent='claude';
+ app.sessions[0].path='/home/test/dev/1826-site';
+ app.sessions[0].source={kind:'lmstudio',profile,model,label};
+ await app.open({width:1280,height:800});
+ const status=page.locator('#title .st');
+ await expect(status).toHaveText(label+' ждёт · ~/dev/1826-site');
+ const paired_model={deck:'b'.repeat(24),instance:'c'.repeat(24),profile:'d'.repeat(24),model};
+ app.lmstudio.profiles=[{id:profile,name:label,paired_model,status:'online',models:[{id:model,name:label}]}];
+ await page.evaluate(async()=>{await loadLM(false);renderTitle()});
+ await expect(status).toHaveText(label+' ждёт · ~/dev/1826-site');
+ await expect(page.locator('#msg')).toHaveAttribute('placeholder','Сообщение агенту…');
 });

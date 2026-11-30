@@ -349,6 +349,8 @@
     "Автокоррекция в поле сообщения": "Mesaj alanında otomatik düzeltme",
     "Агент": "Ajan",
     "Без подтверждений": "Onaysız",
+    "Полный ответ": "Full answer",
+    "Ответ превышает предел просмотра. Показано его начало.": "The answer exceeds the viewer limit. Its beginning is shown.",
     "К новому выводу": "En yeniye git",
     "Не удалось загрузить файл: нет соединения": "Dosya yüklenemedi: bağlantı yok",
     "Ответ отправлен: {0}": "Yanıt gönderildi: {0}",

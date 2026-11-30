@@ -349,6 +349,8 @@
     "Автокоррекция в поле сообщения": "Correzione automatica nel campo messaggio",
     "Агент": "Agente",
     "Без подтверждений": "Senza conferme",
+    "Полный ответ": "Full answer",
+    "Ответ превышает предел просмотра. Показано его начало.": "The answer exceeds the viewer limit. Its beginning is shown.",
     "К новому выводу": "Vai all’ultimo output",
     "Не удалось загрузить файл: нет соединения": "Impossibile caricare il file: nessuna connessione",
     "Ответ отправлен: {0}": "Risposta inviata: {0}",

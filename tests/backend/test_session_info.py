@@ -169,6 +169,27 @@ if __name__ == '__main__':
 
 
 class ConversationCacheTests(unittest.TestCase):
+    def test_latest_reply_keeps_both_ends_beyond_the_per_message_limit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'conversation.jsonl'
+            answer = 'BEGIN ' + 'body ' * 10_000 + ' END'
+            messages = [('user', 'First question'), ('assistant', 'Earlier reply'), ('user', 'New question'),
+                        ('assistant', answer), ('assistant', 'Reply continuation'), ('user', 'Next question')]
+            path.write_text('\n'.join(json.dumps({'type': role, 'message': {'role': role, 'content': text}})
+                                      for role, text in messages) + '\n')
+            data = S.conversation_snapshot('claude', path)
+            self.assertEqual(data['turns'], [{'role': role, 'text': text} for role, text in messages])
+            self.assertFalse(data['reply_truncated'])
+
+    def test_oversize_latest_reply_shows_its_beginning_and_marks_the_cut(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'conversation.jsonl'
+            answer = 'BEGIN ' + 'x' * S.SHOWN_CHARS + ' END'
+            path.write_text(json.dumps({'type': 'assistant', 'message': {'role': 'assistant', 'content': answer}}) + '\n')
+            data = S.conversation_snapshot('claude', path)
+            self.assertTrue(data['reply_truncated'])
+            self.assertEqual(data['turns'], [{'role': 'assistant', 'text': answer[:S.SHOWN_CHARS - 12]}])
+
     def test_versioned_snapshot_parses_once_and_keeps_callers_independent(self):
         from integrations import session_info as info
         with tempfile.TemporaryDirectory() as folder:

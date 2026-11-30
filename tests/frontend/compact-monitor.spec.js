@@ -39,7 +39,7 @@ test('local composer displays shortened model and explicitly labelled average sp
  app.sessions[0].agent='claude';app.sessions[0].source={kind:'lmstudio',profile:'local',model,binding:'session'};
  app.lmstudio.profiles=[{id:'local',name:'RED',performance:{source:'session',model,output_tokens:180,request_time_seconds:273.5},activity:[{binding:'session',model,phase:'waiting',request_time_seconds:228,chunks:0}]}];
  await app.open({width:390});
- await expect(page.locator('#msg')).toHaveAttribute('placeholder','Сообщение в Qwen3.8 27B · RED…');
+ await expect(page.locator('#msg')).toHaveAttribute('placeholder','Сообщение агенту…');
  const state=page.locator('#send_state');await expect(state).toContainText('Qwen3.8 27B');await expect(state).toContainText('TTFT 3:48');await expect(state).toContainText('≈0.7 tok/s сред.');
  await expect(state.locator('.local-rate')).toHaveAttribute('title',/учётом ожидания/);
  // The model and its speed share the status line under the message field and never widen the page.

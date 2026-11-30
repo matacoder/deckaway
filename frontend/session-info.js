@@ -69,6 +69,7 @@ function talkText(turn){
 function talkTurn(turn){return el("div","talk-turn"+(turn.role==="user"?" mine":""),el("div","talk-who",tr(turn.role==="user"?"Вы":"Агент")),talkText(turn))}
 function renderConversation(data,failed){
   const box=$("talk_list"),stick=!box.querySelector(".talk-turn")||atBottom(box);
+  $("talk_truncated").hidden=!data?.reply_truncated;
   if(!data){box.replaceChildren(failed?el("p","hint",failed):listSkeleton());return}
   const turns=data.supported?data.turns||[]:[],selection=getSelection();
   const range=selection&&!selection.isCollapsed&&box.contains(selection.anchorNode)?selection.getRangeAt(0):null;
@@ -84,21 +85,32 @@ function renderConversation(data,failed){
     if(old)old.replaceWith(node);else box.append(node);
   });
   while(box.children.length>turns.length)box.lastChild.remove();
+  if(conversationStartLatest){
+    let index=turns.findLastIndex(turn=>turn.role==="assistant");
+    while(index>0&&turns[index-1].role==="assistant")index--;
+    if(index>=0){
+      box.scrollTop+=box.children[index].getBoundingClientRect().top-box.getBoundingClientRect().top;
+      conversationStartLatest=false;
+      return;
+    }
+  }
   box.scrollTop=stick&&!range?box.scrollHeight:top;
 }
 // Drawn in place of the screen, not as a dialog: the message field and the microphone stay usable, so an
 // answer can be read and replied to at once.
-let conversationSeq=0;
+let conversationSeq=0,conversationStartLatest=false;
 const conversationOpen=()=>!$("talk_view").hidden;
-function closeConversation(){conversationSeq++;$("talk_view").hidden=true}
-async function openConversation(){
+function closeConversation(){conversationSeq++;conversationStartLatest=false;$("talk_view").hidden=true}
+async function openConversation(latest=false){
   if(!active)return;
-  if(conversationOpen()){closeConversation();return}
-  const known=knownAnswer(conversationKnown,sessionInfoKey());
+  if(conversationOpen()&&!latest){closeConversation();return}
+  conversationStartLatest=latest;
+  const known=latest?null:knownAnswer(conversationKnown,sessionInfoKey());
   $("talk_list").replaceChildren();
   if(curMode()!=="screen")setMode("screen");
   $("talk_view").hidden=false;
   renderConversation(known);
+  if(latest)$("talk_view").querySelector("h3").focus({preventScroll:true});
   await refreshConversation();
 }
 async function refreshConversation(){
@@ -114,6 +126,7 @@ function formatTokens(n){return n>=1000?Math.round(n/1000)+"k":String(n)}
 function renderSessionInfo(){
   const data=sessionInfo.data?.supported?sessionInfo.data:null;
   $("session_meta").hidden=!data;
+  $("screen_answer").hidden=!data;
   renderContext(data?.context,data?.started);
   const summary=data?.summary,hint=$("session_hint");
   hint.hidden=!summary||!(summary.line||summary.updating);
