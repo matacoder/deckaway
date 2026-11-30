@@ -688,6 +688,15 @@ CAPABILITY_TTL = 2 * 3600  # Every terminal opening mints a new one; a leaked li
 CAPABILITY_IN_LOG = re.compile(r'/c/[^/\s]+/')
 ISOLATED_ROUTE = re.compile(r'^/deck/([0-9a-f]{24})/c/([0-9a-f]{1,12}\.[0-9a-f]{64})(/t(?:/.*)?)$')
 SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads; frame-ancestors 'self'"
+# The parent cannot style an opaque terminal. Its own stylesheet uses the browser's dark palette.
+ISOLATED_TERMINAL_STYLE = b"""<style>
+:root,.xterm .xterm-viewport{color-scheme:dark}
+@media not (forced-colors:active){
+  .xterm .xterm-viewport{scrollbar-color:GrayText Canvas}
+  .xterm .xterm-viewport::-webkit-scrollbar,.xterm .xterm-viewport::-webkit-scrollbar-track{background-color:Canvas}
+  .xterm .xterm-viewport::-webkit-scrollbar-thumb{background-color:GrayText}
+}
+</style>"""
 
 
 TERMINAL_EPOCH = os.path.expanduser("~/.config/cc-panel/terminal-epoch")
@@ -4542,6 +4551,8 @@ class Handler(BaseHTTPRequestHandler):
             ctype = next((v for k,v in headers.items() if k.lower()=='content-type'), 'application/octet-stream')
             if 'text/html' in ctype:
                 payload = payload.replace(b'/t/', f'/deck/{identity}/c/{token}/t/'.encode())
+                if status == 200:
+                    payload = payload.replace(b'<head>', b'<head>' + ISOLATED_TERMINAL_STYLE, 1)
             self.send_response(status)
             self.send_header('Content-Type', ctype)
             self.send_header('Content-Length', str(len(payload)))

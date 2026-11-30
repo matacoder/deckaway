@@ -29,11 +29,15 @@ class Question:
     checked: tuple = ()
     # A question read from the conversation file, as its screen shows it: with the free-text row the file omits.
     shown: tuple = ()
+    # Bind review actions to the full visible answer summary, even when the displayed title is shortened.
+    screen_digest: str = ""
 
     @property
     def fingerprint(self):
         # Cursor movement does not create a new question; a new pane/conversation does.
         data = [self.session, self.agent, self.instance, self.title, self.options, self.progress, self.request_id]
+        if self.screen_digest:
+            data.append(self.screen_digest)
         if self.deck:
             data.append(self.deck)  # Local fingerprints stay identical to earlier releases.
         return hashlib.sha256(json.dumps(data, ensure_ascii=False).encode()).hexdigest()
@@ -54,6 +58,8 @@ READY = re.compile(r"^Ready to submit your answers\?$", re.I)
 BOX = re.compile(r"^\[([ xX✓✔])\]\s*")
 TABS = re.compile(r"^←.*→$")
 ACTION = re.compile(r"^[›❯>]?\s*(?:Next|Submit)$")
+REVIEW_TAB = re.compile(r"^←.*[✓✔]\s+Submit\s+→$")
+REVIEW_RULE = re.compile(r"^[─━═]{4,}(?:\s+[^\s─━═]+(?:\s+[─━═]+)?)?$")
 
 
 class QuestionNotReady(ValueError):
@@ -71,11 +77,35 @@ def submit_end(lines):
     return end if end > first else None
 
 
+def review_question(session, agent, instance, lines):
+    """Claude's current review tab ends with a menu and no key hint."""
+    visible = [line for line in lines if line]
+    if visible and REVIEW_RULE.fullmatch(visible[-1]):
+        visible.pop()
+    if len(visible) < 4:
+        return None
+    accept, cancel = (OPTION.fullmatch(line) for line in visible[-2:])
+    if (not accept or not cancel or (accept[2], accept[3], cancel[2], cancel[3])
+            != ("1", "Submit answers", "2", "Cancel") or bool(accept[1]) == bool(cancel[1])):
+        return None
+    headings = [i for i in range(1, len(visible) - 2) if visible[i] == "Review your answers"]
+    if not headings or not REVIEW_TAB.fullmatch(visible[headings[-1] - 1]):
+        return None
+    title = "\n".join(visible[headings[-1]:-2])
+    digest = hashlib.sha256(title.encode()).hexdigest()
+    return Question(session, agent, instance, title[:1600], (accept[3], cancel[3]), int(bool(cancel[1])),
+                    screen_digest=digest)
+
+
 def parse_question(session, agent, instance, screen):
     if agent not in ("codex", "claude", "claude-kimi", "claude-provider", "kimi", "antigravity"):
         return None
     screen = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", screen)
     lines = [line.strip().strip("│┃").strip() for line in screen.splitlines()[-120:]]
+    if agent in ("claude", "claude-kimi", "claude-provider"):
+        review = review_question(session, agent, instance, lines)
+        if review:
+            return review
     footers = [i for i, line in enumerate(lines) if FOOTER.search(line)]
     end = footers[-1] if footers else submit_end(lines)
     if end is None:
@@ -255,6 +285,8 @@ def screen_form(pending, current):
     lists every question of it, minus those the panel cannot answer (several choices, secrets). The screen
     decides: the listed questions while one of them is on it, else what it shows (the Submit tab), else the
     listed ones only if the form has nothing else (an answer must not wait for a tab it can never reach)."""
+    if current and current.screen_digest:
+        return [current]
     if not on_screen(pending) or any(matches_screen(q, current) for q in pending):
         return pending
     if current:

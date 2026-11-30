@@ -175,10 +175,20 @@ async function copyToClipboard(text,w){
   if(ok)return done();
   toast(tr("Выделение из терминала готово"),true,{label:tr("Копировать"),run:()=>{execCopy(text,document)?done():toast(tr("Браузер запретил копирование"))}});
 }
-// The terminal page is ttyd's own: without this Windows draws its scrollbar light on the dark screen.
+// ttyd keeps its dark palette when the panel theme changes. Older WebKit needs explicit scrollbar colours.
 function darkScrollbars(doc){
-  const style=doc.createElement("style");
-  style.textContent=":root{color-scheme:dark}*{scrollbar-color:#4d4d52 transparent}";
+  if(!doc?.head||doc.getElementById("cc-terminal-scrollbars"))return;
+  const palette=getComputedStyle(document.documentElement);
+  const track=palette.getPropertyValue("--terminal-scrollbar-track").trim();
+  const thumb=palette.getPropertyValue("--terminal-scrollbar-thumb").trim();
+  const style=doc.createElement("style");style.id="cc-terminal-scrollbars";
+  style.textContent=`:root{color-scheme:dark;--terminal-scrollbar-track:${track};--terminal-scrollbar-thumb:${thumb}}
+.xterm .xterm-viewport{color-scheme:dark}
+@media not (forced-colors:active){
+  .xterm .xterm-viewport{scrollbar-color:var(--terminal-scrollbar-thumb) var(--terminal-scrollbar-track)}
+  .xterm .xterm-viewport::-webkit-scrollbar,.xterm .xterm-viewport::-webkit-scrollbar-track{background-color:var(--terminal-scrollbar-track)}
+  .xterm .xterm-viewport::-webkit-scrollbar-thumb{background-color:var(--terminal-scrollbar-thumb)}
+}`;
   doc.head.append(style);
 }
 function hookClipboard(w,tries=0){
@@ -383,7 +393,15 @@ function frameFor(name){
     f=document.createElement("iframe");f.src=activePath("/t/?arg="+encodeURIComponent("=cc-"+name));
     // Only the overlay reacts: a full show() would scroll the Screen view or move focus into the terminal.
     f.dataset.loading="1";f.addEventListener("load",()=>{delete f.dataset.loading;if(frames.get(active)===f&&curMode()==="term")$("term_loading").hidden=true},{once:true});
-    f.onload=()=>{try{keepPageFocus(f.contentWindow);f.contentWindow.addEventListener("keydown",hotkeys,true);watchFileDrops(f.contentWindow);hookClipboard(f.contentWindow);hookTerminalLinks(f.contentWindow,name);darkScrollbars(f.contentDocument);attachDrawerSwipe(f.contentDocument,drawerSwipe);attachDrawerSwipe(f.contentDocument,projectSwipe)}catch(e){}};
+    f.onload=()=>{
+      try{
+        const doc=f.contentDocument,terminal=f.contentWindow;
+        if(!doc)return; // An isolated terminal is an opaque document and styles itself.
+        darkScrollbars(doc);keepPageFocus(terminal);terminal.addEventListener("keydown",hotkeys,true);
+        watchFileDrops(terminal);hookClipboard(terminal);hookTerminalLinks(terminal,name);
+        attachDrawerSwipe(doc,drawerSwipe);attachDrawerSwipe(doc,projectSwipe);
+      }catch(e){}
+    };
     $("stage").append(f);frames.set(name,f);
   }
   // Map order is visit order, so capacity eviction always removes the least recently used client.

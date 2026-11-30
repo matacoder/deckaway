@@ -123,9 +123,33 @@ enter submit   ctrl+] skip   shift+→ main prompt
         parsed = parse_question('demo', 'claude', '%1:123', screen)
         self.assertEqual((parsed.options, parsed.selected), (('Submit answers', 'Cancel'), 0))
         self.assertTrue(parsed.title.endswith('Ready to submit your answers?'))
-        # Without its question the same menu is ordinary output, and a new prompt below makes it history.
-        self.assertIsNone(parse_question('demo', 'claude', '%1:123', screen.replace('Ready to submit your answers?', '')))
+        # Without either review heading the same menu is ordinary output.
+        body = screen.replace('Ready to submit your answers?', '').replace('Review your answers', '')
+        self.assertIsNone(parse_question('demo', 'claude', '%1:123', body))
         self.assertIsNone(parse_question('demo', 'claude', '%1:123', screen + '❯ next command\n'))
+
+    def test_claude_review_without_ready_prompt_requires_the_submit_tab_and_focused_menu(self):
+        review = ('─' * 64 + '\n←  ☒ Site  ☒ Tests  ✔ Submit  →\n\nReview your answers\n\n'
+                  '● Which page?\n  → Home\n● Which tests?\n  → Browser\n\n'
+                  '❯ 1. Submit answers\n  2. Cancel\n' + '─' * 50 + ' demo-1 ─\n')
+
+        def parse(screen, agent='claude'):
+            return parse_question('demo', agent, '%1:123', screen)
+
+        submit = parse(review)
+        self.assertEqual((submit.options, submit.selected), (('Submit answers', 'Cancel'), 0))
+        self.assertEqual(submit.title, 'Review your answers\n● Which page?\n→ Home\n● Which tests?\n→ Browser')
+        cancel = parse(review.replace('❯ 1.', '  1.').replace('  2.', '❯ 2.'))
+        self.assertEqual((cancel.fingerprint, cancel.selected), (submit.fingerprint, 1))
+        self.assertIsNone(parse(review, agent='codex'))
+        for malformed in (review + '❯\n', review.replace('❯ 1.', '  1.'), review.replace('✔ Submit', 'Submit'),
+                          review.replace('Review your answers', 'Other output'), review.replace('2. Cancel', '2. No')):
+            with self.subTest(screen=malformed):
+                self.assertIsNone(parse(malformed))
+        long_review = review.replace('  → Home', '  → ' + 'x' * 1700 + 'Home')
+        a, b = parse(long_review), parse(long_review.replace('Browser', 'Unit'))
+        self.assertEqual(a.title, b.title)
+        self.assertNotEqual(a.fingerprint, b.fingerprint)
 
     def test_claude_permission_dialog_without_an_enter_hint_carries_its_command(self):
         # Captured from Claude Code 2.1.299: the footer names no Enter key and dashed rules frame the command.

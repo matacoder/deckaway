@@ -24,7 +24,8 @@ for(const delayed of [false,true]){
       '</script>'
     }));
     await app.open({mode:'term',width:1200,height:800});
-    const frame=page.frames().find(item=>item.url().includes('/t/'));
+    const iframe=await page.locator('#stage iframe.on').elementHandle();
+    const frame=await iframe.contentFrame();
     await frame.waitForFunction(()=>window.term?.options.cursorBlink===false);
     await frame.evaluate(()=>window.term.receive(' q',[3]));
     expect(await frame.evaluate(()=>window.term.options)).toEqual({cursorBlink:false,cursorStyle:'underline'});
