@@ -60,12 +60,22 @@ try {
         }
         if ($agent -eq 'pi') {
             $sessions = Join-Path $folder 'sessions'
-            $file = Join-Path $sessions ('then_' + $id + '.jsonl')
+            # Windows can spell the same file differently (such as an 8.3 TEMP directory).
+            # Include an alias here even on machines where TEMP uses only long names.
+            $file = [IO.Path]::Combine($sessions, '.', ('then_' + $id + '.jsonl'))
             [IO.File]::WriteAllText($file, (@{type='session'; id=$id; cwd=$project} | ConvertTo-Json -Compress))
-            Check ((Find-PiSession $sessions $id $project) -eq $file) 'Pi exact conversation was not found'
+            $found = Find-PiSession $sessions $id $project
+            $expectedPath = (Get-Item -LiteralPath $file).FullName
+            Check ((Get-Item -LiteralPath $found).FullName -eq $expectedPath) 'Pi exact conversation was not found'
             $refused = $false
             try { $null = Find-PiSession $sessions $id $root } catch { $refused = $true }
             Check $refused 'Pi accepted a transcript from another project'
+            $duplicate = Join-Path $sessions ('also_' + $id + '.jsonl')
+            Copy-Item -LiteralPath $file -Destination $duplicate
+            $refused = $false
+            try { $null = Find-PiSession $sessions $id $project } catch { $refused = $true }
+            Check $refused 'Pi accepted an ambiguous transcript'
+            Remove-Item -LiteralPath $duplicate
         }
         $arguments = (Start-LocalAgent $binding $launch) -join ' '
         if ($agent -eq 'claude') {
@@ -73,7 +83,7 @@ try {
             Check ($arguments -match '--strict-mcp-config') 'Claude did not isolate its MCP settings'
         } else {
             Check ($arguments -match '--session ') 'Pi did not resume the exact transcript'
-            Check ($arguments.Contains($file)) 'Pi was not given the verified transcript path'
+            Check ($arguments.Contains($found)) 'Pi was not given the verified transcript path'
         }
         Check (-not $arguments.Contains($token)) 'The relay token appeared in the program arguments'
         Check (-not (Test-Path -LiteralPath (Join-Path $folder ('launch-' + $launch + '.json')))) 'The one-use launch secret was retained'
