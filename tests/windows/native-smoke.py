@@ -19,15 +19,17 @@ from urllib.parse import urlencode
 from integrations import windows_native as native
 
 
-ROOT = Path(sys.argv[1]).resolve()
+ROOT = Path(sys.argv[1]).resolve(strict=True)
 PREFIX = "deckaway-" + secrets.token_hex(8)
 ADDRESS = sys.argv[2] if len(sys.argv) > 2 else native.ADDRESS
 if ADDRESS != native.ADDRESS and ipaddress.ip_address(ADDRESS) not in native.TAILNET:
     raise ValueError("Use this computer's Tailscale IPv4 address")
 PORT = native.free_port(ADDRESS)
 PASSWORD = secrets.token_urlsafe(24)
-CWD = Path.home() / "Project space Кириллица"
-CWD.mkdir()
+PROJECT_NAME = "Project space Кириллица"
+project = Path.home().resolve(strict=True) / PROJECT_NAME
+project.mkdir()
+CWD = project.resolve(strict=True)
 ORIGIN = f"http://{ADDRESS}:{PORT}"
 COOKIE = ""
 
@@ -217,7 +219,12 @@ def primary():
         listed = {item["name"]: item for item in api("/api/sessions")["sessions"]}
         assert set(listed) == {"one", "one-neighbor"}
         assert listed["one"]["title"] == "Отдельное имя"
-        assert Path(listed["one"]["path"]) == CWD
+        # Windows can spell the same parent directory with either its short or long name.
+        for session in listed.values():
+            reported = Path(session["path"])
+            assert reported.is_absolute() and reported.name == PROJECT_NAME and reported.samefile(CWD), (
+                f"{session['name']} reported {str(reported)!r}, expected {str(CWD)!r}"
+            )
         # Opening the second pane first ensures the send to the first cannot use the last-active server's buffer.
         data = "-две  строки ; snowman ☃"
         command = ("$s='" + data + "'; [Console]::WriteLine([Convert]::ToBase64String("

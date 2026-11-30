@@ -49,18 +49,50 @@ test('failed update permits retry and leaves unsent text intact', async ({ app, 
   newRelease(app);
   await app.open({ width: 1280, height: 800 });
   await page.locator('#msg').fill('Keep this');
-  app.updateError = 'GitHub is unavailable';
-  await page.evaluate(()=>openSettings('app'));
-  await page.locator('#b_update').click();
-  await expect(page.locator('#b_update')).toHaveText('Повторить обновление');
-  await expect(page.locator('#toast')).toContainText('GitHub is unavailable');
+  await page.evaluate(() => openSettings('app'));
+  const update = page.locator('#b_update');
+  await expect(update).toHaveText('Обновить до v0.2.0');
+  const failure = 'GitHub is unavailable';
+  app.updateError = failure;
+  app.version.job = { phase: 'error', message: failure };
+  const failedJob = page.waitForResponse(async response =>
+    response.url().endsWith('/api/version') && (await response.json()).job.phase === 'error');
+  await update.click();
+  await expect(page.locator('#toast')).toContainText(failure);
+
+  // Let the follow-up status refresh settle before retrying the failed job.
+  await failedJob;
+  await page.waitForFunction(() => versionLoading === null);
+  await expect(update).toHaveText('Повторить обновление');
   await expect(page.locator('#msg')).toHaveValue('Keep this');
   await expect(page.locator('#b_send')).toBeEnabled();
   app.updateError = null;
-  await page.evaluate(()=>openSettings('app'));
-  await page.locator('#b_update').click();
+  await update.click();
   await expect.poll(() => app.updates.length).toBe(2);
-  await expect(page.locator('#b_update')).toBeDisabled();
+  await expect(update).toBeDisabled();
+});
+
+test('retry button keeps a press through a version status refresh', async ({ app, page }) => {
+  newRelease(app);
+  app.version.job = { phase: 'error', message: 'GitHub is unavailable' };
+  await app.open({ width: 1280, height: 800 });
+  await page.evaluate(() => openSettings('app'));
+  const update = page.locator('#b_update');
+  await expect(update).toHaveText('Повторить обновление');
+  await update.scrollIntoViewIfNeeded();
+  const bounds = await update.boundingBox();
+  const pressed = await update.elementHandle();
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+
+  // A refusal before a job starts can be followed by an idle server status.
+  app.version.job = { phase: 'idle' };
+  await page.evaluate(() => loadVersion());
+  await expect(update).toHaveText('Обновить до v0.2.0');
+  expect(await pressed.evaluate(node => node.isConnected)).toBe(true);
+  await page.mouse.up();
+  await expect.poll(() => app.updates.length).toBe(1);
+  await expect(update).toBeDisabled();
 });
 
 test('development checkout disables automatic installation', async ({ app, page }) => {

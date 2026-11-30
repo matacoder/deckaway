@@ -6525,6 +6525,19 @@ function versionState(v){
   if(v.release_error)return {status:tr("Не удалось проверить обновления"),tone:"idle"};
   return {status:tr("Установлена последняя версия"),tone:"ok"};
 }
+function setVersionAction(id,label,run,disabled,before=null){
+  let button=$(id);
+  if(!label){button?.remove();return}
+  if(!button){
+    button=btn(label,id==="b_update"?"pri":"",run);button.id=id;
+    $("hub_version").insertBefore(button,before);
+  }else{
+    // WebKit needs the pressed button's text node to stay attached too.
+    if(button.textContent!==label)button.firstChild.nodeValue=label;
+    button.onclick=run;
+  }
+  button.disabled=disabled;
+}
 function renderVersion(v){
   panelVersion=v;keepShown(deckLocalStorage,selectedDeck,"version",{version:v.version});const job=v.job||{},state=versionState(v),box=$("ver"),mobile=$("s_update");
   panelUpdating=UPDATE_PHASES.has(job.phase);
@@ -6541,11 +6554,10 @@ function renderVersion(v){
   const revision=el("span","version-build","UI "+UI_REVISION.slice(0,7));revision.title=UI_REVISION;
   $("version_meta").replaceChildren("v"+v.version+" · ",revision);
   $("version_hint").hidden=!(blocked||!v.can_update);$("version_hint").textContent=v.can_update?"":how;
-  const actions=[btn(tr("Проверить обновления"),"",checkPanelUpdates)];actions[0].id="b_check_updates";
-  if(state.run!==refreshInterface){const reload=btn(tr("Перезагрузить страницу"),"",refreshInterface);reload.id="b_refresh_interface";actions.push(reload)}
-  if(state.label){const main=btn(state.label,"pri",state.run);main.id="b_update";main.disabled=panelUpdating||blocked;actions.push(main)}
-  for(const b of actions)if(b.id!=="b_update")b.disabled=panelUpdating;
-  $("hub_version").replaceChildren(...actions);
+  // Keep controls attached through status changes so a press can finish on the same button.
+  setVersionAction("b_check_updates",tr("Проверить обновления"),checkPanelUpdates,panelUpdating,$("b_refresh_interface")||$("b_update"));
+  setVersionAction("b_refresh_interface",state.run===refreshInterface?"":tr("Перезагрузить страницу"),refreshInterface,panelUpdating,$("b_update"));
+  setVersionAction("b_update",state.label,state.run,panelUpdating||blocked);
   // Containers and development checkouts update outside the panel: the switch would only mislead.
   $("auto_update_row").hidden=$("auto_update_hint").hidden=!v.can_update||!v.auto_update;
   $("auto_update_enabled").checked=v.auto_update?.enabled!==false;$("auto_update_enabled").disabled=panelUpdating;
@@ -6556,7 +6568,7 @@ function renderVersion(v){
 async function checkPanelUpdates(){
   const button=$("b_check_updates");if(button)button.disabled=true;
   try{renderVersion(await api("/api/check_update",{}));toast(tr("Проверка завершена"),"success")}
-  catch(e){toast(e.message)}finally{if(button)button.disabled=false}
+  catch(e){toast(e.message)}finally{if(button)button.disabled=panelUpdating}
 }
 async function saveAutoUpdates(){
   const input=$("auto_update_enabled"),enabled=input.checked;input.disabled=true;

@@ -8,6 +8,7 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 - Settings → Local models installs pinned Qwen3.8 27B recipes on supported RTX 3090, 4090 and 5090 cards. Windows uses a native CUDA runtime, and Linux x86-64 has its own runtime. DeckAway scans model caches and offers matching files or a download. A release becomes a model source for Claude Code and Pi after a message and tool-call check.
 - Settings can install missing Windows agents, start or stop the model, and roll back to a verified release. Existing sessions retain their model and conversation. See [local model setup](docs/local-models.md) for requirements and hardware verification.
 - Local Claude Code and Pi can use SearXNG through a local Docker Engine or an existing loopback search service. Windows users can opt into Docker Desktop with the Hyper-V backend where supported.
+- Update controls retain focus and respond to presses during release status refreshes.
 
 ## 1.96.2
 
