@@ -2,6 +2,11 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.1.2
+
+- Claude's Review your answers screen shows Submit answers and Cancel in the panel instead of returning to an earlier question. Submitting checks the current answer summary before sending Enter.
+- Terminal scrollbars use dark tracks and visible thumbs in Chromium and WebKit, including isolated terminals.
+
 ## 2.1.1
 
 - DeckAway keeps the cursor steady in embedded terminals while retaining the agent's cursor shape and visibility changes.

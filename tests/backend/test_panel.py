@@ -732,6 +732,29 @@ class WebQuestionTests(PanelCase):
              patch.object(self.panel, 'current_question', return_value=submit):
             self.assertIs(self.panel.session_question('demo'), submit)
 
+    def test_live_claude_review_replaces_pending_form_and_rejects_the_stale_answer(self):
+        first = self.question(request_id='tool-1:0', title='Which page?', progress='Question 1/2')
+        second = self.question(request_id='tool-1:1', title='Which tests?', progress='Question 2/2')
+        screen = ('←  ☒ Page  ☒ Tests  ✔ Submit  →\n\nReview your answers\n\n'
+                  '● Which page?\n  → Home\n● Which tests?\n  → Browser\n\n'
+                  '❯ 1. Submit answers\n  2. Cancel\n')
+        review = self.panel.parse_question('demo', 'claude', first.instance, screen)
+        session = {'name': 'demo', 'agent': 'claude', 'running': True, 'title': '', 'sid': 's', 'instance': first.instance}
+        with patch.object(self.panel, 'session_exists', return_value=True), \
+             patch.object(self.panel, 'list_sessions', return_value=[session]), \
+             patch.object(self.panel, 'pending_questions', return_value=[first, second]), \
+             patch.object(self.panel, 'current_question', return_value=review), \
+             patch.object(self.panel, 'tmux') as tmux:
+            self.assertIs(self.panel.session_question('demo'), review)
+            self.assertEqual(self.panel.scan_questions(), [dataclasses.replace(review, label='demo')])
+            self.assertEqual([option['label'] for option in self.panel.question_payload(review)['options']],
+                             ['Submit answers', 'Cancel'])
+            with self.assertRaises(ValueError):
+                self.panel.action_answer({'name': 'demo', 'id': first.fingerprint, 'index': 0})
+            tmux.assert_not_called()
+            self.panel.action_answer({'name': 'demo', 'id': review.fingerprint, 'index': 0})
+            tmux.assert_called_once_with('send-keys', '-t', '=cc-demo:', 'Enter')
+
     def test_a_form_with_a_question_the_panel_cannot_answer_follows_the_screen(self):
         # The first question takes several choices: the conversation file lists only the second one.
         second = self.question(request_id='tool-1:1', title='Protect main?', progress='Question 2/2')

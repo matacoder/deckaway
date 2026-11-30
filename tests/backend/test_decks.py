@@ -319,14 +319,18 @@ class RemoteDeckTests(PanelCase):
         location=handler.redirect.call_args.args[0]
         self.assertRegex(location,'^/deck/'+ID+'/c/[0-9a-f]+\\.[0-9a-f]{64}/t/\\?arg=%3Dcc-api$')
         service.request.assert_not_called()  # Nothing remote is rendered on the gateway origin.
-        service.request.return_value=(200,{'Content-Type':'text/html'},b'<script src="/t/x.js"></script>')
+        service.request.return_value=(200,{'Content-Type':'text/html'},
+                                      b'<html><head><script src="/t/x.js"></script></head></html>')
         page=self.isolated(location)  # No cookie: the signed path is the credential.
         headers={c.args[0]:c.args[1] for c in page.send_header.call_args_list}
         self.assertTrue(headers['Content-Security-Policy'].startswith('sandbox allow-scripts'))
         self.assertNotIn('allow-same-origin',headers['Content-Security-Policy'])
         self.assertEqual(headers['Referrer-Policy'],'no-referrer')
         prefix=location.split('/t/')[0]
-        self.assertEqual(page.wfile.getvalue(),('<script src="'+prefix+'/t/x.js"></script>').encode())
+        body=page.wfile.getvalue()
+        self.assertIn(b'<head>'+self.panel.ISOLATED_TERMINAL_STYLE,body)
+        self.assertIn(('<script src="'+prefix+'/t/x.js"></script>').encode(),body)
+        self.assertEqual(int(headers['Content-Length']),len(body))
         socket=self.isolated(prefix+'/t/ws',{'Upgrade':'websocket','Origin':'null'})
         socket.proxy_remote_terminal.assert_called_once_with(ID,'/t/ws')
         foreign=self.isolated(prefix+'/t/ws',{'Upgrade':'websocket','Origin':'https://evil.example'},origin=False)

@@ -5,6 +5,7 @@
   color-scheme:var(--scheme);scrollbar-color:var(--scrollbar) transparent;
   --author-0:#64d2ff;--author-1:#ff9f0a;--author-2:#cf8aff;--author-3:#ffd60a;--author-4:#fa89c5;--author-5:#66d4cf;--author-6:#aaa8ff;--author-7:#d3ab80;
   --scheme:dark;--scrollbar:#4d4d52;
+  --terminal-scrollbar-track:#282828;--terminal-scrollbar-thumb:#77777d;
   --bg:#1e1e1e;--side:#252526;--side2:#2d2d30;--sel:#37373d;--bd:#333336;--bd-soft:#ffffff12;
   /* Text tokens keep WCAG AA (≥4.5:1) on --side, the darkest surface they sit on. */
   --fg:#d4d4d4;--fg2:#ececec;--mut:#a1a1a6;--dim:#929298;
