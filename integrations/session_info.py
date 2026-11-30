@@ -112,7 +112,7 @@ def text_of(content, kinds):
                      if isinstance(block, dict) and block.get('type') in kinds and isinstance(block.get('text'), str))
 
 
-def dialogue(agent, records, turn=TURN_CHARS, most=SUMMARY_CHARS):
+def dialogue_turns(agent, records):
     """What the person asked and what the agent answered, as plain text: no tool calls, no injected context."""
     turns = []
     for record in records:
@@ -130,6 +130,10 @@ def dialogue(agent, records, turn=TURN_CHARS, most=SUMMARY_CHARS):
         # Environment blocks, command echoes and system reminders start with a tag; they are not the dialogue.
         if role in ('user', 'assistant') and text and not text.startswith('<'):
             turns.append((role, text))
+    return turns
+
+
+def limit_turns(turns, turn, most):
     # The latest message says what has just happened: it is kept longer than the ones that led to it.
     turns = [(role, text[:turn * LAST_TURN if index == len(turns) - 1 else turn]) for index, (role, text) in enumerate(turns)]
     kept, size = [], 0
@@ -139,6 +143,37 @@ def dialogue(agent, records, turn=TURN_CHARS, most=SUMMARY_CHARS):
             break
         kept.append((role, text))
     return list(reversed(kept))
+
+
+def dialogue(agent, records, turn=TURN_CHARS, most=SUMMARY_CHARS):
+    return limit_turns(dialogue_turns(agent, records), turn, most)
+
+
+def reading_turns(turns):
+    """Within the reading budget, keep the latest reply before spending space on the other messages."""
+    end = next((i + 1 for i in range(len(turns) - 1, -1, -1) if turns[i][0] == 'assistant'), 0)
+    if not end:
+        return limit_turns(turns, SHOWN_TURN, SHOWN_CHARS), False
+    start = end - 1
+    while start and turns[start - 1][0] == 'assistant':
+        start -= 1
+    left = SHOWN_CHARS
+    reply = []
+    truncated = False
+    for role, text in turns[start:end]:
+        if left <= 12:
+            truncated = True
+            break
+        shown = text[:left - 12]
+        reply.append((role, shown))
+        left -= len(shown) + 12
+        truncated = len(shown) < len(text)
+        if truncated:
+            break
+    later = limit_turns(turns[end:], SHOWN_TURN, left)
+    left -= sum(len(text) + 12 for _, text in later)
+    earlier = limit_turns(turns[:start], SHOWN_TURN, left)
+    return earlier + reply + later, truncated
 
 
 def conversation(agent, path):
@@ -156,12 +191,13 @@ def conversation_snapshot(agent, path):
         if key not in _conversations:
             # Compaction retellings were not said by the person.
             said = [r for r in tail_records(path, SHOWN_TAIL) if not r.get('isCompactSummary')]
-            turns = [{'role': role, 'text': text} for role, text in dialogue(agent, said, SHOWN_TURN, SHOWN_CHARS)]
-            revision = hashlib.sha256(json.dumps(turns, ensure_ascii=False).encode()).hexdigest()
+            messages, truncated = reading_turns(dialogue_turns(agent, said))
+            turns = [{'role': role, 'text': text} for role, text in messages]
+            revision = hashlib.sha256(json.dumps([turns, truncated], ensure_ascii=False).encode()).hexdigest()
             for old in list(_conversations):
                 if old[:2] == key[:2] or len(_conversations) >= 64:
                     del _conversations[old]
-            _conversations[key] = {'turns': turns, 'revision': revision}
+            _conversations[key] = {'turns': turns, 'revision': revision, 'reply_truncated': truncated}
         return copy.deepcopy(_conversations[key])
 
 

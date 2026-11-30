@@ -306,6 +306,12 @@ class TunnelTests(PanelCase):
             with self.assertRaisesRegex(ValueError, 'Docker target failed'):
                 self.panel.with_containers('claude')
 
+    def test_container_status_exposes_listener_availability_used_for_session_start(self):
+        self.host.save({'host': True})
+        self.gateway.machines[DECK] = {'id': DECK, 'name': 'Red PC', 'host': True}
+        self.assertFalse(self.gateway.status()['machines'][0]['available'])
+        self.assertTrue(self.gateway.refresh()['machines'][0]['available'])
+
     def test_a_session_has_its_own_choice_over_the_default(self):
         self.host.save({'host': True})
         self.gateway.refresh()

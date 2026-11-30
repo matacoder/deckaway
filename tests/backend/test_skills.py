@@ -11,6 +11,7 @@ import unittest
 from unittest import mock
 
 from integrations import skills, skill_bundle
+from support import PanelCase
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / 'skills' / 'deck-support' / 'scripts'
@@ -45,6 +46,49 @@ class InstallTests(unittest.TestCase):
     def test_no_agent_folder_means_nothing_written(self):
         self.assertEqual(skills.install(self.home, {}), {})
         self.assertFalse((self.home / '.claude').exists())
+
+    def test_existing_antigravity_config_receives_the_bundle_and_late_profile_is_detected(self):
+        self.assertIsNone(skills.local_skill('antigravity', self.home, {}))
+        (self.home / '.gemini' / 'antigravity-cli').mkdir(parents=True)
+        expected = self.home / '.gemini' / 'config' / 'skills' / 'deck-local' / 'SKILL.md'
+        self.assertEqual(skills.local_skill('antigravity', self.home, {}), expected)
+        self.assertIn('локальной моделью дальше делай', expected.read_text(encoding='utf-8'))
+        self.assertTrue((expected.parent / 'scripts' / 'local.py').is_file())
+        self.assertTrue((expected.parent / 'scripts' / 'local.ps1').is_file())
+        self.assertIn('~/.gemini/config/skills', skills.agent_note('antigravity'))
+
+    def test_symlinked_config_and_custom_codex_ancestors_are_not_written(self):
+        outside = self.home / 'another-profile'
+        (outside / 'codex').mkdir(parents=True)
+        gemini = self.home / '.gemini'
+        gemini.mkdir()
+        (gemini / 'config').symlink_to(outside, target_is_directory=True)
+        redirect = self.home / 'redirect'
+        redirect.symlink_to(outside, target_is_directory=True)
+        self.assertEqual(skills.install(self.home, {'CODEX_HOME': str(redirect / 'codex')}), {})
+        self.assertFalse((outside / 'skills').exists())
+        self.assertFalse((outside / 'codex' / 'skills').exists())
+
+    def test_foreign_local_skill_is_not_injected(self):
+        foreign = self.home / '.claude' / 'skills' / 'deck-local'
+        foreign.mkdir(parents=True)
+        (foreign / 'SKILL.md').write_text('user skill')
+        self.assertIsNone(skills.local_skill('claude', self.home, {}))
+        self.assertEqual((foreign / 'SKILL.md').read_text(), 'user skill')
+
+    def test_only_explicit_leading_handoffs_are_annotated(self):
+        path = Path('/a b/deck-local/SKILL.md')
+        for text in ('локальной моделью дальше делай', '  Продолжай локальной моделью, пожалуйста',
+                     'Delegate this task to the local model. Keep the branch.', '$deck-local\nFinish the task.'):
+            with self.subTest(text=text):
+                self.assertTrue(skills.requests_local_worker(text))
+                self.assertTrue(skills.annotate_local_request(text, path).startswith(text + '\n\n'))
+                self.assertIn(str(path), skills.annotate_local_request(text, path))
+        for text in ('Explain how to continue with a local model', 'Do not use the local model',
+                     '"локальной моделью дальше делай" is the example', '$deck-local-worker', '-l;\nпривет'):
+            with self.subTest(text=text):
+                self.assertFalse(skills.requests_local_worker(text))
+                self.assertEqual(skills.annotate_local_request(text, path), text)
 
     def test_the_owners_own_folder_of_that_name_is_never_touched(self):
         own = self.home / '.claude' / 'skills' / 'deck-support'
@@ -93,6 +137,67 @@ class InstallTests(unittest.TestCase):
         for name in skills.NAMES:
             self.assertIn(name, note)
             self.assertIn(f'{name}/SKILL.md', skill_bundle.FILES)
+
+
+class RunningSessionTests(PanelCase):
+    prompt = 'локальной моделью дальше делай\nОставь мой черновик.'
+
+    def setUp(self):
+        super().setUp()
+        self.panel.asleep = mock.Mock(return_value=False)
+        self.panel.send_input = mock.Mock()
+        self.panel.model_service = mock.Mock()
+        self.panel._model_relay = mock.Mock()
+
+    def live(self, agent, command, runtime=''):
+        self.panel.opt = mock.Mock(side_effect=lambda _name, key: {'@cc_agent': agent, '@cc_runtime': runtime}[key])
+        self.panel.tmux = mock.Mock(return_value=command)
+
+    def test_existing_supported_panes_receive_one_handoff_hint(self):
+        roots = {'claude': '.claude/skills', 'codex': '.codex/skills', 'antigravity': '.gemini/config/skills'}
+        for agent, command in (('claude', 'claude'), ('codex', 'codex'), ('antigravity', 'agy')):
+            with self.subTest(agent=agent):
+                self.live(agent, command)
+                root = self.home / roots[agent]
+                (root.parent if agent != 'antigravity' else root.parent.parent).mkdir(parents=True, exist_ok=True)
+                original = {'name': 'demo', 'text': self.prompt, 'attachments': ['test-attachment']}
+                with mock.patch.dict(os.environ, {'CODEX_HOME': ''}):
+                    self.panel.action_send(original)
+                received, = self.panel.send_input.call_args.args
+                self.assertEqual(received['text'], skills.annotate_local_request(self.prompt, root / 'deck-local' / 'SKILL.md'))
+                self.assertEqual(received['attachments'], original['attachments'])
+                self.assertEqual(original['text'], self.prompt)
+
+    def test_other_messages_shells_and_keys_keep_their_bytes(self):
+        for agent, command, text, key in (('codex', 'codex', 'Check the wording “локальной моделью дальше делай”', None),
+                                           ('shell', 'bash', self.prompt, None), ('codex', 'bash', self.prompt, None),
+                                           ('codex', 'codex', self.prompt, 'Enter')):
+            with self.subTest(agent=agent, command=command, key=key):
+                self.live(agent, command)
+                original = {'name': 'demo', 'key': key, 'text': text, 'attachments': ['test-attachment']}
+                self.panel.action_send(original)
+                self.assertIs(self.panel.send_input.call_args.args[0], original)
+        self.panel.model_service.assert_not_called()
+
+    def test_legacy_windows_uses_the_windows_profile_and_copies_the_worker(self):
+        windows_home = self.home / 'WindowsUser'
+        codex_home = windows_home / 'CodexConfig'
+        codex_home.mkdir(parents=True)
+        service = mock.Mock()
+        service.status.return_value = {'home': str(windows_home), 'codex_home': str(codex_home)}
+        self.panel.windows_service = mock.Mock(return_value=service)
+        self.panel.NATIVE_WINDOWS = False
+        self.live('codex', 'powershell.exe', 'windows')
+        skill = codex_home / 'skills' / 'deck-local' / 'SKILL.md'
+        native_path = r'C:\Users\WindowsUser\CodexConfig\skills\deck-local\SKILL.md'
+        with mock.patch('integrations.windows.to_windows', return_value=native_path) as convert, \
+                mock.patch.object(self.panel, 'publish_windows_worker') as publish:
+            self.panel.action_send({'name': 'demo', 'text': self.prompt})
+        self.assertTrue(skill.is_file())
+        self.assertTrue((skill.parent / 'scripts' / 'local.ps1').is_file())
+        convert.assert_called_once_with(str(skill))
+        publish.assert_called_once_with(service)
+        self.assertIn(native_path, self.panel.send_input.call_args.args[0]['text'])
 
 
 class FakeDotasker(BaseHTTPRequestHandler):

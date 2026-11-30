@@ -30,6 +30,10 @@ function mdTable(doc,lines){
   for(const line of lines.slice(2))body.append(mdNode(doc,"tr",...mdCells(line).map(c=>mdNode(doc,"td",...mdInline(doc,c)))));
   table.append(body);const wrap=mdNode(doc,"div",table);wrap.className="md-table";return wrap;
 }
+const MD_FENCE=/^\s*(```|~~~)/;
+const MD_TABLE_RULE=/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+function mdTableStart(line,next){return line.includes("|")&&MD_TABLE_RULE.test(next||"")}
+function mdTableRow(line){return line.includes("|")&&line.trim()}
 const MD_BREAK=/^(#{1,6}\s|```|~~~|>|\s*([-*+]|\d+[.)])\s|\s*([-*_]\s*){3,}$)/;
 // Each block (and list item) names the source lines it came from, 1-based, in data-line and data-end: a
 // comment left on it in the file viewer says which lines it is about. base: lines above a quoted part.
@@ -41,20 +45,21 @@ function renderMarkdown(text,doc=document,base=0){
   while(i<lines.length){
     const line=lines[i];start=i;
     if(!line.trim()){i++;continue}
-    const fence=line.match(/^\s*(```|~~~)/);
+    const fence=line.match(MD_FENCE);
     if(fence){
       const code=[];i++;
       while(i<lines.length&&!lines[i].trim().startsWith(fence[1]))code.push(lines[i++]);
-      i++;add(mdNode(doc,"pre",mdNode(doc,"code",code.join("\n"))));continue;
+      if(i<lines.length)i++;
+      add(mdNode(doc,"pre",mdNode(doc,"code",code.join("\n"))));continue;
     }
     // One greedy group, trimmed afterwards: a lazy group between optional spaces backtracks for seconds
     // on a long run of spaces.
     const heading=line.match(/^(#{1,6})\s+(.*)$/);
     if(heading){i++;add(mdNode(doc,"h"+heading[1].length,...mdInline(doc,heading[2].trimEnd().replace(/(^|\s)#+$/,"").trimEnd())));continue}
     if(/^\s*([-*_]\s*){3,}$/.test(line)){i++;add(doc.createElement("hr"));continue}
-    if(line.includes("|")&&/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(lines[i+1]||"")){
+    if(mdTableStart(line,lines[i+1])){
       const rows=[line,lines[i+1]];i+=2;
-      while(i<lines.length&&lines[i].includes("|")&&lines[i].trim())rows.push(lines[i++]);
+      while(i<lines.length&&mdTableRow(lines[i]))rows.push(lines[i++]);
       add(mdTable(doc,rows));continue;
     }
     if(line.startsWith(">")){

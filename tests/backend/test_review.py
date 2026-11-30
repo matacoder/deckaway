@@ -119,6 +119,13 @@ class HookTests(PanelCase):
         self.hook = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(self.hook)
 
+    def test_local_worker_preserves_parent_pane_without_running_session_hook(self):
+        with patch.dict(self.hook.os.environ, {"TMUX_PANE": "%1", "DECKAWAY_LOCAL_WORKER": "1"}), \
+                patch.object(self.hook.json, 'load') as read, patch.object(self.hook.subprocess, 'run') as tmux:
+            self.hook.main()
+        read.assert_not_called()
+        tmux.assert_not_called()
+
     def test_registration_keeps_user_hooks_and_is_idempotent(self):
         import json
         spec = importlib.util.spec_from_file_location("register_test", ROOT / "claude/register-hooks.py")

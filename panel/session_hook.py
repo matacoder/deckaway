@@ -159,13 +159,18 @@ def skills_note(agent):
     """Where DeckAway's own skills are (`integrations/skills.py`)."""
     try:
         integrations_on_path()
-        from integrations.skills import agent_note
+        from integrations.skills import agent_note, install
+        if agent:
+            install(agent=agent)
         return agent_note(agent)
     except Exception:  # The hook must never prevent a conversation from starting.
         return None
 
 
 def main():
+    # A worker may preserve TMUX for process tracking, but it never owns the pane's conversation.
+    if os.environ.get("DECKAWAY_LOCAL_WORKER"):
+        return
     pane = os.environ.get("TMUX_PANE")
     if not pane:
         return

@@ -65,7 +65,8 @@ PROBE = ("$ProgressPreference = 'SilentlyContinue'; " + FRESH_PATH +
          "try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {}; "
          "$admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole("
          "[Security.Principal.WindowsBuiltInRole]::Administrator); "
-         "$json = @{version = $PSVersionTable.PSVersion.ToString(); home = $env:USERPROFILE; local_app_data = $env:LOCALAPPDATA; agents = $found; admin = $admin} | "
+         "$json = @{version = $PSVersionTable.PSVersion.ToString(); home = $env:USERPROFILE; local_app_data = $env:LOCALAPPDATA; "
+         "codex_home = $env:CODEX_HOME; agents = $found; admin = $admin} | "
          "ConvertTo-Json -Compress; "
          "'DECKAWAY_B64:' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))")
 
@@ -460,19 +461,33 @@ class Windows:
         agents = data.get('agents') or []
         home = to_linux(data['home']) if isinstance(data.get('home'), str) and WINDOWS.match(data['home']) else None
         local_app_data = data.get('local_app_data')
+        codex_home = data.get('codex_home')
         try:
             local_app_data = to_linux(local_app_data) if local_app_data else None
         except ValueError:
             local_app_data = None
+        try:
+            codex_home = to_linux(codex_home) if codex_home else None
+        except ValueError:
+            codex_home = None
         return {'available': True, 'ready': True, 'version': str(data.get('version') or ''), 'home': home,
                 'windows_home': data.get('home') if home else None, 'admin': data.get('admin') is True,
                 **({'local_app_data': local_app_data} if local_app_data else {}),
+                **({'codex_home': codex_home} if codex_home else {}),
                 'agents': [a for a in (agents if isinstance(agents, list) else [agents]) if a in AGENTS]}
 
     def home(self):
         """The Windows user's folder as WSL sees it, if known: where the Windows agents keep conversations."""
         with self.lock:
             return self.found[1].get('home') if self.found else None
+
+    def publish_worker_locator(self, locator):
+        """Write WSL's relay locator for its Windows agents using an owner-private NTFS file."""
+        from .local_windows import _SCRIPT, invoke
+        response = invoke(_SCRIPT, {'action': 'worker-locator', 'port': locator.get('port'),
+                                    'token': locator.get('token')}, windows=self)
+        if response.get('ready') is not True:
+            raise ValueError('The Windows local worker relay locator could not be stored')
 
     def folder(self, text):
         """A folder for a new session on any mounted Windows drive, made if missing."""

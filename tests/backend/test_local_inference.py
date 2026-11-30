@@ -121,6 +121,69 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(status['job']['state'], expected, status)
         return status
 
+    def removable(self, prefix, port):
+        release = dict(self.release(prefix, port), profile_id='e' * 24)
+        self.service._record(release)
+        return release
+
+    def test_removal_requires_rollback_confirmation_and_preserves_active_weights_and_cache(self):
+        active = self.release('a', 8700)
+        previous = self.removable('b', 8701)
+        self.service._save(active=active['id'], previous=previous['id'], wanted=False)
+        self.service.unregister = Mock()
+        original = self.folder.parent / 'cache.gguf'
+        original.write_bytes(b'source')
+        (self.service._folder(previous) / 'model.gguf').symlink_to(original)
+        with self.assertRaisesRegex(local.InferenceError, 'active managed model'):
+            self.service.remove(active['id'], True)
+        with self.assertRaisesRegex(local.InferenceError, 'Confirm removal'):
+            self.service.remove(previous['id'])
+        self.service.remove(previous['id'], True)
+        status = self.finish()
+        self.assertEqual(status['active'], active['id'])
+        self.assertIsNone(status['previous'])
+        self.assertTrue(self.service._folder(active).is_dir())
+        self.assertFalse(self.service._folder(previous).exists())
+        self.assertEqual(original.read_bytes(), b'source')
+        self.service.unregister.assert_called_once_with(previous['id'], previous['profile_id'])
+
+    def test_removal_refuses_in_use_running_or_foreign_release(self):
+        previous = self.removable('b', 8701)
+        self.in_use.return_value = True
+        self.service.remove(previous['id'])
+        self.assertIn('saved or running session', self.finish('error')['job']['error'])
+        self.in_use.return_value = False
+        with patch.object(self.service, '_owned_pid', return_value=42):
+            self.service.remove(previous['id'])
+            self.assertIn('process is still running', self.finish('error')['job']['error'])
+        original = self.folder.parent / 'external'
+        original.mkdir()
+        (original / 'weights.gguf').write_bytes(b'external file')
+        folder = self.service._folder(previous)
+        folder.rename(folder.with_suffix('.test'))
+        folder.symlink_to(original, target_is_directory=True)
+        self.service.remove(previous['id'])
+        self.assertIn('owner-private', self.finish('error')['job']['error'])
+        self.assertEqual((original / 'weights.gguf').read_bytes(), b'external file')
+        self.assertEqual(self.service.state['releases'][previous['id']], previous)
+
+    def test_removal_recovery_completes_private_profile_purge_after_restart(self):
+        active = self.release('a', 8700)
+        previous = self.removable('b', 8701)
+        self.service._save(active=active['id'], previous=previous['id'], wanted=False)
+        self.service.unregister = Mock(side_effect=OSError)
+        self.service.remove(previous['id'], True)
+        status = self.finish('error')
+        self.assertIsNone(status['previous'])
+        self.assertTrue(next(row['removing'] for row in status['releases'] if row['id'] == previous['id']))
+        self.assertFalse(self.service._folder(previous).exists())
+        unregister = Mock()
+        self.service = local.LocalInference(self.folder, self.register, self.in_use, unregister=unregister)
+        self.service.restore()
+        self.finish()
+        self.assertEqual(set(self.service.state['releases']), {active['id']})
+        unregister.assert_called_once_with(previous['id'], previous['profile_id'])
+
     def test_single_job_and_refuses_switch_while_current_profile_is_bound(self):
         active = self.release('a', 8700)
         previous = self.release('b', 8701)

@@ -210,9 +210,11 @@ def model_service():
     with _lm_lock:
         if _lmstudio is None:
             directory = os.path.expanduser('~/.config/cc-panel/integrations')
-            _lmstudio = LMStudio(directory)
-            _model_relay = Relay(directory, _lmstudio, claim=model_request,
-                                 open_remote=lambda *args, **kwargs: remote_decks.open_model(*args, **kwargs))
+            profiles = LMStudio(directory)
+            relay = Relay(directory, profiles, claim=model_request,
+                                 open_remote=lambda *args, **kwargs: remote_decks.open_model(*args, **kwargs),
+                                 worker_profiles=worker_profiles, worker_resolve=worker_resolve)
+            _lmstudio, _model_relay = profiles, relay
     return _lmstudio
 
 
@@ -226,7 +228,7 @@ def local_model_service():
     with _local_service_lock:
         if _local_inference is None:
             directory = os.path.expanduser('~/.config/cc-panel/local-inference')
-            options = {'switch_lock': _local_switch_lock}
+            options = {'switch_lock': _local_switch_lock, 'unregister': unregister_local_model}
             if local_model_platform() == 'windows':
                 from integrations.local_windows import WindowsLocalInference as Manager
                 options['windows'] = windows_service()
@@ -265,6 +267,10 @@ def register_local_model(release_id, name, url, model, key, context):
     return model_service().register_managed(release_id, name, url, model, key, context)
 
 
+def unregister_local_model(release_id, profile_id):
+    model_service().remove_managed(release_id, profile_id)
+
+
 def model_profile_in_use(identity):
     with _local_switch_lock:
         return bool(_local_requests.get(identity)) or any(
@@ -289,7 +295,9 @@ def local_profile_available(profile):
 
 @contextmanager
 def model_request(profile):
-    if not profile.get('managed_release'):
+    descriptor = profile.get('paired_model')
+    managed = profile.get('managed_release')
+    if not (managed or descriptor):
         yield
         return
     def verify():
@@ -298,10 +306,13 @@ def model_request(profile):
 
     identity = profile['id']
     with _local_switch_lock:
-        verify()
+        if managed:
+            verify()
+        elif model_service().get(identity).get('paired_model') != descriptor:
+            raise ValueError('The paired model profile has changed')
         _local_requests[identity] = _local_requests.get(identity, 0) + 1
     try:
-        yield verify
+        yield verify if managed else None
     finally:
         with _local_switch_lock:
             if _local_requests[identity] == 1:
@@ -341,12 +352,8 @@ def published_models():
         return [], None
 
 
-def action_remote_model_attach(data):
-    descriptor = remote_models.selection(data)
-    model = remote_models.selected_model(remote_decks, descriptor)
-    peer_name = remote_decks.get(descriptor['deck'])['name']
-    service = model_service()
-    identity = service.register_paired({
+def paired_profile_metadata(descriptor, model, peer_name):
+    return {
         'name': f"{model['name']} · {peer_name}"[:100].strip(),
         'paired_model': descriptor,
         'models': [{
@@ -354,10 +361,41 @@ def action_remote_model_attach(data):
             'context_length': model['context_length'], 'max_context_length': model['context_length'],
             'trained_for_tool_use': True, 'tool_tested': True,
         }],
-    })
+    }
+
+
+def register_paired_model(data):
+    descriptor = remote_models.selection(data)
+    model = remote_models.selected_model(remote_decks, descriptor)
+    peer = remote_decks.get(descriptor['deck'])
+    service = model_service()
+    with _local_switch_lock:
+        identity = service.register_paired(paired_profile_metadata(descriptor, model, peer['name']))
+        return service.get(identity)
+
+
+def worker_profiles():
+    _, managed = published_models()
+    if managed:
+        yield managed
+    for peer in remote_models.catalog_listing(remote_decks)['computers']:
+        for model in peer['models']:
+            descriptor = {'deck': peer['deck'], 'instance': peer['instance'],
+                          'profile': model['profile'], 'model': model['model']}
+            yield {'id': '', 'url': '', **paired_profile_metadata(descriptor, model, peer['name'])}
+
+
+def worker_resolve(profile):
+    if descriptor := profile.get('paired_model'):
+        return register_paired_model(descriptor)
+    return model_service().get(profile['id'])
+
+
+def action_remote_model_attach(data):
+    registered = register_paired_model(data)
     status = model_profiles()
-    profile = next((item for item in status['profiles'] if item['id'] == identity), None)
-    return {'profile': profile or service.public(service.get(identity)), 'lmstudio': status}
+    profile = next((item for item in status['profiles'] if item['id'] == registered['id']), None)
+    return {'profile': profile or model_service().public(registered), 'lmstudio': status}
 
 
 def restore_local_model():
@@ -1166,6 +1204,7 @@ def action_new(d):
 def _action_new(d, name, agent):
     if NATIVE_WINDOWS or d.get('runtime') == 'windows':
         return new_windows_session(d, name, agent)
+    local_leader_skill(agent)
     path = resolve_path(d, name)
     skip = bool(d.get("skip")) and agent not in ("shell", "pi")
     sid = str(uuid.uuid4()) if agent in (*CLAUDE_FAMILY, "pi") or cli_agents.keeps_id(agent) else None
@@ -1201,6 +1240,7 @@ def new_windows_session(d, name, agent, sid=None):
     if agent not in WINDOWS_AGENTS or (selected is not None and
             (not isinstance(selected, dict) or selected.get('kind') not in ('default', 'lmstudio'))):
         raise ValueError('This model source is not compatible with the selected Windows agent')
+    local_leader_skill(agent, 'windows')
     service = windows_service()
     path = (resolve_path(d, name) if NATIVE_WINDOWS and not d.get('windows_path')
             else service.folder(d.get('windows_path')))
@@ -1796,7 +1836,76 @@ def action_send(d):
     with lock:
         if d.get("key") is None and asleep(name):
             return wake_and_send(name, d)
+        if d.get("key") is None:
+            text = d.get('text')
+            annotated = local_worker_instruction(name, text)
+            if annotated != text:
+                d = {**d, 'text': annotated}
         return send_input(d)
+
+
+def windows_skill_context():
+    service = windows_service()
+    status = service.status()
+    home = status.get('home')
+    codex_home = status.get('codex_home')
+    return (service, home if isinstance(home, str) else None,
+            {'CODEX_HOME': codex_home} if isinstance(codex_home, str) and codex_home else {})
+
+
+def publish_windows_worker(service):
+    from integrations.private_files import read_json
+    model_service()
+    _model_relay.start()
+    service.publish_worker_locator(read_json(_model_relay.config, {}))
+
+
+def local_leader_skill(agent, runtime=''):
+    from integrations import skills
+    if agent not in skills.LOCAL_LEADERS:
+        return None
+    try:
+        if runtime == 'windows' and not NATIVE_WINDOWS:
+            from integrations.windows import to_windows
+            _, home, environ = windows_skill_context()
+            path = skills.local_skill(agent, home=home, environ=environ) if home else None
+            return to_windows(str(path)) if path else None
+        return skills.local_skill(agent)
+    except (OSError, ValueError):
+        return None
+
+
+def local_worker_instruction(name, text):
+    from integrations import skills
+    if not skills.requests_local_worker(text):
+        return text
+    agent = opt(name, '@cc_agent')
+    if agent not in skills.LOCAL_LEADERS:
+        return text
+    runtime = opt(name, '@cc_runtime') or ''
+    cmd = tmux('display-message', '-p', '-t', f'={PREFIX}{name}:', '#{pane_current_command}', check=False).strip()
+    if not is_running(agent, cmd, runtime):
+        return text
+    try:
+        if runtime == 'windows' and not NATIVE_WINDOWS:
+            publish_windows_worker(windows_service())
+        else:
+            model_service()
+            _model_relay.start()
+    except (ImportError, OSError, ValueError):
+        print('Local worker relay could not be made ready', flush=True)
+    return skills.annotate_local_request(text, local_leader_skill(agent, runtime))
+
+
+def install_windows_skills():
+    from integrations import skills
+    try:
+        service, home, environ = windows_skill_context()
+        if home:
+            skills.install(home=home, environ=environ)
+            publish_windows_worker(service)
+    except (ImportError, OSError, ValueError) as error:
+        print(f'Windows skill setup could not be completed: {type(error).__name__}', flush=True)
 
 
 def asleep(name):
@@ -2414,6 +2523,7 @@ ACTIONS = {
     'local_start': lambda d: {'state': local_model_service().start()},
     'local_stop': lambda d: {'state': local_model_service().stop()},
     'local_rollback': lambda d: {'state': local_model_service().rollback()},
+    'local_remove': lambda d: {'state': local_model_service().remove(d.get('release'), d.get('lose_rollback', False))},
     'local_harnesses': action_local_harnesses,
     'local_search_probe': lambda d: {'search': local_search_service().probe()},
     'local_search_install': lambda d: {'search': local_search_service().install()},
@@ -4917,6 +5027,9 @@ def main(on_ready=None):
             print('Skills: a folder of the same name is the owner\'s own and was left as it is', flush=True)
     except (ImportError, OSError, ValueError) as error:
         print(f'Skills could not be installed: {type(error).__name__}', flush=True)
+    from integrations.windows import in_wsl
+    if in_wsl():
+        threading.Thread(target=install_windows_skills, name='deckaway-windows-skills', daemon=True).start()
     # Each on its own: one that cannot start must not keep the others from starting.
     for what, service in (('Notifications', push_service),          # Idles until a device subscribes.
                           ('Scheduled prompts', schedule_service),

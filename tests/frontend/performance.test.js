@@ -11,18 +11,21 @@ test('a half-million-line file has a bounded reader and retains original line nu
     await settle();
     window.eval('files.listing={home:"/home/demo",path:"/home/demo",entries:[]};files.file={path:"/home/demo/log.txt",content:"x\\n".repeat(524288),saved:"",rendered:false};renderFiles()');
     const body=window.document.getElementById('files_body');
+    const nextPage=()=>[...body.querySelectorAll('button')].find(button=>button.textContent==='Следующая страница').click();
     expect(body.querySelectorAll('.fl').length).toBe(400);
     expect(body.querySelectorAll('*').length).toBeLessThan(1400);
-    window.eval('files.file.page=1;renderFiles()');
+    nextPage();
     expect(body.querySelector('.fl').dataset.line).toBe('401');
-    window.eval('files.file.page=999999;renderFiles()');
+    window.eval('files.file.pageLine=9999999;renderFiles()');
     expect(body.querySelector('.fl:last-child').dataset.end).toBe('524288');
     window.eval('files.file={path:"/home/demo/log.md",content:"# Heading\\n".repeat(10000),rendered:true};renderFiles()');
     expect(body.querySelectorAll('h1').length).toBe(400);
-    window.eval('files.file.page=1;renderFiles()');
+    nextPage();
     expect(body.querySelector('h1').dataset.line).toBe('401');
     window.eval('files.file={path:"/home/demo/inline.md",content:"[a](https://example.test/) ".repeat(10000),rendered:true};renderFiles()');
-    expect(body.querySelectorAll('.files-view *').length).toBeLessThan(10);
+    const preview=body.querySelector('.md');
+    expect(preview.querySelectorAll('*').length).toBeLessThan(10);
+    expect(preview.querySelector('pre').textContent.length).toBeLessThan(600);
   }finally{window.close()}
 });
 

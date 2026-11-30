@@ -11,7 +11,8 @@ const LOCAL_JOB_PHASES={
   install:"Подготовка установки…", inventory:"Проверка GPU и кэшей…", download:"Загрузка файлов…",
   extract:"Распаковка llama.cpp…", preflight:"Проверка CUDA…", verify:"Проверка файла модели…",
   stop:"Остановка модели…", start:"Запуск модели…", probe:"Проверка ответа и инструментов…",
-  register:"Сохранение профиля…", rollback:"Откат модели…", restore:"Восстановление модели…"
+  register:"Сохранение профиля…", rollback:"Откат модели…", restore:"Восстановление модели…",
+  remove:"Удаление установленной модели…"
 };
 const LOCAL_SEARCH_STATES={
   not_configured:"SearXNG не подключён",unchecked:"Подключение не проверено",ready:"Поиск готов",
@@ -86,8 +87,9 @@ function attachedRemoteModel(binding){
 }
 function renderRemoteModels(){
   const {remoteComputers,remoteAttaching,remoteError,remoteCatalogError}=localSetup;
+  const saved=(lmData.profiles||[]).filter(profile=>profile.paired_model);
   const box=$("remote_model_rows"),error=remoteError||remoteCatalogError||"";
-  $("remote_models_card").hidden=!remoteComputers;
+  $("remote_models_card").hidden=!remoteComputers&&!saved.length;
   $("remote_model_pair").hidden=Boolean(remoteComputers?.length);
   $("remote_model_error").hidden=!error;
   localText("remote_model_error",error);
@@ -97,18 +99,45 @@ function renderRemoteModels(){
     }
     return computer.models.map(model=>{
       const binding={deck:computer.deck,instance:computer.instance,profile:model.profile,model:model.model};
-      const attached=Boolean(attachedRemoteModel(binding));
+      const attached=attachedRemoteModel(binding);
       return {title:computer.name,meta:model.name,status:tr(attached?"Модель подключена":"Модель готова"),tone:"ok",
-        binding:!attached||returnToNew?binding:null};
+        binding:!attached||returnToNew?binding:null,profile:attached?.id};
     });
   });
+  for(const profile of saved){
+    if(!rows.some(row=>row.profile===profile.id))
+      rows.push({title:profile.name,status:tr("Сохранённая модель недоступна"),tone:"warn",profile:profile.id});
+  }
   const signature=JSON.stringify(rows);
   if(box.dataset.signature!==signature){
     box.dataset.signature=signature;
-    box.replaceChildren(...rows.map(({binding,...row})=>hubRow({...row,actions:binding?[labelledButton(
-      tr("Использовать модель"),"",()=>attachRemoteModel(binding),row.meta+" · "+row.title)]:[]})));
+    box.replaceChildren(...rows.map(({binding,profile,...row})=>{
+      const actions=[];
+      if(binding)actions.push(labelledButton(tr("Использовать модель"),"",()=>attachRemoteModel(binding),row.meta+" · "+row.title));
+      if(profile)actions.push(labelledButton(tr("Отключить модель"),"danger",()=>disconnectRemoteModel(profile),row.meta||row.title));
+      return hubRow({...row,actions});
+    }));
   }
-  for(const button of box.querySelectorAll("button"))button.disabled=Boolean(remoteAttaching||remoteCatalogError);
+  for(const button of box.querySelectorAll("button"))
+    button.disabled=Boolean(remoteAttaching||remoteCatalogError&&!button.classList.contains("danger"));
+}
+
+async function disconnectRemoteModel(identity){
+  const current=localSetup,profile=(lmData.profiles||[]).find(item=>item.id===identity&&item.paired_model);
+  if(!profile||current.remoteAttaching||
+    !await confirmAction(tr("Отключить модель «{0}»?",[profile.name]),{confirm:tr("Отключить"),danger:true})||
+    current!==localSetup)return;
+  current.remoteAttaching=true;current.remoteError="";renderRemoteModels();
+  try{
+    const {lmstudio}=await api("/api/lm_remove",{id:identity});
+    if(current!==localSetup)return;
+    lmData=lmstudio;renderSources();
+  }catch(e){
+    if(current===localSetup&&e.message!==STALE)current.remoteError=e.message;
+  }finally{
+    current.remoteAttaching=false;
+    if(current===localSetup)renderRemoteModels();
+  }
 }
 async function refreshRemoteModels(force){
   const current=localSetup;
@@ -232,15 +261,15 @@ function renderLocalSetup(){
   const label=job.state==="error"?tr(job.error||"Не удалось выполнить операцию с моделью"):
     job.state==="done"?tr("Операция с моделью завершена"):
     job.state==="running"?tr(LOCAL_JOB_PHASES[job.phase]||"Выполняется операция с моделью…"):"";
+  $("local_progress_label").hidden=!label;
   const percent=job.state==="running"&&job.total>0?" · "+new Intl.NumberFormat(I18N.language,{style:"percent"}).format(job.done/job.total):"";
   localText("local_progress_label",label+percent);
   $("local_progress_label").className="card-status "+(job.state==="error"?"bad":job.state==="done"?"ok":"idle");
-  $("local_previous").hidden=!previous;
-  localText("local_previous",previous?tr("Предыдущая модель: {0}",[previous.name]):"");
   $("local_controls").hidden=!active;
   $("local_start").hidden=Boolean(state.running);$("local_start").disabled=busy;
   $("local_stop").hidden=!state.running;$("local_stop").disabled=busy;
   $("local_rollback").hidden=!previous;$("local_rollback").disabled=busy;
+  renderInstalledReleases(state,busy);
   $("local_agents").hidden=!active&&job.action!=="install";
   const harnesses=data.harnesses||{};
   const agents=[["claude","Claude Code"],["pi","Pi"]];
@@ -251,6 +280,33 @@ function renderLocalSetup(){
   }),...(harnessError?[harnessError]:[])].join(" · "));
   $("local_harnesses").hidden=!agents.some(([agent])=>!harnesses[agent]?.installed&&!harnesses[agent]?.session);
   $("local_harnesses").disabled=Boolean(pending);
+}
+function renderInstalledReleases(state,busy){
+  const box=$("local_releases");
+  const releases=(state.releases||[]).map(release=>({...release,active:release.id===state.active,
+    previous:release.id===state.previous,running:release.id===state.active&&Boolean(state.running)}));
+  box.hidden=!releases.length;
+  const signature=JSON.stringify(releases);
+  if(box.dataset.signature!==signature){
+    box.dataset.signature=signature;
+    box.replaceChildren(...releases.map(release=>hubRow({
+      title:release.name,meta:release.model,
+      status:tr(release.removing?"Удаление не завершено":release.running?"Запущена":release.active?"Выбрана":
+        release.previous?"Доступна для отката":"Неактивна"),
+      tone:release.running?"ok":release.removing?"warn":"idle",
+      actions:release.active?[]:[labelledButton(tr(release.removing?"Повторить удаление":"Удалить"),"danger",
+        ()=>removeInstalledRelease(release),release.name)]
+    })));
+  }
+  for(const button of box.querySelectorAll("button"))button.disabled=busy;
+}
+async function removeInstalledRelease(release){
+  const current=localSetup;
+  if(!await confirmAction(tr("Удалить установленную модель «{0}»?",[release.name]),{
+    text:tr(release.previous?"Установленные файлы будут удалены. Откат к этой версии станет недоступен.":
+      "Установленные файлы этой версии будут удалены."),confirm:tr("Удалить"),danger:true
+  })||current!==localSetup)return;
+  await localModelAction("remove",{release:release.id,lose_rollback:release.previous});
 }
 function localPoll(){
   clearTimeout(localPollTimer);

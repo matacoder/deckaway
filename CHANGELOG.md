@@ -2,6 +2,14 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.1.0
+
+- New sessions show an unavailable saved Docker computer and let the owner explicitly select local Docker without losing the draft.
+- Long Markdown files keep their rendered preview across pages instead of silently switching to source text.
+- The bundled `deck-local` skill lets Claude Code, Codex and Antigravity hand work to a managed local or paired DeckAway model and verify the result in the current session.
+- Settings → Local models lists the installed copies and lets the owner remove an inactive copy, including a rollback copy after confirmation. Saved paired model connections can be disconnected separately.
+- Session headers show the model and its computer once. Wrapped output offers a Full answer button that starts at the latest recorded reply and keeps earlier messages available above it.
+
 ## 2.0.1
 
 - Claude Code and Pi can use a managed model running on a paired DeckAway computer. Attach the model under Settings → Local models, then choose it as the source for a new session. Existing sessions keep their original model bindings.

@@ -170,7 +170,6 @@ main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;backgrou
 #title{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px;white-space:nowrap;overflow:hidden}
 #title b{color:var(--fg2);font-weight:600;overflow:hidden;text-overflow:ellipsis;flex:none;max-width:50%}
 #title .st{color:var(--mut);font-size:12px;overflow:hidden;text-overflow:ellipsis}
-#title .path{display:none}
 .runtime-tag{flex:none;align-self:center;padding:1px 6px;border-radius:var(--r-sm);font-size:11px;font-weight:600;line-height:1.4;background:var(--acc-soft);color:var(--acc-text);border:1px solid var(--acc-line)}
 .runtime-tag.wsl{background:var(--side2);color:var(--mut);border-color:var(--bd)}
 .runtime-pill{color:var(--acc-text);font-weight:500}
@@ -217,6 +216,12 @@ iframe[inert]{pointer-events:none}
 /* screen view (preview + composer) */
 #screen{position:absolute;inset:0;display:none;flex-direction:column}
 #screen.on{display:flex}
+#screen_answer{display:flex;justify-content:flex-end;padding:2px 12px;border-bottom:1px solid var(--bd)}
+#screen_answer[hidden]{display:none}
+#read_answer{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:0 10px;border-radius:var(--r-sm);color:var(--fg2);font-size:13px}
+#read_answer:hover{background:var(--side2)}
+#read_answer .ui-icon{width:16px;height:16px}
+#talk_truncated{margin:0;padding:8px 16px}
 #pre_wrap{flex:1;min-height:0;position:relative;display:flex}
 #pre{flex:1;min-height:0;min-width:0;overflow:auto;padding:10px 12px;font:12px/1.4 var(--mono);color:var(--fg);white-space:pre-wrap;word-break:break-word;-webkit-overflow-scrolling:touch}
 #pre .ln{min-height:1.4em}
@@ -1019,6 +1024,7 @@ body.resizing iframe{pointer-events:none}
 
   #pre{font-size:13px;line-height:1.5;padding:12px}
   #jump{height:40px;right:12px;font-size:14px}
+  #read_answer{min-height:var(--tap);font-size:14px}
 
   .composer{padding-top:10px}
   .keys{gap:4px}
@@ -1445,7 +1451,8 @@ body.board-dragging .tile-grip{cursor:grabbing}
       <div id="term_loading" class="term-loading" role="status" hidden><span class="spinner" aria-hidden="true"></span><span>Подключаюсь к терминалу…</span></div>
       <div id="empty"><span id="empty_text">Загружаю сессии…</span><button type="button" class="pri" id="empty_new" onclick="openNew()" hidden><svg class="ui-icon"><use href="#i-plus"/></svg><span>Новая сессия</span></button></div>
       <div id="screen">
-        <div id="pre_wrap"><div id="pre" tabindex="0" role="region" aria-label="Вывод сессии"></div><section id="talk_view" class="talk-view" hidden aria-label="Разговор"><div class="hub-heading"><h3 tabindex="-1">Разговор</h3><button type="button" onclick="closeConversation()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div><div id="talk_list"></div></section><button type="button" id="jump" onclick="jumpToLatest()"><svg class="ui-icon"><use href="#i-arrow-down"/></svg><span>К новому выводу</span></button></div>
+        <div id="screen_answer" hidden><button type="button" class="act" id="read_answer" onclick="openConversation(true)"><svg class="ui-icon"><use href="#i-chat"/></svg><span>Полный ответ</span></button></div>
+        <div id="pre_wrap"><div id="pre" tabindex="0" role="region" aria-label="Вывод сессии"></div><section id="talk_view" class="talk-view" hidden aria-label="Разговор"><div class="hub-heading"><h3 tabindex="-1">Разговор</h3><button type="button" onclick="closeConversation()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div><p id="talk_truncated" class="hint" hidden>Ответ превышает предел просмотра. Показано его начало.</p><div id="talk_list"></div></section><button type="button" id="jump" onclick="jumpToLatest()"><svg class="ui-icon"><use href="#i-arrow-down"/></svg><span>К новому выводу</span></button></div>
         <div class="composer" id="session_composer">
           <div id="question" hidden></div>
           <div id="screen_keys"><div class="keys-row" id="session_keys">
@@ -1598,7 +1605,7 @@ body.board-dragging .tile-grip{cursor:grabbing}
       <div><label for="n_name">Имя сессии</label><input type="text" id="n_name" placeholder="myapp-auth" autocapitalize="off" autocorrect="off" spellcheck="false" required></div>
       <div id="n_proj_box"><label for="n_proj">Папка проекта</label><input type="text" id="n_proj" list="projlist" placeholder="имя или /полный/путь" autocapitalize="off" autocorrect="off" spellcheck="false" oninput="renderProjectFolders()"><datalist id="projlist"></datalist></div>
     </div>
-    <div id="n_containers_row" hidden><label for="n_containers">Контейнеры</label><select id="n_containers" onchange="this.dataset.touched='1'"></select></div>
+    <div id="n_containers_row" hidden><label for="n_containers">Контейнеры</label><select id="n_containers" aria-describedby="n_containers_hint" onchange="this.dataset.touched='1';renderNewContainers()"></select><p class="hint warn" id="n_containers_hint" role="status" hidden>Выбранный компьютер для Docker недоступен. Выберите «На этом компьютере» или другой доступный компьютер.</p></div>
     <div class="gh" id="n_folders" hidden>
       <div class="gh-head"><span id="n_folders_state">Папки проектов</span></div>
       <input type="text" id="n_folders_q" class="search" placeholder="Поиск папки…" aria-label="Поиск папки…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" oninput="renderProjectFolders()">
@@ -1738,12 +1745,12 @@ body.board-dragging .tile-grip{cursor:grabbing}
         <div id="local_setup" hidden>
           <p id="local_progress_label" class="card-status" role="status"></p>
           <progress id="local_progress" aria-labelledby="local_progress_label" hidden></progress>
-          <p id="local_previous" class="card-meta" hidden></p>
           <div id="local_controls" class="acts" hidden>
             <button type="button" id="local_start" onclick="localModelAction('start')">Запустить</button>
             <button type="button" id="local_stop" onclick="localModelAction('stop')">Остановить</button>
             <button type="button" id="local_rollback" onclick="localModelAction('rollback')">Откатить модель</button>
           </div>
+          <div id="local_releases" hidden></div>
           <div id="local_agents" hidden>
             <p id="local_agents_status" class="card-meta" role="status"></p>
             <div class="acts">
@@ -3706,29 +3713,92 @@ function renderEditor(box,listing){
   });
   box.append(head,area,el("div","acts",copy,save));
 }
-const FILE_PAGE_LINES=400;
+const FILE_PAGE_LINES=400,FILE_PAGE_MARKDOWN_CHARS=32768;
+function markdownFilePages(lines){
+  const pages=[];
+  let start=0,end=0,chars=0,visible=false;
+  const fits=(count,size)=>end-start+count<=FILE_PAGE_LINES&&chars+size<=FILE_PAGE_MARKDOWN_CHARS;
+  const flush=()=>{
+    if(visible)pages.push({start,end});
+    start=end;chars=0;visible=false;
+  };
+  while(end<lines.length){
+    const line=lines[end],fence=line.match(MD_FENCE);
+    const next=lines[end+1];
+    const table=!fence&&next?.length<FILE_PAGE_MARKDOWN_CHARS&&mdTableStart(line,next);
+    let stop=end+1,size=line.length+1;
+    if(fence){
+      while(stop<lines.length){
+        size+=lines[stop].length+1;
+        if(lines[stop++].trim().startsWith(fence[1]))break;
+      }
+    }else if(table){
+      size+=lines[stop++].length+1;
+      while(stop<lines.length&&mdTableRow(lines[stop]))size+=lines[stop++].length+1;
+    }
+    if(!fits(stop-end,size))flush();
+    if(fits(stop-end,size)){end=stop;chars+=size;visible=visible||Boolean(line.trim());continue}
+    // An oversized code block or table continues on later pages with its original formatting.
+    // A single oversized line gets its own compact, explicitly marked preview.
+    const blockStart=end;
+    const header=table&&lines[end].length+lines[end+1].length+2<FILE_PAGE_MARKDOWN_CHARS?
+      lines.slice(end,end+2):null;
+    const codeEnd=fence&&stop>blockStart+1&&lines[stop-1].trim().startsWith(fence[1])?stop-1:stop;
+    while(end<stop){
+      const first=end;
+      let budget=header&&end>blockStart?header[0].length+header[1].length+2:0;
+      while(end<stop&&end-first<FILE_PAGE_LINES&&budget+lines[end].length+1<=FILE_PAGE_MARKDOWN_CHARS){
+        budget+=lines[end++].length+1;
+      }
+      if(end===first){end++;pages.push({start:first,end,oversized:true});continue}
+      pages.push({start:first,end,fence:fence?{start:blockStart+1,end:codeEnd}:null,
+        header:header&&end>=blockStart+2?header:null,tableStart:blockStart});
+    }
+    start=end;
+  }
+  flush();return pages.length?pages:[{start:0,end:lines.length}];
+}
 function readerPage(file){
-  const lines=file.content.split("\n");
+  const lines=file.content.replace(/\r\n?/g,"\n").split("\n");
   if(lines.length>1&&!lines.at(-1))lines.pop();
-  const pages=Math.max(1,Math.ceil(lines.length/FILE_PAGE_LINES));
-  file.page=Math.max(0,Math.min(file.page||0,pages-1));
+  const ranges=file.rendered?markdownFilePages(lines):null;
+  const pages=ranges?.length??Math.ceil(lines.length/FILE_PAGE_LINES);
+  const anchor=Math.min(file.pageLine||0,lines.length-1);
+  file.page=ranges?Math.max(0,ranges.findIndex(range=>anchor<range.end)):
+    Math.max(0,Math.min(Math.floor(anchor/FILE_PAGE_LINES),pages-1));
   const start=file.page*FILE_PAGE_LINES;
-  return {lines:lines.slice(start,start+FILE_PAGE_LINES),start,pages,total:lines.length};
+  const range=ranges?.[file.page]??{start,end:Math.min(start+FILE_PAGE_LINES,lines.length)};
+  return {...range,lines:lines.slice(range.start,range.end),pages,total:lines.length,
+    previous:ranges?.[file.page-1]?.start??start-FILE_PAGE_LINES,next:range.end};
+}
+function markdownFileView(page){
+  if(!page.fence&&!page.header&&!page.oversized)return renderMarkdown(page.lines.join("\n"),document,page.start);
+  const view=el("div","md");
+  let block;
+  if(page.oversized){
+    block=el("div","",el("p","files-empty",tr("Строка слишком длинная для просмотра. Откройте текст, чтобы прочитать её целиком.")),
+      el("pre","",page.lines[0].slice(0,512)+"…"));
+  }else if(page.fence){
+    const code=page.lines.slice(Math.max(0,page.fence.start-page.start),page.fence.end-page.start);
+    block=el("pre","",el("code","",code.join("\n")));
+  }else{
+    const rows=page.lines.slice(Math.max(0,page.tableStart+2-page.start));
+    block=mdTable(document,[...page.header,...rows]);
+  }
+  block.dataset.line=page.start+1;block.dataset.end=page.end;view.append(block);
+  return view;
 }
 function readerPaging(file,page){
-  const move=step=>{file.page+=step;renderFiles()};
-  const previous=fileButton(tr("Предыдущая страница"),"files-up",()=>move(-1));previous.disabled=!file.page;
-  const next=fileButton(tr("Следующая страница"),"files-up",()=>move(1));next.disabled=file.page+1>=page.pages;
+  const move=line=>{file.pageLine=line;renderFiles()};
+  const previous=fileButton(tr("Предыдущая страница"),"files-up",()=>move(page.previous));previous.disabled=!file.page;
+  const next=fileButton(tr("Следующая страница"),"files-up",()=>move(page.next));next.disabled=file.page+1>=page.pages;
   return el("div","files-path",previous,el("span","",tr("Страница {0} из {1}",[file.page+1,page.pages])),next);
 }
 function renderReader(box,head,file){
   const page=readerPage(file);
-  let view=el("div","files-view");
-  // Bound rows and inline markup too: one enormous Markdown line could otherwise create thousands of nodes.
-  const markdown=file.rendered&&page.lines.join("\n").length<=32768;
-  if(markdown)view=renderMarkdown(page.lines.join("\n"),document,page.start);
-  else view.style.setProperty("--ln",Math.max(2,String(page.total).length));
-  if(!markdown)page.lines.forEach((line,i)=>{
+  const view=file.rendered?markdownFileView(page):el("div","files-view");
+  if(!file.rendered)view.style.setProperty("--ln",Math.max(2,String(page.total).length));
+  if(!file.rendered)page.lines.forEach((line,i)=>{
     const number=page.start+i+1;
     const row=el("div","fl",el("span","ln",String(number)),el("span","code",line||" "));
     row.dataset.line=row.dataset.end=number;view.append(row);
@@ -5038,6 +5108,7 @@ function talkText(turn){
 function talkTurn(turn){return el("div","talk-turn"+(turn.role==="user"?" mine":""),el("div","talk-who",tr(turn.role==="user"?"Вы":"Агент")),talkText(turn))}
 function renderConversation(data,failed){
   const box=$("talk_list"),stick=!box.querySelector(".talk-turn")||atBottom(box);
+  $("talk_truncated").hidden=!data?.reply_truncated;
   if(!data){box.replaceChildren(failed?el("p","hint",failed):listSkeleton());return}
   const turns=data.supported?data.turns||[]:[],selection=getSelection();
   const range=selection&&!selection.isCollapsed&&box.contains(selection.anchorNode)?selection.getRangeAt(0):null;
@@ -5053,21 +5124,32 @@ function renderConversation(data,failed){
     if(old)old.replaceWith(node);else box.append(node);
   });
   while(box.children.length>turns.length)box.lastChild.remove();
+  if(conversationStartLatest){
+    let index=turns.findLastIndex(turn=>turn.role==="assistant");
+    while(index>0&&turns[index-1].role==="assistant")index--;
+    if(index>=0){
+      box.scrollTop+=box.children[index].getBoundingClientRect().top-box.getBoundingClientRect().top;
+      conversationStartLatest=false;
+      return;
+    }
+  }
   box.scrollTop=stick&&!range?box.scrollHeight:top;
 }
 // Drawn in place of the screen, not as a dialog: the message field and the microphone stay usable, so an
 // answer can be read and replied to at once.
-let conversationSeq=0;
+let conversationSeq=0,conversationStartLatest=false;
 const conversationOpen=()=>!$("talk_view").hidden;
-function closeConversation(){conversationSeq++;$("talk_view").hidden=true}
-async function openConversation(){
+function closeConversation(){conversationSeq++;conversationStartLatest=false;$("talk_view").hidden=true}
+async function openConversation(latest=false){
   if(!active)return;
-  if(conversationOpen()){closeConversation();return}
-  const known=knownAnswer(conversationKnown,sessionInfoKey());
+  if(conversationOpen()&&!latest){closeConversation();return}
+  conversationStartLatest=latest;
+  const known=latest?null:knownAnswer(conversationKnown,sessionInfoKey());
   $("talk_list").replaceChildren();
   if(curMode()!=="screen")setMode("screen");
   $("talk_view").hidden=false;
   renderConversation(known);
+  if(latest)$("talk_view").querySelector("h3").focus({preventScroll:true});
   await refreshConversation();
 }
 async function refreshConversation(){
@@ -5083,6 +5165,7 @@ function formatTokens(n){return n>=1000?Math.round(n/1000)+"k":String(n)}
 function renderSessionInfo(){
   const data=sessionInfo.data?.supported?sessionInfo.data:null;
   $("session_meta").hidden=!data;
+  $("screen_answer").hidden=!data;
   renderContext(data?.context,data?.started);
   const summary=data?.summary,hint=$("session_hint");
   hint.hidden=!summary||!(summary.line||summary.updating);
@@ -5650,6 +5733,10 @@ function mdTable(doc,lines){
   for(const line of lines.slice(2))body.append(mdNode(doc,"tr",...mdCells(line).map(c=>mdNode(doc,"td",...mdInline(doc,c)))));
   table.append(body);const wrap=mdNode(doc,"div",table);wrap.className="md-table";return wrap;
 }
+const MD_FENCE=/^\s*(```|~~~)/;
+const MD_TABLE_RULE=/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+function mdTableStart(line,next){return line.includes("|")&&MD_TABLE_RULE.test(next||"")}
+function mdTableRow(line){return line.includes("|")&&line.trim()}
 const MD_BREAK=/^(#{1,6}\s|```|~~~|>|\s*([-*+]|\d+[.)])\s|\s*([-*_]\s*){3,}$)/;
 // Each block (and list item) names the source lines it came from, 1-based, in data-line and data-end: a
 // comment left on it in the file viewer says which lines it is about. base: lines above a quoted part.
@@ -5661,20 +5748,21 @@ function renderMarkdown(text,doc=document,base=0){
   while(i<lines.length){
     const line=lines[i];start=i;
     if(!line.trim()){i++;continue}
-    const fence=line.match(/^\s*(```|~~~)/);
+    const fence=line.match(MD_FENCE);
     if(fence){
       const code=[];i++;
       while(i<lines.length&&!lines[i].trim().startsWith(fence[1]))code.push(lines[i++]);
-      i++;add(mdNode(doc,"pre",mdNode(doc,"code",code.join("\n"))));continue;
+      if(i<lines.length)i++;
+      add(mdNode(doc,"pre",mdNode(doc,"code",code.join("\n"))));continue;
     }
     // One greedy group, trimmed afterwards: a lazy group between optional spaces backtracks for seconds
     // on a long run of spaces.
     const heading=line.match(/^(#{1,6})\s+(.*)$/);
     if(heading){i++;add(mdNode(doc,"h"+heading[1].length,...mdInline(doc,heading[2].trimEnd().replace(/(^|\s)#+$/,"").trimEnd())));continue}
     if(/^\s*([-*_]\s*){3,}$/.test(line)){i++;add(doc.createElement("hr"));continue}
-    if(line.includes("|")&&/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(lines[i+1]||"")){
+    if(mdTableStart(line,lines[i+1])){
       const rows=[line,lines[i+1]];i+=2;
-      while(i<lines.length&&lines[i].includes("|")&&lines[i].trim())rows.push(lines[i++]);
+      while(i<lines.length&&mdTableRow(lines[i]))rows.push(lines[i++]);
       add(mdTable(doc,rows));continue;
     }
     if(line.startsWith(">")){
@@ -6660,10 +6748,13 @@ async function lmAction(action,data){
   try{r=await api("/api/lm_"+action,data);if(r.result)toast(r.result.ok?tr("Проверка завершена"):r.result.error,r.result.ok?"success":"error");else if(action!=="remove")hideToast()}catch(e){toast(e.message)}
   finally{buttons.forEach(b=>b.disabled=false);$("model_cards").removeAttribute("aria-busy")}
   // Reload after clearing aria-busy, otherwise renderHub would skip the refreshed model cards.
-  if(r){if(action==="remove")toast(tr("Сервер удалён"),"success");await loadLM();renderSources()}
+  if(r){if(action==="remove")toast(tr("Профиль удалён"),"success");await loadLM();renderSources()}
 }
 async function removeLM(p){
-  if(await confirmAction(tr("Удалить сервер LM Studio «{0}»?",[p.name]),{text:tr("Сессии на его моделях перестанут отвечать."),confirm:tr("Удалить"),danger:true}))lmAction("remove",{id:p.id});
+  const deck=selectedDeck;
+  if(await confirmAction(tr("Удалить профиль LM Studio «{0}»?",[p.name]),{
+    text:tr("Сохранённое подключение исчезнет из списка источников."),confirm:tr("Удалить"),danger:true
+  })&&deck===selectedDeck)lmAction("remove",{id:p.id});
 }
 function lmPorts(){return $("lm_ports").value.split(/[\s,;]+/).filter(Boolean).map(Number)}
 async function discoverLM(cancel=false){try{await api("/api/lm_discover",cancel?{cancel:true}:{ports:lmPorts()});await loadLM()}catch(e){toast(e.message)}}
@@ -6799,7 +6890,8 @@ const LOCAL_JOB_PHASES={
   install:"Подготовка установки…", inventory:"Проверка GPU и кэшей…", download:"Загрузка файлов…",
   extract:"Распаковка llama.cpp…", preflight:"Проверка CUDA…", verify:"Проверка файла модели…",
   stop:"Остановка модели…", start:"Запуск модели…", probe:"Проверка ответа и инструментов…",
-  register:"Сохранение профиля…", rollback:"Откат модели…", restore:"Восстановление модели…"
+  register:"Сохранение профиля…", rollback:"Откат модели…", restore:"Восстановление модели…",
+  remove:"Удаление установленной модели…"
 };
 const LOCAL_SEARCH_STATES={
   not_configured:"SearXNG не подключён",unchecked:"Подключение не проверено",ready:"Поиск готов",
@@ -6874,8 +6966,9 @@ function attachedRemoteModel(binding){
 }
 function renderRemoteModels(){
   const {remoteComputers,remoteAttaching,remoteError,remoteCatalogError}=localSetup;
+  const saved=(lmData.profiles||[]).filter(profile=>profile.paired_model);
   const box=$("remote_model_rows"),error=remoteError||remoteCatalogError||"";
-  $("remote_models_card").hidden=!remoteComputers;
+  $("remote_models_card").hidden=!remoteComputers&&!saved.length;
   $("remote_model_pair").hidden=Boolean(remoteComputers?.length);
   $("remote_model_error").hidden=!error;
   localText("remote_model_error",error);
@@ -6885,18 +6978,45 @@ function renderRemoteModels(){
     }
     return computer.models.map(model=>{
       const binding={deck:computer.deck,instance:computer.instance,profile:model.profile,model:model.model};
-      const attached=Boolean(attachedRemoteModel(binding));
+      const attached=attachedRemoteModel(binding);
       return {title:computer.name,meta:model.name,status:tr(attached?"Модель подключена":"Модель готова"),tone:"ok",
-        binding:!attached||returnToNew?binding:null};
+        binding:!attached||returnToNew?binding:null,profile:attached?.id};
     });
   });
+  for(const profile of saved){
+    if(!rows.some(row=>row.profile===profile.id))
+      rows.push({title:profile.name,status:tr("Сохранённая модель недоступна"),tone:"warn",profile:profile.id});
+  }
   const signature=JSON.stringify(rows);
   if(box.dataset.signature!==signature){
     box.dataset.signature=signature;
-    box.replaceChildren(...rows.map(({binding,...row})=>hubRow({...row,actions:binding?[labelledButton(
-      tr("Использовать модель"),"",()=>attachRemoteModel(binding),row.meta+" · "+row.title)]:[]})));
+    box.replaceChildren(...rows.map(({binding,profile,...row})=>{
+      const actions=[];
+      if(binding)actions.push(labelledButton(tr("Использовать модель"),"",()=>attachRemoteModel(binding),row.meta+" · "+row.title));
+      if(profile)actions.push(labelledButton(tr("Отключить модель"),"danger",()=>disconnectRemoteModel(profile),row.meta||row.title));
+      return hubRow({...row,actions});
+    }));
   }
-  for(const button of box.querySelectorAll("button"))button.disabled=Boolean(remoteAttaching||remoteCatalogError);
+  for(const button of box.querySelectorAll("button"))
+    button.disabled=Boolean(remoteAttaching||remoteCatalogError&&!button.classList.contains("danger"));
+}
+
+async function disconnectRemoteModel(identity){
+  const current=localSetup,profile=(lmData.profiles||[]).find(item=>item.id===identity&&item.paired_model);
+  if(!profile||current.remoteAttaching||
+    !await confirmAction(tr("Отключить модель «{0}»?",[profile.name]),{confirm:tr("Отключить"),danger:true})||
+    current!==localSetup)return;
+  current.remoteAttaching=true;current.remoteError="";renderRemoteModels();
+  try{
+    const {lmstudio}=await api("/api/lm_remove",{id:identity});
+    if(current!==localSetup)return;
+    lmData=lmstudio;renderSources();
+  }catch(e){
+    if(current===localSetup&&e.message!==STALE)current.remoteError=e.message;
+  }finally{
+    current.remoteAttaching=false;
+    if(current===localSetup)renderRemoteModels();
+  }
 }
 async function refreshRemoteModels(force){
   const current=localSetup;
@@ -7020,15 +7140,15 @@ function renderLocalSetup(){
   const label=job.state==="error"?tr(job.error||"Не удалось выполнить операцию с моделью"):
     job.state==="done"?tr("Операция с моделью завершена"):
     job.state==="running"?tr(LOCAL_JOB_PHASES[job.phase]||"Выполняется операция с моделью…"):"";
+  $("local_progress_label").hidden=!label;
   const percent=job.state==="running"&&job.total>0?" · "+new Intl.NumberFormat(I18N.language,{style:"percent"}).format(job.done/job.total):"";
   localText("local_progress_label",label+percent);
   $("local_progress_label").className="card-status "+(job.state==="error"?"bad":job.state==="done"?"ok":"idle");
-  $("local_previous").hidden=!previous;
-  localText("local_previous",previous?tr("Предыдущая модель: {0}",[previous.name]):"");
   $("local_controls").hidden=!active;
   $("local_start").hidden=Boolean(state.running);$("local_start").disabled=busy;
   $("local_stop").hidden=!state.running;$("local_stop").disabled=busy;
   $("local_rollback").hidden=!previous;$("local_rollback").disabled=busy;
+  renderInstalledReleases(state,busy);
   $("local_agents").hidden=!active&&job.action!=="install";
   const harnesses=data.harnesses||{};
   const agents=[["claude","Claude Code"],["pi","Pi"]];
@@ -7039,6 +7159,33 @@ function renderLocalSetup(){
   }),...(harnessError?[harnessError]:[])].join(" · "));
   $("local_harnesses").hidden=!agents.some(([agent])=>!harnesses[agent]?.installed&&!harnesses[agent]?.session);
   $("local_harnesses").disabled=Boolean(pending);
+}
+function renderInstalledReleases(state,busy){
+  const box=$("local_releases");
+  const releases=(state.releases||[]).map(release=>({...release,active:release.id===state.active,
+    previous:release.id===state.previous,running:release.id===state.active&&Boolean(state.running)}));
+  box.hidden=!releases.length;
+  const signature=JSON.stringify(releases);
+  if(box.dataset.signature!==signature){
+    box.dataset.signature=signature;
+    box.replaceChildren(...releases.map(release=>hubRow({
+      title:release.name,meta:release.model,
+      status:tr(release.removing?"Удаление не завершено":release.running?"Запущена":release.active?"Выбрана":
+        release.previous?"Доступна для отката":"Неактивна"),
+      tone:release.running?"ok":release.removing?"warn":"idle",
+      actions:release.active?[]:[labelledButton(tr(release.removing?"Повторить удаление":"Удалить"),"danger",
+        ()=>removeInstalledRelease(release),release.name)]
+    })));
+  }
+  for(const button of box.querySelectorAll("button"))button.disabled=busy;
+}
+async function removeInstalledRelease(release){
+  const current=localSetup;
+  if(!await confirmAction(tr("Удалить установленную модель «{0}»?",[release.name]),{
+    text:tr(release.previous?"Установленные файлы будут удалены. Откат к этой версии станет недоступен.":
+      "Установленные файлы этой версии будут удалены."),confirm:tr("Удалить"),danger:true
+  })||current!==localSetup)return;
+  await localModelAction("remove",{release:release.id,lose_rollback:release.previous});
 }
 function localPoll(){
   clearTimeout(localPollTimer);
@@ -7135,6 +7282,7 @@ async function openLocalJob(name){
 // Containers on another computer: which computers lend their Docker and which one this computer's
 // sessions use. Always asked from the gateway: it is the one that reaches the others.
 let containers=null,containersTimer=null,containersAt=0;
+let newContainers={};
 
 // What a row says under a computer's name. Pure for tests.
 function containerMeta(machine,translate){
@@ -7156,8 +7304,12 @@ function sessionContainers(session,data){
   return hosts.some(m=>m.id===session.docker)?session.docker:"";
 }
 function containerOptions(select,hosts){
+  const local=tr("На этом компьютере");
+  const signature=JSON.stringify([local,hosts.map(m=>[m.id,m.name,Boolean(m.disabled)])]);
+  if(select.dataset.options===signature)return;
+  select.dataset.options=signature;
   const option=(value,label)=>{const o=el("option","",label);o.value=value;return o};
-  select.replaceChildren(option("",tr("На этом компьютере")),...hosts.map(m=>option(m.id,m.name)));
+  select.replaceChildren(option("",local),...hosts.map(m=>{const o=option(m.id,m.name);o.disabled=Boolean(m.disabled);return o}));
 }
 // Only this computer's sessions can send their containers elsewhere, and a terminal chooses by hand.
 function containerHostsFor(agent){
@@ -7170,13 +7322,44 @@ async function ensureContainers(){
   try{const data=await gatewayApi("/api/containers");containers=data&&Array.isArray(data.machines)?data:null}catch(e){containersAt=0;return}
   renderNewContainers();renderSessionContainers();
 }
+function resetNewContainers(){
+  newContainers={data:selectedDeck?null:containers};
+  delete $("n_containers").dataset.touched;
+  $("n_go").textContent=tr("Создать");
+}
+async function refreshNewContainers(){
+  if(!$("dlg").open)return;
+  const current=newContainers,revision=(current.revision||0)+1;
+  current.revision=revision;
+  try{
+    const data=await api("/api/containers");
+    if(current===newContainers&&revision===current.revision&&Array.isArray(data.machines)){
+      current.data=data;renderNewContainers();
+    }
+  }catch(e){}  // Older or offline panels can still let the server validate the request.
+}
+function newContainerChoices(data,explicit){
+  const machines=data?.machines||[];
+  const hosts=machines.filter(machine=>machine.host&&(machine.available??!["offline","old"].includes(machine.state)));
+  const chosen=explicit??data?.use??"";
+  const unavailable=Boolean(chosen&&!hosts.some(machine=>machine.id===chosen));
+  return {hosts,chosen,unavailable,name:machines.find(machine=>machine.id===chosen)?.name};
+}
 function renderNewContainers(){
-  const hosts=containerHostsFor(newAgent),select=$("n_containers");
-  $("n_containers_row").hidden=!hosts.length;
-  if(!hosts.length)return;
-  const chosen=select.dataset.touched?select.value:containerChoices(containers).selected;
-  containerOptions(select,hosts);
-  select.value=hosts.some(m=>m.id===chosen)?chosen:"";
+  const select=$("n_containers"),explicit=select.dataset.touched?select.value:null;
+  const {hosts,chosen,unavailable,name}=newContainerChoices(newContainers.data,explicit);
+  const windows=newRuntime==="windows"&&(windowsOffered()||nativeWindows());
+  const visible=newAgent!=="shell"&&!windows&&Boolean(hosts.length||chosen||explicit!==null);
+  $("n_containers_row").hidden=!visible;
+  $("n_containers_hint").hidden=!visible||!unavailable;
+  $("n_go").disabled=Boolean(newContainers.submitting||(visible&&unavailable));
+  if(!visible)return;
+  const previousName=select.value===chosen?select.selectedOptions[0]?.dataset.machine:null;
+  const options=unavailable?[...hosts,{id:chosen,disabled:true,name:tr("{0} · недоступен",
+    [name||previousName||tr("Компьютер для Docker")])}]:hosts;
+  containerOptions(select,options);
+  select.value=chosen;
+  if((name||previousName)&&select.selectedOptions[0])select.selectedOptions[0].dataset.machine=name||previousName;
 }
 // Under the context: the computer the session runs on, its runtime, open-folder action (when local) and containers.
 function renderSessionContainers(){
@@ -7258,7 +7441,7 @@ async function saveContainersUse(){
   renderContainers();
 }
 
-if(typeof module!=="undefined")module.exports={containerMeta,containerChoices,sessionContainers};
+if(typeof module!=="undefined")module.exports={containerMeta,containerChoices,newContainerChoices,sessionContainers};
 // Agents in Windows itself, on a computer where DeckAway runs in WSL: whether that computer can start them, the
 // choice in the new-session dialog, installing/signing in Windows agents and moving a session to the other side.
 // Bundled before app.js.
@@ -7365,6 +7548,7 @@ function renderNewRuntime(){
     :!WINDOWS_AGENTS.includes(newAgent)?tr("В Windows запускаются Claude, Codex, Antigravity, Pi и терминал")
     :tr(status.admin?"PowerShell {0}. Установлены в Windows: {1}. Агент работает от имени администратора.":"PowerShell {0}. Установлены в Windows: {1}. Агент работает без прав администратора.",[status.version||"",agents||tr("нет")]);
   $("n_win_hint").classList.toggle("warn",win&&(!status.ready||!WINDOWS_AGENTS.includes(newAgent)));
+  renderNewContainers();
   renderSources();
 }
 // A Windows session keeps a selected local model and its Windows project path.
@@ -8592,8 +8776,14 @@ const now=()=>Date.now()/1000-clockSkew;
 const AGENTS=Object.fromEntries(AGENT_LIST.map(a=>[a.id,{label:a.translate?tr(a.label):a.label,glyph:a.glyph,skip:a.skip}]));
 const agentOf=s=>AGENTS[s&&s.agent]?s.agent:"claude";
 const isLocal=s=>s?.source?.kind==="lmstudio";
-const localComputer=s=>lmData.profiles.find(p=>p.id===s.source.profile)?.name||s.source.label?.split(" · ")[1]||"LM Studio";
-const agentLabel=s=>isLocal(s)?shortModel(s.source.model||tr("локальная модель"))+" · "+localComputer(s):AGENTS[agentOf(s)].label;
+function localSourceLabel(source){
+  const profile=lmData.profiles.find(p=>p.id===source.profile),label=source.label;
+  if(profile?.paired_model||profile?.managed_release)return profile.name;
+  if(label?.startsWith("DeckAway · "))return label.split(" · ")[1];
+  if(label&&!label.startsWith("LM Studio · "))return label;
+  return shortModel(source.model||tr("локальная модель"))+" · "+(profile?.name||label?.split(" · ")[1]||"LM Studio");
+}
+const agentLabel=s=>isLocal(s)?localSourceLabel(s.source):AGENTS[agentOf(s)].label;
 function agentIcon(s){
   const icon=el("span","ag "+(isLocal(s)?"local":agentOf(s)));
   icon.setAttribute("aria-hidden","true");
@@ -8606,8 +8796,8 @@ const state=s=>{
   if(agentOf(s)==="shell")return recent?"busy":"sh";
   return !s.running?"off":(recent?"busy":"idle");
 };
-function stateText(s){
-  const a=agentLabel(s),st=state(s);
+function stateText(s,a=agentLabel(s)){
+  const st=state(s);
   if(agentOf(s)==="shell")return st==="busy"?tr("терминал · вывод…"):(s.running?tr("терминал · ")+s.command:tr("терминал"));
   if(st==="off"&&s.slept)return tr("{0} остановлен после простоя",[a]);
   return {off:a+tr(" не запущен"),busy:a+tr(" работает…"),idle:a+tr(" ждёт")}[st];
@@ -8716,7 +8906,7 @@ function renderCurrentSessions(box,list){
     const runtimePrefix=s.runtime==="windows"?[el("span","runtime-pill","Windows")," · "]:[];
     const sub=el("div","s",...(word?[el("span","state "+word[0],word[1])," · "]:[]),...runtimePrefix,sessionShortPath(s));
     t.append(dot,agentIcon(s),el("div","t",el("div","n",sessionTitle(s),...(s.decisions?[decisionBadge(s.decisions)]:[])),...(isLocal(s)?[el("div","s session-source",agentLabel(s))]:[]),sub));
-    t.title=isLocal(s)?s.source.model+" · "+localComputer(s):sessionWhereTooltip(s,currentDeckName(),currentHost,tr);
+    t.title=isLocal(s)?agentLabel(s):sessionWhereTooltip(s,currentDeckName(),currentHost,tr);
     t.append(...rowMeta(s));
     if(attention.has(s.name))t.append(el("span","bell"));
     else if(i<10)t.append(el("span","k",modKey()+i));
@@ -8748,15 +8938,15 @@ function renderTitle(){
   const s=cur(),t=$("title");t.replaceChildren();
   document.body.classList.toggle("is-shell",!!s&&agentOf(s)==="shell");
   document.body.classList.toggle("is-codex",!!s&&agentOf(s)==="codex");
-  // Claude Code on another service's model says so where the message is typed.
-  $("msg").placeholder=s?tr("Сообщение в ")+(s.source?.kind==="provider"&&s.source.label?s.source.label:agentLabel(s))+"…":tr("Сообщение агенту…");
+  $("msg").placeholder=s&&!isLocal(s)?tr("Сообщение в ")+(s.source?.kind==="provider"&&s.source.label?s.source.label:agentLabel(s))+"…":tr("Сообщение агенту…");
   $("bar_tools").hidden=!s;
   if(!s){t.textContent=isMobile()?"DeckAway":"";t.title="";return}
   const tag=sessionRuntimeTag(s,currentHost);
   const shownPath=sessionDisplayPath(s);
   t.title=sessionWhereTooltip(s,currentDeckName(),currentHost,tr);
-  t.append(el("b","",sessionTitle(s)),...(tag?[el("span","runtime-tag"+(tag==="WSL"?" wsl":""),tag)]:[]),el("span","path"," — "+shownPath),// The model's source goes before the folder: a narrow header cuts the end, and "which model" matters more.
-    el("span","st",stateText(s)+(s.source?.label?" · "+s.source.label:"")+" · "+shownPath));
+  const label=isLocal(s)?agentLabel(s):s.source?.label||agentLabel(s);
+  t.append(el("b","",sessionTitle(s)),...(tag?[el("span","runtime-tag"+(tag==="WSL"?" wsl":""),tag)]:[]),
+    el("span","st",stateText(s,label)+(shownPath?" · "+shownPath:"")));
 }
 
 // The active terminal plus the ones warmTerminals opens ahead; anything older is closed with its tmux client.
@@ -9576,13 +9766,15 @@ async function openNew(preset){
     newRuntime=savedRuntime();
   }
   // The dialog opens at once; the list of folders only feeds the suggestions of its field.
-  if(!$("dlg").open){delete $("n_containers").dataset.touched;$("dlg").showModal()}
+  if(!$("dlg").open){resetNewContainers();$("dlg").showModal()}
   $("n_folders_q").value="";renderProjectFolders();  // The last list of this computer while it is read again.
   const deck=selectedDeck;api("/api/projects").then(data=>{if(deck===selectedDeck)setProjectFolders(data,deck)}).catch(()=>{});
-  renderNewContainers();ensureContainers();ensureWindows();renderNewRuntime();renderSources();checkGithubFoot();loadGithub();await refreshLMModels();renderSources();
+  renderNewContainers();refreshNewContainers();ensureWindows();renderNewRuntime();renderSources();checkGithubFoot();loadGithub();await refreshLMModels();renderSources();
 }
 async function createSession(){
-  const name=$("n_name").value.trim();$("n_go").disabled=true;$("n_go").textContent=tr("Создаю…");
+  if($("n_go").disabled)return;
+  const form=newContainers,epoch=deckEpoch,name=$("n_name").value.trim();
+  form.submitting=true;$("n_go").disabled=true;$("n_go").textContent=tr("Создаю…");
   const rawProj=$("n_proj").value.trim();
   const customPath=rawProj==="~"||rawProj.startsWith("~/")||rawProj.startsWith("/")||/^[A-Za-z]:[\\/]/.test(rawProj);
   const project=customPath?undefined:(rawProj||name);
@@ -9590,8 +9782,11 @@ async function createSession(){
   const create=customPath?true:undefined;
   const ok=await post("/api/new",{name,path,create,project,git:$("n_git").value.trim(),
     worktree:$("n_wt").checked,branch:$("n_branch").value.trim(),skip:$("n_skip").checked,agent:newAgent,containers:$("n_containers_row").hidden?undefined:$("n_containers").value,source:["claude","kimi","pi"].includes(newAgent)&&$("n_source").value?JSON.parse($("n_source").value):undefined,...newRuntimeFields()});
-  $("n_go").disabled=false;$("n_go").textContent=tr("Создать");
+  form.submitting=false;
+  if(form!==newContainers||epoch!==deckEpoch)return;
+  $("n_go").textContent=tr("Создать");renderNewContainers();
   if(ok){$("dlg").close();newPreset=null;for(const i of["n_name","n_proj","n_winpath","n_git","n_branch"])$(i).value="";$("n_wt").checked=false;$("n_adv").open=false;renderAdvanced();select(ok.name||name)}
+  else refreshNewContainers();
 }
 function renderAdvanced(){
   $("n_branch_row").hidden=!$("n_wt").checked;

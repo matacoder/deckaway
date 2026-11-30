@@ -186,8 +186,14 @@ const now=()=>Date.now()/1000-clockSkew;
 const AGENTS=Object.fromEntries(AGENT_LIST.map(a=>[a.id,{label:a.translate?tr(a.label):a.label,glyph:a.glyph,skip:a.skip}]));
 const agentOf=s=>AGENTS[s&&s.agent]?s.agent:"claude";
 const isLocal=s=>s?.source?.kind==="lmstudio";
-const localComputer=s=>lmData.profiles.find(p=>p.id===s.source.profile)?.name||s.source.label?.split(" · ")[1]||"LM Studio";
-const agentLabel=s=>isLocal(s)?shortModel(s.source.model||tr("локальная модель"))+" · "+localComputer(s):AGENTS[agentOf(s)].label;
+function localSourceLabel(source){
+  const profile=lmData.profiles.find(p=>p.id===source.profile),label=source.label;
+  if(profile?.paired_model||profile?.managed_release)return profile.name;
+  if(label?.startsWith("DeckAway · "))return label.split(" · ")[1];
+  if(label&&!label.startsWith("LM Studio · "))return label;
+  return shortModel(source.model||tr("локальная модель"))+" · "+(profile?.name||label?.split(" · ")[1]||"LM Studio");
+}
+const agentLabel=s=>isLocal(s)?localSourceLabel(s.source):AGENTS[agentOf(s)].label;
 function agentIcon(s){
   const icon=el("span","ag "+(isLocal(s)?"local":agentOf(s)));
   icon.setAttribute("aria-hidden","true");
@@ -200,8 +206,8 @@ const state=s=>{
   if(agentOf(s)==="shell")return recent?"busy":"sh";
   return !s.running?"off":(recent?"busy":"idle");
 };
-function stateText(s){
-  const a=agentLabel(s),st=state(s);
+function stateText(s,a=agentLabel(s)){
+  const st=state(s);
   if(agentOf(s)==="shell")return st==="busy"?tr("терминал · вывод…"):(s.running?tr("терминал · ")+s.command:tr("терминал"));
   if(st==="off"&&s.slept)return tr("{0} остановлен после простоя",[a]);
   return {off:a+tr(" не запущен"),busy:a+tr(" работает…"),idle:a+tr(" ждёт")}[st];
@@ -310,7 +316,7 @@ function renderCurrentSessions(box,list){
     const runtimePrefix=s.runtime==="windows"?[el("span","runtime-pill","Windows")," · "]:[];
     const sub=el("div","s",...(word?[el("span","state "+word[0],word[1])," · "]:[]),...runtimePrefix,sessionShortPath(s));
     t.append(dot,agentIcon(s),el("div","t",el("div","n",sessionTitle(s),...(s.decisions?[decisionBadge(s.decisions)]:[])),...(isLocal(s)?[el("div","s session-source",agentLabel(s))]:[]),sub));
-    t.title=isLocal(s)?s.source.model+" · "+localComputer(s):sessionWhereTooltip(s,currentDeckName(),currentHost,tr);
+    t.title=isLocal(s)?agentLabel(s):sessionWhereTooltip(s,currentDeckName(),currentHost,tr);
     t.append(...rowMeta(s));
     if(attention.has(s.name))t.append(el("span","bell"));
     else if(i<10)t.append(el("span","k",modKey()+i));
@@ -342,15 +348,15 @@ function renderTitle(){
   const s=cur(),t=$("title");t.replaceChildren();
   document.body.classList.toggle("is-shell",!!s&&agentOf(s)==="shell");
   document.body.classList.toggle("is-codex",!!s&&agentOf(s)==="codex");
-  // Claude Code on another service's model says so where the message is typed.
-  $("msg").placeholder=s?tr("Сообщение в ")+(s.source?.kind==="provider"&&s.source.label?s.source.label:agentLabel(s))+"…":tr("Сообщение агенту…");
+  $("msg").placeholder=s&&!isLocal(s)?tr("Сообщение в ")+(s.source?.kind==="provider"&&s.source.label?s.source.label:agentLabel(s))+"…":tr("Сообщение агенту…");
   $("bar_tools").hidden=!s;
   if(!s){t.textContent=isMobile()?"DeckAway":"";t.title="";return}
   const tag=sessionRuntimeTag(s,currentHost);
   const shownPath=sessionDisplayPath(s);
   t.title=sessionWhereTooltip(s,currentDeckName(),currentHost,tr);
-  t.append(el("b","",sessionTitle(s)),...(tag?[el("span","runtime-tag"+(tag==="WSL"?" wsl":""),tag)]:[]),el("span","path"," — "+shownPath),// The model's source goes before the folder: a narrow header cuts the end, and "which model" matters more.
-    el("span","st",stateText(s)+(s.source?.label?" · "+s.source.label:"")+" · "+shownPath));
+  const label=isLocal(s)?agentLabel(s):s.source?.label||agentLabel(s);
+  t.append(el("b","",sessionTitle(s)),...(tag?[el("span","runtime-tag"+(tag==="WSL"?" wsl":""),tag)]:[]),
+    el("span","st",stateText(s,label)+(shownPath?" · "+shownPath:"")));
 }
 
 // The active terminal plus the ones warmTerminals opens ahead; anything older is closed with its tmux client.
@@ -1170,13 +1176,15 @@ async function openNew(preset){
     newRuntime=savedRuntime();
   }
   // The dialog opens at once; the list of folders only feeds the suggestions of its field.
-  if(!$("dlg").open){delete $("n_containers").dataset.touched;$("dlg").showModal()}
+  if(!$("dlg").open){resetNewContainers();$("dlg").showModal()}
   $("n_folders_q").value="";renderProjectFolders();  // The last list of this computer while it is read again.
   const deck=selectedDeck;api("/api/projects").then(data=>{if(deck===selectedDeck)setProjectFolders(data,deck)}).catch(()=>{});
-  renderNewContainers();ensureContainers();ensureWindows();renderNewRuntime();renderSources();checkGithubFoot();loadGithub();await refreshLMModels();renderSources();
+  renderNewContainers();refreshNewContainers();ensureWindows();renderNewRuntime();renderSources();checkGithubFoot();loadGithub();await refreshLMModels();renderSources();
 }
 async function createSession(){
-  const name=$("n_name").value.trim();$("n_go").disabled=true;$("n_go").textContent=tr("Создаю…");
+  if($("n_go").disabled)return;
+  const form=newContainers,epoch=deckEpoch,name=$("n_name").value.trim();
+  form.submitting=true;$("n_go").disabled=true;$("n_go").textContent=tr("Создаю…");
   const rawProj=$("n_proj").value.trim();
   const customPath=rawProj==="~"||rawProj.startsWith("~/")||rawProj.startsWith("/")||/^[A-Za-z]:[\\/]/.test(rawProj);
   const project=customPath?undefined:(rawProj||name);
@@ -1184,8 +1192,11 @@ async function createSession(){
   const create=customPath?true:undefined;
   const ok=await post("/api/new",{name,path,create,project,git:$("n_git").value.trim(),
     worktree:$("n_wt").checked,branch:$("n_branch").value.trim(),skip:$("n_skip").checked,agent:newAgent,containers:$("n_containers_row").hidden?undefined:$("n_containers").value,source:["claude","kimi","pi"].includes(newAgent)&&$("n_source").value?JSON.parse($("n_source").value):undefined,...newRuntimeFields()});
-  $("n_go").disabled=false;$("n_go").textContent=tr("Создать");
+  form.submitting=false;
+  if(form!==newContainers||epoch!==deckEpoch)return;
+  $("n_go").textContent=tr("Создать");renderNewContainers();
   if(ok){$("dlg").close();newPreset=null;for(const i of["n_name","n_proj","n_winpath","n_git","n_branch"])$(i).value="";$("n_wt").checked=false;$("n_adv").open=false;renderAdvanced();select(ok.name||name)}
+  else refreshNewContainers();
 }
 function renderAdvanced(){
   $("n_branch_row").hidden=!$("n_wt").checked;

@@ -144,6 +144,23 @@ class ManagerTests(unittest.TestCase):
         start.assert_called_once_with(active)
         self.assertEqual(set(self.service.state['releases']), {active['id']})
 
+    def test_native_removal_never_calls_stop_or_removes_another_release(self):
+        active = self.tracked('a', 8700)
+        previous = self.tracked('b', 8701, 'e' * 24)
+        self.service._save(active=active['id'], previous=previous['id'], wanted=True)
+        self.service.unregister = Mock()
+        with patch.object(self.service, '_native', return_value={'removed': True}) as native, patch.object(
+            self.service, '_available', return_value=True
+        ):
+            self.service.remove(previous['id'], True)
+            status = self.finish()
+        retired = dict(previous, profile_id='', retired_profile_id=previous['profile_id'])
+        self.assertEqual(native.call_args_list, [
+            call('can-remove', previous, timeout=60), call('purge', retired, timeout=60),
+        ])
+        self.assertEqual((status['active'], status['previous'], status['running']), (active['id'], None, True))
+        self.service.unregister.assert_called_once_with(previous['id'], previous['profile_id'])
+
     def test_unowned_listener_cannot_serve_managed_profile(self):
         active = self.tracked('a', 8700)
         self.service._save(active=active['id'], wanted=True)

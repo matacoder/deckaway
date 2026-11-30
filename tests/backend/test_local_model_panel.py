@@ -1,7 +1,6 @@
 import io
 import json
 from pathlib import Path
-from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from integrations.local_recipes import get_recipe
@@ -136,9 +135,11 @@ class LocalModelPanelTests(PanelCase):
         from integrations.relay import read_json
         token = read_json(relay.config, {})['token']
         body = json.dumps({'model': self.model}).encode()
-        handler = SimpleNamespace(path=f'/providers/{binding}/v1/messages', connection=Mock(), rfile=io.BytesIO(body),
-                                  headers={'Authorization': 'Bearer ' + token, 'Content-Length': str(len(body))},
-                                  send_response=Mock(), send_header=Mock(), end_headers=Mock(), wfile=io.BytesIO())
+        handler = object.__new__(handler_type)
+        handler.path = f'/providers/{binding}/v1/messages'
+        handler.connection, handler.rfile, handler.wfile = Mock(), io.BytesIO(body), io.BytesIO()
+        handler.headers = {'Authorization': 'Bearer ' + token, 'Content-Length': str(len(body))}
+        handler.send_response, handler.send_header, handler.end_headers = Mock(), Mock(), Mock()
         self.runtime.available.side_effect = [True, False]
         with patch('integrations.relay.http.client.HTTPConnection') as upstream:
             handler_type.do_POST(handler)

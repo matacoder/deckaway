@@ -1,6 +1,7 @@
 // Containers on another computer: which computers lend their Docker and which one this computer's
 // sessions use. Always asked from the gateway: it is the one that reaches the others.
 let containers=null,containersTimer=null,containersAt=0;
+let newContainers={};
 
 // What a row says under a computer's name. Pure for tests.
 function containerMeta(machine,translate){
@@ -22,8 +23,12 @@ function sessionContainers(session,data){
   return hosts.some(m=>m.id===session.docker)?session.docker:"";
 }
 function containerOptions(select,hosts){
+  const local=tr("На этом компьютере");
+  const signature=JSON.stringify([local,hosts.map(m=>[m.id,m.name,Boolean(m.disabled)])]);
+  if(select.dataset.options===signature)return;
+  select.dataset.options=signature;
   const option=(value,label)=>{const o=el("option","",label);o.value=value;return o};
-  select.replaceChildren(option("",tr("На этом компьютере")),...hosts.map(m=>option(m.id,m.name)));
+  select.replaceChildren(option("",local),...hosts.map(m=>{const o=option(m.id,m.name);o.disabled=Boolean(m.disabled);return o}));
 }
 // Only this computer's sessions can send their containers elsewhere, and a terminal chooses by hand.
 function containerHostsFor(agent){
@@ -36,13 +41,44 @@ async function ensureContainers(){
   try{const data=await gatewayApi("/api/containers");containers=data&&Array.isArray(data.machines)?data:null}catch(e){containersAt=0;return}
   renderNewContainers();renderSessionContainers();
 }
+function resetNewContainers(){
+  newContainers={data:selectedDeck?null:containers};
+  delete $("n_containers").dataset.touched;
+  $("n_go").textContent=tr("Создать");
+}
+async function refreshNewContainers(){
+  if(!$("dlg").open)return;
+  const current=newContainers,revision=(current.revision||0)+1;
+  current.revision=revision;
+  try{
+    const data=await api("/api/containers");
+    if(current===newContainers&&revision===current.revision&&Array.isArray(data.machines)){
+      current.data=data;renderNewContainers();
+    }
+  }catch(e){}  // Older or offline panels can still let the server validate the request.
+}
+function newContainerChoices(data,explicit){
+  const machines=data?.machines||[];
+  const hosts=machines.filter(machine=>machine.host&&(machine.available??!["offline","old"].includes(machine.state)));
+  const chosen=explicit??data?.use??"";
+  const unavailable=Boolean(chosen&&!hosts.some(machine=>machine.id===chosen));
+  return {hosts,chosen,unavailable,name:machines.find(machine=>machine.id===chosen)?.name};
+}
 function renderNewContainers(){
-  const hosts=containerHostsFor(newAgent),select=$("n_containers");
-  $("n_containers_row").hidden=!hosts.length;
-  if(!hosts.length)return;
-  const chosen=select.dataset.touched?select.value:containerChoices(containers).selected;
-  containerOptions(select,hosts);
-  select.value=hosts.some(m=>m.id===chosen)?chosen:"";
+  const select=$("n_containers"),explicit=select.dataset.touched?select.value:null;
+  const {hosts,chosen,unavailable,name}=newContainerChoices(newContainers.data,explicit);
+  const windows=newRuntime==="windows"&&(windowsOffered()||nativeWindows());
+  const visible=newAgent!=="shell"&&!windows&&Boolean(hosts.length||chosen||explicit!==null);
+  $("n_containers_row").hidden=!visible;
+  $("n_containers_hint").hidden=!visible||!unavailable;
+  $("n_go").disabled=Boolean(newContainers.submitting||(visible&&unavailable));
+  if(!visible)return;
+  const previousName=select.value===chosen?select.selectedOptions[0]?.dataset.machine:null;
+  const options=unavailable?[...hosts,{id:chosen,disabled:true,name:tr("{0} · недоступен",
+    [name||previousName||tr("Компьютер для Docker")])}]:hosts;
+  containerOptions(select,options);
+  select.value=chosen;
+  if((name||previousName)&&select.selectedOptions[0])select.selectedOptions[0].dataset.machine=name||previousName;
 }
 // Under the context: the computer the session runs on, its runtime, open-folder action (when local) and containers.
 function renderSessionContainers(){
@@ -124,4 +160,4 @@ async function saveContainersUse(){
   renderContainers();
 }
 
-if(typeof module!=="undefined")module.exports={containerMeta,containerChoices,sessionContainers};
+if(typeof module!=="undefined")module.exports={containerMeta,containerChoices,newContainerChoices,sessionContainers};

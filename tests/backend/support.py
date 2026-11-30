@@ -47,6 +47,8 @@ class PanelCase(unittest.TestCase):
         }))
         # A CI runner sits in a private network: no test may search or open the real one.
         self.enterContext(patch("integrations.lan.lan_address", return_value=None))
+        # Python 3.10 pathlib keeps a reference to expanduser that bypasses our os.path patch.
+        self.enterContext(patch.object(Path, "home", return_value=self.home))
         # Redirect expanduser, rather than change HOME or touch installed secrets.
         original = os.path.expanduser
         self.enterContext(patch("os.path.expanduser", side_effect=lambda path:

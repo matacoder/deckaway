@@ -117,6 +117,46 @@ try {
         Check 'private key inherits restricted permissions' (-not ($inherited | Where-Object {
               $_.IdentityReference.Value -notin $owner, 'S-1-5-18' }))
 
+        $oldAppData = $env:LOCALAPPDATA
+        $env:LOCALAPPDATA = Join-Path $temporary 'local-app-data'
+        $null = [IO.Directory]::CreateDirectory($env:LOCALAPPDATA)
+        try {
+            $releaseID = 'e' * 24
+            $releases = Windows-Releases
+            $copy = Join-Path $releases $releaseID
+            $sibling = Join-Path $releases ('a' * 24)
+            New-PrivateFolder $copy
+            New-PrivateFolder $sibling
+            [IO.File]::WriteAllText((Join-Path $copy 'model.gguf'), 'installed copy')
+            $operation = @{action='purge';id=$releaseID;port=0}
+            $junction = Join-Path $copy 'outside'
+            try {
+                $null = New-Item -ItemType Junction -Path $junction -Target $temporary
+                $rejected = $false
+                try { $null = Run-WindowsOperation $operation }
+                catch { $rejected = $_.Exception.Message -like '*reparse point*' }
+                Check 'managed purge rejects nested junctions before deleting any files' ($rejected -and
+                      [IO.File]::Exists((Join-Path $copy 'model.gguf')))
+            } finally {
+                if ([IO.Directory]::Exists($junction)) { [IO.Directory]::Delete($junction, $false) }
+            }
+            Check 'removes only the exact inactive copy and its private data' ((Run-WindowsOperation $operation).removed -and
+                  -not [IO.Directory]::Exists($copy) -and [IO.Directory]::Exists($sibling) -and
+                  (Get-FileHash -LiteralPath $original).Hash -eq $sha)
+            Check 'retries an already removed Windows release safely' ((Run-WindowsOperation $operation).removed)
+
+            $null = Write-WorkerLocator @{port=8123;token=('a' * 64)}
+            $null = Write-WorkerLocator @{port=8124;token=('b' * 64)}
+            $locator = [IO.Path]::Combine($env:LOCALAPPDATA, 'DeckAway', 'worker', 'model-relay.json')
+            $locatorAcl = Get-Acl -LiteralPath $locator
+            $locatorRules = @($locatorAcl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]))
+            $locatorData = Read-NativeJson $locator
+            Check 'worker locator replaces the private file without widening the ACL' (
+                  $locatorAcl.GetOwner([Security.Principal.SecurityIdentifier]).Value -eq $owner -and
+                  -not ($locatorRules | Where-Object { $_.IdentityReference.Value -notin $owner, 'S-1-5-18' }) -and
+                  $locatorData.port -eq 8124 -and $locatorData.token -ceq ('b' * 64))
+        } finally { $env:LOCALAPPDATA = $oldAppData }
+
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         foreach ($entryName in @('safe/file.dll', '../escape', 'file.dll:ads', 'native-link.dll')) {
             $archive = Join-Path $temporary ('fixture-' + [Guid]::NewGuid().ToString('N') + '.zip')

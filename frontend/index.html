@@ -94,7 +94,8 @@ __PANEL_STYLE__</style></head><body>
       <div id="term_loading" class="term-loading" role="status" hidden><span class="spinner" aria-hidden="true"></span><span>Подключаюсь к терминалу…</span></div>
       <div id="empty"><span id="empty_text">Загружаю сессии…</span><button type="button" class="pri" id="empty_new" onclick="openNew()" hidden><svg class="ui-icon"><use href="#i-plus"/></svg><span>Новая сессия</span></button></div>
       <div id="screen">
-        <div id="pre_wrap"><div id="pre" tabindex="0" role="region" aria-label="Вывод сессии"></div><section id="talk_view" class="talk-view" hidden aria-label="Разговор"><div class="hub-heading"><h3 tabindex="-1">Разговор</h3><button type="button" onclick="closeConversation()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div><div id="talk_list"></div></section><button type="button" id="jump" onclick="jumpToLatest()"><svg class="ui-icon"><use href="#i-arrow-down"/></svg><span>К новому выводу</span></button></div>
+        <div id="screen_answer" hidden><button type="button" class="act" id="read_answer" onclick="openConversation(true)"><svg class="ui-icon"><use href="#i-chat"/></svg><span>Полный ответ</span></button></div>
+        <div id="pre_wrap"><div id="pre" tabindex="0" role="region" aria-label="Вывод сессии"></div><section id="talk_view" class="talk-view" hidden aria-label="Разговор"><div class="hub-heading"><h3 tabindex="-1">Разговор</h3><button type="button" onclick="closeConversation()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div><p id="talk_truncated" class="hint" hidden>Ответ превышает предел просмотра. Показано его начало.</p><div id="talk_list"></div></section><button type="button" id="jump" onclick="jumpToLatest()"><svg class="ui-icon"><use href="#i-arrow-down"/></svg><span>К новому выводу</span></button></div>
         <div class="composer" id="session_composer">
           <div id="question" hidden></div>
           <div id="screen_keys"><div class="keys-row" id="session_keys">
@@ -247,7 +248,7 @@ __PANEL_STYLE__</style></head><body>
       <div><label for="n_name">Имя сессии</label><input type="text" id="n_name" placeholder="myapp-auth" autocapitalize="off" autocorrect="off" spellcheck="false" required></div>
       <div id="n_proj_box"><label for="n_proj">Папка проекта</label><input type="text" id="n_proj" list="projlist" placeholder="имя или /полный/путь" autocapitalize="off" autocorrect="off" spellcheck="false" oninput="renderProjectFolders()"><datalist id="projlist"></datalist></div>
     </div>
-    <div id="n_containers_row" hidden><label for="n_containers">Контейнеры</label><select id="n_containers" onchange="this.dataset.touched='1'"></select></div>
+    <div id="n_containers_row" hidden><label for="n_containers">Контейнеры</label><select id="n_containers" aria-describedby="n_containers_hint" onchange="this.dataset.touched='1';renderNewContainers()"></select><p class="hint warn" id="n_containers_hint" role="status" hidden>Выбранный компьютер для Docker недоступен. Выберите «На этом компьютере» или другой доступный компьютер.</p></div>
     <div class="gh" id="n_folders" hidden>
       <div class="gh-head"><span id="n_folders_state">Папки проектов</span></div>
       <input type="text" id="n_folders_q" class="search" placeholder="Поиск папки…" aria-label="Поиск папки…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" oninput="renderProjectFolders()">
@@ -387,12 +388,12 @@ __PANEL_STYLE__</style></head><body>
         <div id="local_setup" hidden>
           <p id="local_progress_label" class="card-status" role="status"></p>
           <progress id="local_progress" aria-labelledby="local_progress_label" hidden></progress>
-          <p id="local_previous" class="card-meta" hidden></p>
           <div id="local_controls" class="acts" hidden>
             <button type="button" id="local_start" onclick="localModelAction('start')">Запустить</button>
             <button type="button" id="local_stop" onclick="localModelAction('stop')">Остановить</button>
             <button type="button" id="local_rollback" onclick="localModelAction('rollback')">Откатить модель</button>
           </div>
+          <div id="local_releases" hidden></div>
           <div id="local_agents" hidden>
             <p id="local_agents_status" class="card-meta" role="status"></p>
             <div class="acts">

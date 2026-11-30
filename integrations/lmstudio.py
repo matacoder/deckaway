@@ -218,6 +218,17 @@ class LMStudio:
             del self.profiles[identity]
             self.persist()
 
+    def remove_managed(self, release, identity):
+        with self.lock:
+            profile = self.profiles.get(identity)
+            if profile is None:
+                return
+            if profile.get('managed_release') != release:
+                raise ValueError('The managed release does not own this model profile')
+            profiles = {key: value for key, value in self.profiles.items() if key != identity}
+            private_write(self.path, profiles)
+            self.profiles = profiles
+
     def probe(self, identity):
         p = self.get(identity)
         if 'paired_model' in p:
