@@ -127,7 +127,7 @@ foreach ($case in @(@{task='fixture-pi-compact'; model='fixture/compact'}, @{tas
     $result = $case.task | & $local run --profile $case.model --harness pi --timeout 10
     $piReceipt = ($result -join '') | ConvertFrom-Json
     if ($LASTEXITCODE -ne 0 -or -not $piReceipt.ok -or $piReceipt.harness -ne 'pi' -or
-            $piReceipt.model -ne $case.model -or $piReceipt.output -ne 'fixture Pi succeeded') {
+            $piReceipt.model -ne $case.model -or $piReceipt.output -cne ('fixture Pi succeeded' + [Environment]::NewLine)) {
         throw ('Windows no-Python Pi worker settings differed: ' + ($result -join ' '))
     }
 }
