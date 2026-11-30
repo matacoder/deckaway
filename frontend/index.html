@@ -371,7 +371,16 @@ __PANEL_STYLE__</style></head><body>
       </form>
     </section>
     <section id="hub_models" role="tabpanel" aria-labelledby="tab_models" hidden>
-      <header class="hub-section-head"><h3>Локальные модели</h3><p>Установите модель на этом компьютере или подключите сервер LM Studio. Claude Code и Pi работают на локальных моделях без подписки.</p><button type="button" onclick="editLM()">Добавить сервер</button></header>
+      <header class="hub-section-head"><h3>Локальные модели</h3><p>Claude Code и Pi работают на локальных моделях без подписки.</p><button type="button" onclick="editLM()">Добавить сервер</button></header>
+      <div id="remote_models_card" class="hub-card" hidden>
+        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-monitor"/></svg></span><div class="card-main"><h4>Модели на подключённых компьютерах</h4></div></div>
+        <div id="remote_model_pair" hidden>
+          <p class="hint">Подключите компьютер с запущенной моделью в DeckAway.</p>
+          <div class="acts"><button type="button" onclick="settingsSection('computers')">Настройки компьютеров</button></div>
+        </div>
+        <div id="remote_model_rows"></div>
+        <p id="remote_model_error" class="card-status bad" role="alert" hidden></p>
+      </div>
       <div class="hub-card" data-card="local-inference">
         <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-cpu"/></svg></span><div class="card-main"><h4>Установка на этом компьютере</h4><p id="local_running" class="card-status" role="status"></p></div></div>
         <p id="local_error" class="card-status bad" role="alert" hidden></p>

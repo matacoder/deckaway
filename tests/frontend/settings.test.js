@@ -67,7 +67,7 @@ test('connection name field requests text input to prevent small-font Safari foc
 test('refreshes every saved model server before reading the current catalog',async()=>{
  const {refreshModelCatalog}=require('../../frontend/settings');
  const fresh={profiles:[{id:'red',models:[{id:'new-model'}]}]};
- const api=jest.fn().mockResolvedValueOnce({profiles:[{id:'red'},{id:'blue'}]}).mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockResolvedValueOnce(fresh);
+ const api=jest.fn().mockResolvedValueOnce({profiles:[{id:'red'},{id:'blue'},{id:'paired',paired_model:{deck:'red'}}]}).mockResolvedValueOnce({}).mockResolvedValueOnce({}).mockResolvedValueOnce(fresh);
  expect(await refreshModelCatalog(api)).toEqual(fresh);
  expect(api.mock.calls).toEqual([['/api/lmstudio'],['/api/lm_probe',{id:'red'}],['/api/lm_probe',{id:'blue'}],['/api/lmstudio']]);
 });

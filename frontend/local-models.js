@@ -25,6 +25,8 @@ const LOCAL_DOCKER_STATUS={
   docker_cli_missing:"Docker не установлен",docker_daemon_unavailable:"Запустите Docker Desktop или Docker Engine",
   docker_linux_engine_required:"Для SearXNG нужен Docker с контейнерами Linux"
 };
+const REMOTE_MODEL_STATUS={offline:"Не отвечает",stopped:"Нет запущенной модели",
+  unpaired:"Подключите компьютер заново в настройках компьютеров",unsupported:"Обновите DeckAway на этом компьютере"};
 let localSetup={},localPollTimer;
 function localSetupVisible(){
   return !document.hidden&&$("settings_dlg").open&&hubSection==="models";
@@ -38,6 +40,7 @@ function resetLocalSetup(){
   $("local_search_card").hidden=true;
   $("local_running").textContent="";
   $("local_error").hidden=true;
+  renderRemoteModels();
 }
 function localSetupInput(field){
   const draft=localSetupDrafts.get(selectedDeck)||{};
@@ -77,6 +80,75 @@ function renderExistingLocalServers(servers){
     }),server.url)]
   })));
 }
+function attachedRemoteModel(binding){
+  return (lmData.profiles||[]).find(profile=>profile.paired_model&&
+    Object.entries(binding).every(([key,value])=>profile.paired_model[key]===value));
+}
+function renderRemoteModels(){
+  const {remoteComputers,remoteAttaching,remoteError,remoteCatalogError}=localSetup;
+  const box=$("remote_model_rows"),error=remoteError||remoteCatalogError||"";
+  $("remote_models_card").hidden=!remoteComputers;
+  $("remote_model_pair").hidden=Boolean(remoteComputers?.length);
+  $("remote_model_error").hidden=!error;
+  localText("remote_model_error",error);
+  const rows=(remoteComputers||[]).flatMap(computer=>{
+    if(computer.status!=="online"||!computer.models?.length){
+      return [{title:computer.name,status:tr(REMOTE_MODEL_STATUS[computer.status]||REMOTE_MODEL_STATUS.stopped),tone:"warn"}];
+    }
+    return computer.models.map(model=>{
+      const binding={deck:computer.deck,instance:computer.instance,profile:model.profile,model:model.model};
+      const attached=Boolean(attachedRemoteModel(binding));
+      return {title:computer.name,meta:model.name,status:tr(attached?"Модель подключена":"Модель готова"),tone:"ok",
+        binding:!attached||returnToNew?binding:null};
+    });
+  });
+  const signature=JSON.stringify(rows);
+  if(box.dataset.signature!==signature){
+    box.dataset.signature=signature;
+    box.replaceChildren(...rows.map(({binding,...row})=>hubRow({...row,actions:binding?[labelledButton(
+      tr("Использовать модель"),"",()=>attachRemoteModel(binding),row.meta+" · "+row.title)]:[]})));
+  }
+  for(const button of box.querySelectorAll("button"))button.disabled=Boolean(remoteAttaching||remoteCatalogError);
+}
+async function refreshRemoteModels(force){
+  const current=localSetup;
+  if(!localSetupVisible()||current.remoteLoading||current.remoteAttaching||current.remoteUnavailable||
+    (!force&&Date.now()-(current.remoteChecked||0)<30000))return;
+  current.remoteLoading=true;current.remoteChecked=Date.now();
+  try{
+    const {computers}=await api("/api/remote_models");
+    if(current!==localSetup)return;
+    current.remoteComputers=computers||[];current.remoteCatalogError="";
+  }catch(e){
+    if(current!==localSetup||e.message===STALE)return;
+    current.remoteUnavailable=e.message===tr("Эта функция недоступна: обновите DeckAway на этом компьютере");
+    current.remoteCatalogError=e.message;
+  }finally{
+    current.remoteLoading=false;
+    if(current===localSetup)renderRemoteModels();
+  }
+}
+async function attachRemoteModel(binding){
+  const current=localSetup;
+  if(current.remoteAttaching)return;
+  current.remoteAttaching=true;current.remoteError="";renderRemoteModels();
+  try{
+    const {profile,lmstudio}=await api("/api/remote_model_attach",binding);
+    if(current!==localSetup)return;
+    lmData=lmstudio;
+    renderSources();
+    if(returnToNew&&localSetupVisible()){
+      const picker=$("n_source"),source=JSON.stringify({kind:"lmstudio",profile:profile.id,model:binding.model});
+      if([...picker.options].some(option=>option.value===source&&!option.disabled)){
+        picker.value=source;$("settings_dlg").close();
+      }
+    }
+  }catch(e){if(current===localSetup&&e.message!==STALE)current.remoteError=e.message}
+  finally{
+    current.remoteAttaching=false;
+    if(current===localSetup)renderRemoteModels();
+  }
+}
 function renderLocalSearch(){
   const {data,pending,dockerSession,searchError}=localSetup,search=data?.search;
   $("local_search_card").hidden=!search;
@@ -114,6 +186,7 @@ function renderLocalSetup(){
   $("local_error").hidden=!error;
   localText("local_error",error||"");
   renderLocalSearch();
+  renderRemoteModels();
   if(!data)return;
   const windows=data.platform==="windows";
   localText("local_platform_hint",tr(windows?
@@ -193,7 +266,8 @@ function updateLocalSetup(data){
   if(data.state&&before!==signature(data.state))loadLM(false).then(renderSources);
   renderLocalSetup();
 }
-async function refreshLocalSetup(){
+async function refreshLocalSetup(forceRemote=false){
+  refreshRemoteModels(forceRemote);
   if(!localSetupVisible()||localSetup.refreshing||localSetup.pending)return;
   const current=localSetup,revision=current.revision;
   current.refreshing=true;

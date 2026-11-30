@@ -1036,8 +1036,9 @@ function renderSources(){
   if(!win&&lastAg.kimi_config?.configured&&["claude","kimi"].includes(newAgent))for(const m of ["k3","kimi-for-coding","kimi-for-coding-highspeed"])values.push([{kind:"kimi",model:m},"Kimi · "+m]);
   if(!win&&newAgent==="claude")values.push(...providerSources(savedProviders()));
   if(["claude","pi"].includes(newAgent))for(const p of lmData.profiles||[])for(const m of p.models||[]){
-    const source={kind:"lmstudio",profile:p.id,model:m.id},offline=p.managed_release&&p.status!=="online";
-    if(!offline||JSON.stringify(source)===old)values.push([source,offline?tr("{0} остановлена",[p.name]):p.managed_release?p.name:p.name+" · "+m.name,offline]);
+    const source={kind:"lmstudio",profile:p.id,model:m.id},managed=p.managed_release||p.paired_model;
+    const offline=managed&&p.status!=="online";
+    if(!offline||JSON.stringify(source)===old)values.push([source,offline?tr(p.paired_model?"{0} недоступна":"{0} остановлена",[p.name]):managed?p.name:p.name+" · "+m.name,offline]);
   }
   const options=values.map(([v,label,disabled])=>{const o=el("option","",label);o.value=JSON.stringify(v);o.disabled=Boolean(disabled);return o});
   const picker=$("n_source");

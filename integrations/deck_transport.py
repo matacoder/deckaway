@@ -6,6 +6,7 @@ import time
 from urllib.parse import parse_qsl, urlsplit, unquote
 
 from .lan import TAILNET, is_lan
+from .remote_models import PROVIDER_ROUTES
 
 BAD_URL = ('Use an http:// URL with a Tailscale or local network IPv4 address and port; '
            'https:// is not supported for bare addresses')
@@ -53,6 +54,8 @@ def remote_path(raw):
     # (`RemoteDecks.pair`, `RemoteDecks.direct`), never by a page through it.
     if decoded.startswith(('/api/decks', '/api/network', '/api/pair', '/api/direct')):
         raise ValueError('Nested gateway configuration is not supported')
+    if decoded in PROVIDER_ROUTES:
+        raise ValueError('Model streams require a saved paired-model binding')
     if decoded.startswith('/t') and not terminal_query_ok(raw):
         raise ValueError('A terminal link may only name one session')
     return raw

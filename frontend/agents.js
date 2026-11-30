@@ -64,6 +64,10 @@ function newAgentReadiness(agent,status,source){
 }
 function renderNewAgentReadiness(){
   const box=$("n_readiness"),step=$("n_agent_step");
+  const selected=$("n_source").selectedOptions[0];
+  const source=selected?.value?JSON.parse(selected.value):null;
+  const unavailable=selected?.disabled&&(lmData.profiles||[]).some(p=>p.id===source?.profile&&p.paired_model)?
+    "Проверьте модель на подключённом компьютере":"Запустите установленную модель";
   if((windowsOffered()||nativeWindows())&&newRuntime==="windows"){
     const status=windowsState.status||{};
     if(!status.ready||!WINDOWS_AGENTS.includes(newAgent)){box.hidden=true;return}
@@ -76,10 +80,8 @@ function renderNewAgentReadiness(){
       step.onclick=()=>{$("dlg").close();agentAction("install",newAgent,"windows")};
       return;
     }
-    const selected=$("n_source").selectedOptions[0];
-    const source=selected?.value?JSON.parse(selected.value):null;
     if(selected?.disabled||newAgent==="pi"&&!source){
-      $("n_agent_status").textContent=tr(selected?.disabled?"Запустите установленную модель":"Для Pi подключите локальную модель");
+      $("n_agent_status").textContent=tr(selected?.disabled?unavailable:"Для Pi подключите локальную модель");
       step.hidden=false;step.textContent=tr("Настроить модели");step.onclick=configureSource;
       return;
     }
@@ -93,8 +95,7 @@ function renderNewAgentReadiness(){
     return;
   }
   box.hidden=false;
-  const value=$("n_source").value,source=value?JSON.parse(value):null;
-  const ready=$("n_source").selectedOptions[0]?.disabled?{text:"Запустите установленную модель",section:"models",step:"Настроить модели"}:newAgentReadiness(newAgent,lastAg,source);
+  const ready=selected?.disabled?{text:unavailable,section:"models",step:"Настроить модели"}:newAgentReadiness(newAgent,lastAg,source);
   $("n_agent_status").textContent=tr(ready.text);
   step.hidden=!ready.section;step.textContent=ready.step?tr(ready.step):"";
   step.onclick=()=>{returnToNew=true;$("dlg").close();openSettings(ready.section)};

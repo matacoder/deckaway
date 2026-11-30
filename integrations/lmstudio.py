@@ -17,7 +17,7 @@ import time
 from urllib.parse import urlsplit
 from . import lan
 from .lan import is_lan, neighbours
-from .relay import IDENTITY, private_write, read_json
+from .relay import IDENTITY, paired_model_descriptor, private_write, read_json
 
 TAILNET_IPV6 = ipaddress.ip_network('fd7a:115c:a1e0::/48')
 
@@ -138,6 +138,8 @@ class LMStudio:
         private_write(self.path, self.profiles)
 
     def save(self, data):
+        if 'paired_model' in data:
+            raise ValueError('Paired models are added from a connected DeckAway computer')
         url = endpoint(data.get('url', ''))
         name = data.get('name', '')
         if not isinstance(name, str) or not name.strip() or len(name) > 100 or not name.isprintable():
@@ -150,6 +152,8 @@ class LMStudio:
         with self.lock:
             identity = data.get('id') or secrets.token_hex(12)
             old = self.get(identity) if data.get('id') else {}
+            if 'paired_model' in old:
+                raise ValueError('Paired model connections cannot be edited as server URLs')
             p = old if old.get('url') == url else {'models': [], 'status': 'unchecked', 'error': '', 'performance': {}, 'measurements': {}}
             used = {p['name'].casefold() for key, p in self.profiles.items() if key != identity}
             name = unique_name(name.strip(), lambda candidate: candidate.casefold() in used, 100)
@@ -178,6 +182,36 @@ class LMStudio:
             self.profiles = profiles
             return identity
 
+    def register_paired(self, metadata):
+        descriptor = paired_model_descriptor(metadata.get('paired_model'))
+        name = metadata.get('name')
+        models = metadata.get('models')
+        if (not isinstance(name, str) or not name.strip() or len(name) > 100 or not name.isprintable()
+                or not isinstance(models, list) or len(models) != 1 or not isinstance(models[0], dict)
+                or models[0].get('id') != descriptor['model']):
+            raise ValueError('Invalid paired model catalog entry')
+        model = models[0]
+        context = model.get('context_length')
+        if context is not None and (type(context) is not int or not 4 <= context <= 10000000):
+            raise ValueError('Invalid paired model context size')
+        alias = descriptor['model']
+        identity = hashlib.sha256(('deckaway-paired:' + json.dumps(descriptor, sort_keys=True)).encode()).hexdigest()[:24]
+        with self.lock:
+            old = self.profiles.get(identity)
+            if old is not None and (old.get('paired_model') != descriptor or old.get('url') or 'key' in old):
+                raise ValueError('Saved paired model differs from the verified catalog')
+            used = {p['name'].casefold() for key, p in self.profiles.items() if key != identity}
+            name = unique_name(name.strip(), lambda candidate: candidate.casefold() in used, 100)
+            entry = dict(id=alias, name=alias, loaded=True, context_length=context, max_context_length=context,
+                         trained_for_tool_use=model.get('trained_for_tool_use') is True,
+                         tool_tested=model.get('tool_tested') is True)
+            profile = dict(old or {}, id=identity, name=name, url='', paired_model=descriptor, status='online',
+                           error='', models=[entry])
+            profiles = {**self.profiles, identity: profile}
+            private_write(self.path, profiles)
+            self.profiles = profiles
+            return identity
+
     def remove(self, identity):
         with self.lock:
             self.get(identity)
@@ -186,6 +220,8 @@ class LMStudio:
 
     def probe(self, identity):
         p = self.get(identity)
+        if 'paired_model' in p:
+            raise ValueError('Refresh paired model availability from its connected DeckAway computer')
         try:
             found = models(p['url'], p.get('key', ''))
             verified = {m['id'] for m in p['models'] if m.get('tool_tested')}
@@ -211,6 +247,8 @@ class LMStudio:
 
     def test(self, data):
         p, model = self.selected(data)
+        if 'paired_model' in p:
+            raise ValueError('Run the tool test on the DeckAway computer that owns this model')
         try:
             answer = request(p['url'], '/v1/messages', 'POST', {'model': model, 'max_tokens': 512, 'messages': [{'role': 'user', 'content': 'Call deck_healthcheck with ok=true.'}], 'tools': [{'name': 'deck_healthcheck', 'description': 'Connection test', 'input_schema': {'type': 'object', 'properties': {'ok': {'type': 'boolean'}}, 'required': ['ok']}}], 'tool_choice': {'type': 'any'}}, p.get('key', ''), 30)
             ok = any(isinstance(item, dict) and item.get('type') == 'tool_use' and item.get('name') == 'deck_healthcheck' and item.get('input', {}).get('ok') is True for item in answer.get('content', []))
@@ -241,6 +279,8 @@ class LMStudio:
 
     def benchmark(self, data):
         p, model = self.selected(data)
+        if 'paired_model' in p:
+            raise ValueError('Run model benchmarks on the DeckAway computer that owns this model')
         try:
             answer = request(p['url'], '/api/v1/chat', 'POST', {'model': model, 'input': 'Count from 1 to 20.', 'max_output_tokens': 96, 'store': False}, p.get('key', ''), 60)
             stats = answer.get('stats')

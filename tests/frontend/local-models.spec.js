@@ -70,3 +70,68 @@ test('native Windows picks a saved model and can reuse detected model and search
     name:'native-model',agent:'claude',runtime:'windows',windows_path:'D:\\work\\native-model',source
   });
 });
+
+test('a paired model is chosen explicitly and returns to the same new-session draft',async({app,page})=>{
+  app.language='en';
+  const model='qwen/qwen3.8-27b-heretic',name='Qwen3.8 27B Heretic';
+  const binding={deck:'a'.repeat(24),instance:'b'.repeat(24),profile:'c'.repeat(24),model};
+  const id='d'.repeat(24),legacy={id:'legacy',name:'RED',url:'http://100.64.0.22:1234',status:'offline',models:[{id:'old-model',name:'Old model'}]};
+  app.lmstudio.profiles=[legacy];
+  const originalSource={kind:'lmstudio',profile:legacy.id,model:'old-model'};
+  app.sessions[0].source=originalSource;
+  const attached={id,name:name+' · RED',paired_model:binding,status:'online',models:[{id:model,name}]};
+  const actions=[],direct=[];
+  page.on('request',request=>{if(new URL(request.url()).hostname==='100.64.0.22')direct.push(request.url())});
+  await page.route('https://panel.test/api/remote_models',route=>route.fulfill({json:{computers:[
+    {deck:binding.deck,instance:binding.instance,name:'RED',status:'online',models:[{profile:binding.profile,model,name}]},
+    {deck:'e'.repeat(24),instance:'f'.repeat(24),name:'Sleeping computer',status:'offline',models:[]},
+  ]}}));
+  await page.route('https://panel.test/api/remote_model_attach',route=>{
+    actions.push(route.request().postDataJSON());
+    app.lmstudio.profiles.push(attached);
+    return route.fulfill({json:{profile:attached,lmstudio:app.lmstudio}});
+  });
+  await app.open({width:390,height:844});
+  await page.evaluate(()=>openNew());
+  await page.locator('#n_name').fill('mac-agent');
+  await page.locator('#n_proj').fill('keep-project');
+  await page.locator('#source_row button').click();
+  const rows=page.locator('#remote_model_rows');
+  await expect(rows.getByText('Not responding')).toBeVisible();
+  const use=rows.getByRole('button',{name:'Use model: '+name+' · RED'});
+  await expect(use).toBeVisible();
+  await expect(rows.getByRole('button')).toHaveCount(1);
+  expect(actions).toEqual([]);
+  await use.click();
+  const source={kind:'lmstudio',profile:id,model};
+  await expect(page.locator('#dlg')).toBeVisible();
+  await expect(page.locator('#n_name')).toHaveValue('mac-agent');
+  await expect(page.locator('#n_proj')).toHaveValue('keep-project');
+  await expect(page.locator('#n_source')).toHaveValue(JSON.stringify(source));
+  await expect(page.locator('#n_source option:checked')).toHaveText(name+' · RED');
+  await page.evaluate(()=>refreshLMModels());
+  await page.locator('#n_go').click();
+  await expect.poll(()=>app.newSessions.at(-1)).toMatchObject({name:'mac-agent',project:'keep-project',source});
+  expect(actions).toEqual([binding]);
+  expect(app.lmActions.every(({path,data})=>path==='/api/lm_probe'&&data.id===legacy.id)).toBe(true);
+  expect(app.sessions[0].source).toEqual(originalSource);
+  expect(app.lmstudio.profiles[0]).toEqual(legacy);
+  expect(direct).toEqual([]);
+});
+
+test('an empty paired model catalog links to computer settings',async({app,page})=>{
+  app.language='en';
+  let computers=[];
+  await page.route('https://panel.test/api/remote_models',route=>route.fulfill({json:{computers}}));
+  await app.open();
+  await page.evaluate(()=>openSettings('models'));
+  const card=page.locator('#remote_models_card');
+  await expect(card).toContainText('Connect a computer running a DeckAway model.');
+  await card.getByRole('button',{name:'Computer settings'}).click();
+  await expect(page.locator('#tab_computers')).toHaveAttribute('aria-selected','true');
+  computers=[{deck:'a'.repeat(24),instance:'b'.repeat(24),name:'RED',status:'stopped',models:[]}];
+  await page.locator('#tab_models').click();
+  await expect(card).toContainText('RED');
+  await expect(card).toContainText('No model running');
+  await expect(card.getByRole('button')).toHaveCount(0);
+});

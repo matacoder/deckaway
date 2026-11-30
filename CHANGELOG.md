@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.0.1
+
+- Claude Code and Pi can use a managed model running on a paired DeckAway computer. Attach the model under Settings → Local models, then choose it as the source for a new session. Existing sessions keep their original model bindings.
+
 ## 2.0.0
 
 - DeckAway installs on Windows 11 as a native PowerShell application. Existing WSL panel installs remain supported as a legacy option.

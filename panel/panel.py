@@ -142,6 +142,7 @@ from integrations import lan
 from integrations import agents as cli_agents
 from integrations import pictures
 from integrations import direct
+from integrations import remote_models
 from integrations import usage as usage_limits
 gateway = Gateway(lambda: remote_decks)  # Looked up on each call: the service can be replaced.
 
@@ -210,7 +211,8 @@ def model_service():
         if _lmstudio is None:
             directory = os.path.expanduser('~/.config/cc-panel/integrations')
             _lmstudio = LMStudio(directory)
-            _model_relay = Relay(directory, _lmstudio, claim=model_request)
+            _model_relay = Relay(directory, _lmstudio, claim=model_request,
+                                 open_remote=lambda *args, **kwargs: remote_decks.open_model(*args, **kwargs))
     return _lmstudio
 
 
@@ -271,6 +273,12 @@ def model_profile_in_use(identity):
 
 
 def local_profile_available(profile):
+    if descriptor := profile.get('paired_model'):
+        try:
+            remote_models.selected_model(remote_decks, descriptor)
+            return True
+        except (OSError, ValueError):
+            return False
     if not profile.get('managed_release'):
         return True
     try:
@@ -304,20 +312,52 @@ def model_request(profile):
 
 def model_profiles():
     status = model_service().status()
-    if not any(profile.get('managed_release') for profile in status['profiles']):
-        return status
-    try:
-        local = local_model_service().status()
-    except (ImportError, OSError, ValueError):
-        local = {}
-    releases = {release['profile_id']: release['id'] for release in local.get('releases', [])}
-    status['profiles'] = [profile for profile in status['profiles']
-                          if not profile.get('managed_release') or profile['id'] in releases]
+    if any(profile.get('managed_release') for profile in status['profiles']):
+        try:
+            local = local_model_service().status()
+        except (ImportError, OSError, ValueError):
+            local = {}
+        releases = {release['profile_id']: release['id'] for release in local.get('releases', [])}
+        status['profiles'] = [profile for profile in status['profiles']
+                              if not profile.get('managed_release') or profile['id'] in releases]
+        for profile in status['profiles']:
+            if profile.get('managed_release'):
+                online = local['running'] and releases[profile['id']] == local['active']
+                profile['status'] = 'online' if online else 'offline'
+    paired = {descriptor['deck'] for profile in status['profiles'] if (descriptor := profile.get('paired_model'))}
+    catalog = {row['deck']: row for row in remote_models.catalog_listing(remote_decks, paired)['computers']} if paired else {}
     for profile in status['profiles']:
-        if profile.get('managed_release'):
-            online = local['running'] and releases[profile['id']] == local['active']
-            profile['status'] = 'online' if online else 'offline'
+        if descriptor := profile.get('paired_model'):
+            peer = catalog.get(descriptor['deck'], {})
+            model = remote_models.catalog_match(peer.get('instance'), peer.get('models', []), descriptor)
+            profile['status'] = 'online' if model else 'offline'
     return status
+
+
+def published_models():
+    try:
+        return remote_models.active_models(model_service(), local_model_service().status(), local_profile_available)
+    except (ImportError, OSError, ValueError):
+        return [], None
+
+
+def action_remote_model_attach(data):
+    descriptor = remote_models.selection(data)
+    model = remote_models.selected_model(remote_decks, descriptor)
+    peer_name = remote_decks.get(descriptor['deck'])['name']
+    service = model_service()
+    identity = service.register_paired({
+        'name': f"{model['name']} · {peer_name}"[:100].strip(),
+        'paired_model': descriptor,
+        'models': [{
+            'id': model['model'], 'name': model['name'], 'loaded': True,
+            'context_length': model['context_length'], 'max_context_length': model['context_length'],
+            'trained_for_tool_use': True, 'tool_tested': True,
+        }],
+    })
+    status = model_profiles()
+    profile = next((item for item in status['profiles'] if item['id'] == identity), None)
+    return {'profile': profile or service.public(service.get(identity)), 'lmstudio': status}
 
 
 def restore_local_model():
@@ -367,7 +407,8 @@ def session_source(data, agent, runtime=None):
         profile = service.get(source.get('profile'))
         model = source.get('model')
         if not local_profile_available(profile):
-            raise ValueError('Start the installed model in Settings → Local models')
+            raise ValueError(remote_models.UNAVAILABLE if profile.get('paired_model') else
+                             'Start the installed model in Settings → Local models')
         models = profile.get('models', [])
         if not isinstance(model, str) or not any(m['id'] == model for m in models):
             raise ValueError('Select a model from the LM Studio profile')
@@ -381,9 +422,11 @@ def session_source(data, agent, runtime=None):
         elif not kimi_config.executable('claude-kimi'):
             raise ValueError('Install Claude Code first')
         binding = _model_relay.bindings.create(profile, model)
-        label = ('DeckAway · ' if profile.get('managed_release') else 'LM Studio · ') + profile['name']
+        label = profile['name']
+        if not profile.get('paired_model'):
+            label = ('DeckAway · ' if profile.get('managed_release') else 'LM Studio · ') + label + ' · ' + model
         return {'kind':'lmstudio','profile':profile['id'],'model':model,'binding':binding,
-                'label':label+' · '+model}
+                'label':label}
     raise ValueError('This model source is not compatible with the selected agent')
 
 
@@ -393,6 +436,8 @@ def action_lm_save(data):
     with _local_switch_lock:
         if identity:
             old = service.get(identity)
+            if old.get('paired_model'):
+                raise ValueError('Select the model again from its paired computer to refresh this profile')
             if old.get('managed_release'):
                 raise ValueError('Manage this model in Settings → Local models')
             from integrations.lmstudio import endpoint
@@ -416,6 +461,12 @@ def action_lm_remove(data):
 def action_lm_check(action, data):
     service = model_service()
     profile = service.get(data.get('id'))
+    if profile.get('paired_model'):
+        if action != 'probe':
+            raise ValueError('The paired computer owns model verification and benchmarks')
+        public = service.public(profile)
+        public['status'] = 'online' if local_profile_available(profile) else 'offline'
+        return {'profile': public}
     if profile.get('managed_release'):
         if action != 'probe':
             raise ValueError('Manage this model in Settings → Local models')
@@ -821,7 +872,8 @@ def bound_model_profile(source, *, resume=False):
     service = model_service()
     binding = _model_relay.bindings.get(source.get('binding'))
     profile = service.get(binding['profile'])
-    if binding['profile'] != source.get('profile') or binding['model'] != source.get('model') or binding['url'] != profile['url']:
+    if (binding['profile'] != source.get('profile') or binding['model'] != source.get('model')
+            or binding['url'] != profile['url'] or binding.get('paired_model') != profile.get('paired_model')):
         raise ValueError('Saved model binding differs from its profile')
     if resume and profile.get('managed_release'):
         # On Windows a process can own a listening port before it is answering model requests.
@@ -834,7 +886,8 @@ def bound_model_profile(source, *, resume=False):
         if not status.get('running') or (job.get('state') == 'running' and job.get('action') in ('start', 'restore')):
             raise ModelNotReady('Start the installed model in Settings → Local models')
     if not local_profile_available(profile):
-        raise ModelNotReady('Start the installed model in Settings → Local models')
+        raise ModelNotReady(remote_models.UNAVAILABLE if profile.get('paired_model') else
+                            'Start the installed model in Settings → Local models')
     if _model_relay.server is None:
         raise ValueError('Local model relay is unavailable; restart the panel')
     return profile
@@ -2355,6 +2408,7 @@ ACTIONS = {
     'lm_probe': lambda d: action_lm_check('probe', d),
     'lm_test': lambda d: action_lm_check('test', d),
     'lm_benchmark': lambda d: action_lm_check('benchmark', d),
+    'remote_model_attach': action_remote_model_attach,
     'local_inventory': action_local_inventory,
     'local_install': action_local_install,
     'local_start': lambda d: {'state': local_model_service().start()},
@@ -3479,7 +3533,8 @@ def grouping_chain():
         chain.append(grouping_model("kimi"))
     try:
         local = [f"lmstudio:{p['id']}:{m['id']}" for p in model_profiles().get("profiles", [])
-                 if not p.get('managed_release') or p['status'] == 'online' for m in p.get("models") or []]
+                 if p.get('status') == 'online' or not (p.get('managed_release') or p.get('paired_model'))
+                 for m in p.get("models") or []]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         local = []
     if local:
@@ -3508,6 +3563,11 @@ def grouping_model(choice):
     model = match.group(2)
     if model not in {item.get("id") for item in profile.get("models") or []}:
         raise ValueError("Этой модели больше нет в профиле LM Studio")
+    if descriptor := profile.get('paired_model'):
+        if model != descriptor['model']:
+            raise ValueError('The model differs from the paired profile')
+        return {'label': profile['name'],
+                'complete': lambda prompt: remote_models.complete(remote_decks, descriptor, prompt, LOCAL_GROUP_TIMEOUT)}
     def complete(prompt):
         # Grouping needs no reasoning; on a local machine thinking is the difference between seconds and
         # many minutes. LM Studio turns it off with reasoning_effort "none" (ignored by other models).
@@ -4143,6 +4203,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, model_profiles())
             except (ValueError, OSError):
                 return self.send_json(200, {'available':False,'profiles':[],'discovery':{'phase':'idle','results':[]}})
+        if self.path == '/api/model_catalog':
+            instance = own_instance()
+            if not remote_models.valid_id(instance):
+                return self.send_json(503, {'error': 'This installation has no model catalog identity'})
+            models, _ = published_models()
+            name = network_settings.get()['name'] or socket.gethostname()
+            return self.send_json(200, {'instance': instance, 'name': name, 'models': models})
+        if self.path == '/api/remote_models':
+            return self.send_json(200, remote_models.catalog_listing(remote_decks))
         if self.path == "/api/integrations":
             return self.send_json(200, integration_status())
         if self.path == "/api/github/status":
@@ -4190,6 +4259,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.redirect("/login", f"{self.browser_cookie_name()}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax")
         if not self.authorized():
             return
+        if self.path in remote_models.PROVIDER_ROUTES:
+            return self.model_provider_request(remote_models.PROVIDER_ROUTES[self.path])
         if self.path.startswith('/deck/'):
             return self.proxy_deck()
         if urlsplit(self.path).path == "/api/upload_raw":
@@ -4238,6 +4309,39 @@ class Handler(BaseHTTPRequestHandler):
             self.log_failure(error)
             self.close_connection = True
             self.send_json(500, {"error": "не удалось выполнить операцию"})
+
+    def model_provider_request(self, path):
+        from integrations.relay import MODEL_REQUEST_LIMIT, send_model_error
+        self.close_connection = True
+        if (not self.same_origin(required=True)
+                or self.headers.get('Content-Type', '').split(';', 1)[0].strip().lower() != 'application/json'):
+            return self.send_json(403, {'error': 'Model requests require same-origin JSON'})
+        instance = own_instance()
+        if (not remote_models.valid_id(instance)
+                or self.headers.get_all(remote_models.INSTANCE_HEADER) != [instance]):
+            return self.send_json(409, {'error': 'Model provider installation changed'})
+        profiles = self.headers.get_all(remote_models.PROFILE_HEADER) or []
+        if len(profiles) != 1 or not remote_models.valid_id(profiles[0]):
+            return self.send_json(400, {'error': 'An exact model profile is required'})
+        response_headers = {remote_models.INSTANCE_HEADER: instance, remote_models.PROFILE_HEADER: profiles[0]}
+        length = int(self.headers.get('Content-Length') or 0)
+        if not 0 < length <= MODEL_REQUEST_LIMIT:
+            return send_model_error(self, 413, 'Model request is too large or missing a body', response_headers)
+        models, profile = published_models()
+        if profile is None or profile['id'] != profiles[0]:
+            return send_model_error(self, 503, 'The requested managed model is not active and verified', response_headers)
+        try:
+            body = self.read_body(length)
+            payload = json.loads(body) if len(body) == length else None
+        except (ValueError, OSError, RecursionError):
+            payload = None
+        model = models[0]['model']
+        if not isinstance(payload, dict) or payload.get('model') != model:
+            return send_model_error(self, 400, 'Request model does not match the managed profile', response_headers)
+        return _model_relay.forward(
+            self, profile, model, path, payload, self.headers,
+            response_headers=response_headers,
+        )
 
     def proxy_deck(self):
         match = re.match(r'^/deck/([0-9a-f]{24})(/.*)$', self.path)

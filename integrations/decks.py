@@ -4,6 +4,7 @@ A connection may know several addresses of one computer. The saved password goes
 Tailscale address its owner entered; every other address must first prove the key agreed at sign-in
 (`lan.py`), so a local address that belongs to someone else in another network gets nothing."""
 import copy
+from contextlib import contextmanager
 import gzip
 import http.client
 import io
@@ -26,7 +27,8 @@ from .deck_transport import (BAD_URL, POLL_LIMIT, PROXY_LIMIT, LimitedReader, Un
                              http_request, remote_path, terminal_query_ok)
 from .lan import NONCE, deck_proof, gateway_proof, is_tailnet
 from .names import unique_name
-from .relay import private_write, read_json
+from .relay import (MODEL_PATHS, MODEL_REQUEST_LIMIT, PairedModelError, model_headers,
+                    paired_model_descriptor, private_write, read_json)
 
 PUBLIC = ('id', 'name', 'url', 'username')
 IDENTITY = re.compile(r'[0-9a-f]{24}\Z')
@@ -423,6 +425,191 @@ class RemoteDecks(Discovery):
             raise ValueError('Remote DeckAway did not accept the upload; retry it')
         return result
 
+    def _model_authentication(self, identity, instance, deadline, excluded=()):
+        try:
+            profile = self.get(identity)
+        except ValueError:
+            raise PairedModelError(412, 'Reconnect the computer that provides this model') from None
+        pair = profile.get('pair')
+        if (not isinstance(pair, dict) or not isinstance(pair.get('id'), str) or not isinstance(pair.get('key'), str)
+                or not re.fullmatch(r'[0-9a-f]{16}', pair['id']) or not re.fullmatch(r'[0-9a-f]{64}', pair['key'])
+                or not isinstance(profile.get('instance'), str) or not IDENTITY.fullmatch(profile['instance'])):
+            raise PairedModelError(412, 'Reconnect this computer before using its paired models')
+        if profile['instance'] != instance:
+            raise PairedModelError(409, 'The saved model belongs to a different DeckAway installation')
+        with self.lock:
+            gate = self.login_locks.setdefault(identity, threading.Lock())
+        if not gate.acquire(timeout=max(0, deadline - time.monotonic())):
+            raise PairedModelError(503, SLOW)
+        try:
+            here = self.local_address()
+            with self.lock:
+                if here != self.network:
+                    self.network, self.proven = here, {}
+                saved_cookie = self.cookies.get(identity)
+            for raw_url in self.candidates(profile):
+                if time.monotonic() >= deadline:
+                    break
+                url = deck_url(raw_url)
+                if url in excluded:
+                    continue
+                with self.lock:
+                    proven = self.proven.get(identity, {}).get(url, 0) > time.monotonic()
+                reused = bool(proven and saved_cookie and not excluded)
+                try:
+                    # Even a saved Tailscale route must prove its pair before it receives a prompt.
+                    cookie = saved_cookie if reused else self.prove(url, pair, not saved_cookie) or saved_cookie
+                except (Unreachable, ValueError):
+                    self.fail(identity, url)
+                    continue
+                if not cookie:
+                    continue
+                with self.lock:
+                    if self.profiles.get(identity) != profile or self.network != here:
+                        raise PairedModelError(409, 'The connected DeckAway changed; retry the model request')
+                    if not reused:
+                        self.proven.setdefault(identity, {})[url] = time.monotonic() + PROOF_TTL
+                    self.cookies[identity] = cookie
+                    self.routes[identity] = url
+                    return profile, url, cookie
+        finally:
+            gate.release()
+        raise PairedModelError(502, 'The connected DeckAway did not respond to the pair check')
+
+    def _model_routes(self, identity, instance, deadline):
+        attempted = set()
+        saved = None
+        while len(attempted) < MAX_ADDRESSES and time.monotonic() < deadline:
+            profile, url, cookie = self._model_authentication(identity, instance, deadline, attempted)
+            if saved is not None and profile != saved:
+                raise PairedModelError(409, 'The connected DeckAway changed; retry the model request')
+            saved = profile
+            yield profile, url, cookie
+            # The caller continues only when its connect failed before any bytes were sent.
+            attempted.add(url)
+            if all(deck_url(address) in attempted for address in self.addresses(profile)):
+                return
+
+    def _check_model_route(self, profile, url):
+        here = self.local_address()
+        identity = profile['id']
+        with self.lock:
+            if (self.profiles.get(identity) != profile or self.network != here
+                    or self.proven.get(identity, {}).get(url, 0) <= time.monotonic()):
+                raise PairedModelError(409, 'The connected DeckAway changed; retry the model request')
+
+    def _expired_model_cookie(self, identity, cookie):
+        with self.lock:
+            if self.cookies.get(identity) == cookie:
+                self.cookies.pop(identity, None)
+
+    def model_catalog(self, identity):
+        """Read the model list of the paired installation, through its authenticated panel."""
+        try:
+            instance = self.get(identity).get('instance')
+        except ValueError:
+            raise PairedModelError(412, 'Reconnect this computer before using its paired models') from None
+        deadline = time.monotonic() + 18
+        slot = self.slot(identity)
+        if not slot.acquire(timeout=max(0, deadline - time.monotonic())):
+            raise PairedModelError(503, SLOW)
+        try:
+            for profile, url, cookie in self._model_routes(identity, instance, deadline):
+                self._check_model_route(profile, url)
+                try:
+                    status, _, body = transport.http_request(url, 'GET', '/api/model_catalog',
+                        headers={'Cookie': cookie, 'Origin': url, 'Accept-Encoding': 'identity'},
+                        timeout=12, limit=256 * 1024, connect=CONNECT_TIMEOUT, deadline=deadline)
+                except Unreachable:
+                    self.fail(identity, url)
+                    continue
+                except (OSError, ValueError, http.client.HTTPException):
+                    raise PairedModelError(502, 'The connected DeckAway model catalog is unreachable') from None
+                break
+            else:
+                raise PairedModelError(502, 'The connected DeckAway model catalog is unreachable') from None
+        finally:
+            slot.release()
+        if status == 401:
+            self._expired_model_cookie(identity, cookie)
+            raise PairedModelError(401, 'The connected DeckAway sign-in expired; retry or reconnect')
+        if status == 404:
+            raise PairedModelError(404, 'Update DeckAway on the computer that runs the model')
+        try:
+            result = json.loads(body) if status == 200 else None
+        except (ValueError, UnicodeError):
+            result = None
+        if not isinstance(result, dict) or result.get('instance') != instance:
+            raise PairedModelError(409, 'The model catalog did not match the paired DeckAway installation')
+        if not isinstance(result.get('models'), list) or not isinstance(result.get('name'), str):
+            raise PairedModelError(502, 'The connected DeckAway returned an invalid model catalog')
+        return result
+
+    @contextmanager
+    def open_model(self, descriptor, path, payload, headers=None, timeout=600):
+        """Yield the authenticated response immediately after headers. A submitted prompt is never replayed."""
+        descriptor = paired_model_descriptor(descriptor)
+        identity, instance, provider = (descriptor[k] for k in ('deck', 'instance', 'profile'))
+        if path not in MODEL_PATHS or not isinstance(payload, dict) or payload.get('model') != descriptor['model']:
+            raise PairedModelError(400, 'The request does not match the paired model')
+        body = json.dumps(payload, ensure_ascii=False).encode()
+        if len(body) > MODEL_REQUEST_LIMIT:
+            raise PairedModelError(413, 'Paired model request is too large')
+        deadline = time.monotonic() + timeout
+        slot = self.slot(identity)
+        if not slot.acquire(timeout=max(0, deadline - time.monotonic())):
+            raise PairedModelError(503, SLOW)
+        connection = response = None
+        try:
+            for profile, url, cookie in self._model_routes(identity, instance, deadline):
+                wait = deadline - time.monotonic()
+                if wait <= 0:
+                    raise PairedModelError(502, 'The connected DeckAway model server did not respond')
+                parsed = urlsplit(url)
+                connection = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=min(wait, CONNECT_TIMEOUT))
+                try:
+                    connection.connect()
+                except OSError:
+                    self.fail(identity, url)
+                    connection.close()
+                    connection = None
+                    continue
+                break
+            else:
+                raise PairedModelError(502, 'The connected DeckAway model server did not respond')
+            self._check_model_route(profile, url)
+            try:
+                sock = connection.sock
+                sock.settimeout(max(0.1, deadline - time.monotonic()))
+                request_headers = {**model_headers(headers), 'Cookie': cookie, 'Origin': url,
+                                   'X-DeckAway-Instance': instance, 'X-DeckAway-Model-Profile': provider,
+                                   'Accept-Encoding': 'identity'}
+                connection.request('POST', MODEL_PATHS[path], body, request_headers)
+                response = connection.getresponse()
+                sock.settimeout(timeout)
+            except (OSError, http.client.HTTPException):
+                raise PairedModelError(502, 'The connected DeckAway model server did not respond') from None
+            if response.status == 401:
+                self._expired_model_cookie(identity, cookie)
+                # A peer session expired. The caller's own relay/API credential is still valid.
+                raise PairedModelError(503, 'The connected DeckAway sign-in expired; retry or reconnect')
+            if 300 <= response.status < 400:
+                raise PairedModelError(502, 'Connected DeckAway model redirects are not supported')
+            if (response.getheader('X-DeckAway-Instance') != instance
+                    or response.getheader('X-DeckAway-Model-Profile') != provider):
+                raise PairedModelError(409, 'The model response did not match the paired DeckAway and profile')
+            yield response
+        finally:
+            try:
+                if response is not None:
+                    response.close()
+            finally:
+                try:
+                    if connection is not None:
+                        connection.close()
+                finally:
+                    slot.release()
+
     def terminal_socket(self, identity, language='en'):
         for _ in range(1 + MAX_ADDRESSES):
             profile, cookie = self.authentication(identity, language)
@@ -452,6 +639,7 @@ class UnavailableDecks:
         raise ValueError(self.message)
 
     get = save = remove = discover = request = request_stream = terminal_socket = authentication = direct = unavailable
+    model_catalog = open_model = unavailable
 
     def fail(self, *args):
         pass

@@ -138,12 +138,13 @@ class LocalModelPanelTests(PanelCase):
         body = json.dumps({'model': self.model}).encode()
         handler = SimpleNamespace(path=f'/providers/{binding}/v1/messages', connection=Mock(), rfile=io.BytesIO(body),
                                   headers={'Authorization': 'Bearer ' + token, 'Content-Length': str(len(body))},
-                                  error=Mock())
+                                  send_response=Mock(), send_header=Mock(), end_headers=Mock(), wfile=io.BytesIO())
         self.runtime.available.side_effect = [True, False]
         with patch('integrations.relay.http.client.HTTPConnection') as upstream:
             handler_type.do_POST(handler)
         upstream.return_value.connect.assert_called_once_with()
         upstream.return_value.request.assert_not_called()
         upstream.return_value.close.assert_called_once_with()
-        self.assertEqual(handler.error.call_args.args[0], 503)
+        handler.send_response.assert_called_once_with(503)
+        self.assertIn('model is unavailable', json.loads(handler.wfile.getvalue())['error']['message'])
         self.assertFalse(self.panel.model_profile_in_use(self.profile))

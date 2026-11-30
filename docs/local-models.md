@@ -43,6 +43,21 @@ available. Start and stop persist across panel restarts. Windows weights and
 runtime files live under `%LOCALAPPDATA%\DeckAway\inference`. The inference
 server and DeckAway's authenticated relay listen on loopback.
 
+## Use a model from another computer
+
+For example, to run Claude Code or Pi on a Mac with inference on RED:
+
+1. Update DeckAway on both computers. Start a managed model on RED, then add
+   RED under **Settings → Computers** on the Mac.
+2. With the Mac selected, open **Settings → Local models**. Under **Models
+   on connected computers**, choose **Use model** beside RED's running model.
+3. Open a new Claude Code or Pi session on the Mac and select the source
+   labelled with the model and RED's name.
+
+DeckAway sends model requests through the paired panel connection. The model
+server remains on RED's loopback interface. A saved LM Studio profile remains
+a separate source, and sessions already using it keep their original binding.
+
 ## Web search
 
 The web-search card can connect to an existing local SearXNG service that supports

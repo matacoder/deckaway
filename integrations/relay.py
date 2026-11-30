@@ -1,5 +1,5 @@
 """Loopback-only Anthropic pass-through and text-free per-request measurements."""
-from contextlib import ExitStack, nullcontext
+from contextlib import contextmanager, nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
 import errno
@@ -19,10 +19,54 @@ from .private_files import read_json, write_json  # noqa: F401 (read_json: impor
 
 # Large local prompts can take several minutes to prefill before the first token.
 UPSTREAM_IDLE_TIMEOUT = 600
+UPSTREAM_CONNECT_TIMEOUT = 4
 QWEN38_MODELS = ('qwen/qwen3.8-27b', 'qwen3.8-27b-heretic-abliterated-uncensored')
+MODEL_REQUEST_LIMIT = 16 * 1024 * 1024
+MODEL_PATHS = {'/v1/messages': '/api/model_messages', '/v1/messages/count_tokens': '/api/model_count_tokens'}
 
 IDENTITY = re.compile(r'^[0-9a-f]{24}$')
 _lock = threading.RLock()
+
+
+class PairedModelError(ValueError):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
+
+
+def paired_model_descriptor(value):
+    fields = {'deck', 'instance', 'profile', 'model'}
+    if (not isinstance(value, dict) or value.keys() != fields
+            or any(not isinstance(value[k], str) or not IDENTITY.fullmatch(value[k])
+                   for k in ('deck', 'instance', 'profile'))
+            or not isinstance(value['model'], str) or not 1 <= len(value['model']) <= 240
+            or not value['model'].isprintable()):
+        raise ValueError('Invalid paired model identity')
+    return dict(value)
+
+
+def model_headers(headers=None):
+    incoming = {key.lower(): value for key, value in (headers or {}).items()}
+    safe = {'Content-Type': 'application/json', 'Accept': 'text/event-stream, application/json'}
+    for key in ('anthropic-version', 'anthropic-beta'):
+        value = incoming.get(key)
+        if isinstance(value, str) and 0 < len(value) <= 4096 and all(32 <= ord(c) < 127 for c in value):
+            safe[key] = value
+    return safe
+
+
+def send_model_error(handler, status, message, response_headers=None):
+    body = json.dumps({'type': 'error', 'error': {'type': 'api_error', 'message': message}}).encode()
+    handler.send_response(status)
+    handler.send_header('Content-Type', 'application/json')
+    handler.send_header('Content-Length', str(len(body)))
+    handler.send_header('Connection', 'close')
+    handler.send_header('Cache-Control', 'no-store')
+    for key, value in (response_headers or {}).items():
+        handler.send_header(key, value)
+    handler.end_headers()
+    handler.close_connection = True
+    handler.wfile.write(body)
 
 
 def private_write(path, data):
@@ -46,9 +90,20 @@ class Bindings:
             data = read_json(self.path, {})
             if len(data) >= 2000:
                 raise ValueError('Too many saved model sessions')
-            data[identity] = {'profile': profile['id'], 'url': profile['url'], 'model': model}
+            binding = {'profile': profile['id'], 'url': profile['url'], 'model': model}
+            if 'paired_model' in profile:
+                paired = paired_model_descriptor(profile['paired_model'])
+                if profile['url'] or paired['model'] != model:
+                    raise ValueError('The session model does not match the paired profile')
+                binding['paired_model'] = paired
+            data[identity] = binding
             private_write(self.path, data)
         return identity
+
+    @staticmethod
+    def matches(binding, profile):
+        return (binding.get('profile') == profile.get('id') and binding.get('url') == profile.get('url')
+                and binding.get('paired_model') == profile.get('paired_model'))
 
     def prune(self, references):
         with _lock:
@@ -161,7 +216,7 @@ def normalize_system_messages(payload):
 def normalize_managed_effort(payload, profile):
     # Claude sends Anthropic's "high"; the pinned Qwen3.8 templates expose "xhigh" above "medium".
     config = payload.get('output_config')
-    if (profile.get('managed_release') and payload.get('model') in QWEN38_MODELS
+    if ((profile.get('managed_release') or profile.get('paired_model')) and payload.get('model') in QWEN38_MODELS
             and isinstance(config, dict) and config.get('effort') in ('high', 'max')):
         return {**payload, 'output_config': {**config, 'effort': 'xhigh'}}
     return payload
@@ -175,12 +230,133 @@ class LoopbackHTTPServer(ThreadingHTTPServer):
 
 
 class Relay:
-    def __init__(self, directory, profiles, claim=lambda profile: nullcontext()):
+    def __init__(self, directory, profiles, claim=lambda profile: nullcontext(), open_remote=None):
         self.directory, self.profiles = Path(directory), profiles
-        self.claim = claim
+        self.claim, self.open_remote = claim, open_remote
         self.bindings = Bindings(directory)
         self.config = self.directory / 'model-relay.json'
         self.server = None
+        self.slots = threading.BoundedSemaphore(16)
+
+    @contextmanager
+    def _open(self, profile, path, payload, headers):
+        if 'paired_model' in profile:
+            descriptor = paired_model_descriptor(profile['paired_model'])
+            if profile.get('url') or profile.get('key') or descriptor['model'] != payload['model']:
+                raise PairedModelError(409, 'The saved paired model identity has changed')
+            if self.open_remote is None:
+                raise PairedModelError(503, 'Paired model connections are unavailable on this computer')
+            with self.open_remote(descriptor, path, payload, headers, timeout=UPSTREAM_IDLE_TIMEOUT) as response:
+                yield response
+            return
+
+        # A managed listener is checked before and after opening the socket, before sending headers or a prompt.
+        claim = self.claim(profile)
+        try:
+            verify = claim.__enter__()
+        except ValueError:
+            raise PairedModelError(503, 'This local model is unavailable; check Local models in DeckAway Settings') from None
+        try:
+            upstream = urlsplit(profile['url'])
+            klass = http.client.HTTPSConnection if upstream.scheme == 'https' else http.client.HTTPConnection
+            connection = klass(upstream.hostname, upstream.port, timeout=min(UPSTREAM_IDLE_TIMEOUT, UPSTREAM_CONNECT_TIMEOUT))
+            try:
+                connection.connect()
+                if verify is not None:
+                    try:
+                        verify()
+                    except ValueError:
+                        raise PairedModelError(503, 'This local model is unavailable; check Local models in DeckAway Settings') from None
+                connection.sock.settimeout(UPSTREAM_IDLE_TIMEOUT)
+                if profile.get('key'):
+                    headers = {**headers, 'Authorization': 'Bearer ' + profile['key'], 'x-api-key': profile['key']}
+                connection.request('POST', upstream.path.rstrip('/') + path, json.dumps(payload).encode(), headers)
+                with connection.getresponse() as response:
+                    yield response
+            finally:
+                connection.close()
+        finally:
+            claim.__exit__(None, None, None)
+
+    def forward(self, handler, profile, model, path, payload, headers=None, binding_id='', response_headers=None):
+        def error(status, message):
+            return send_model_error(handler, status, message, response_headers)
+
+        if path not in MODEL_PATHS or not isinstance(payload, dict) or payload.get('model') != model:
+            return error(400, 'Model does not match the saved session')
+        if not self.slots.acquire(blocking=False):
+            return error(503, 'Too many concurrent model requests')
+        headers_sent = streaming = False
+        live_path = None
+        try:
+            try:
+                body = normalize_managed_effort(normalize_system_messages(payload), profile)
+            except ValueError:
+                return error(400, 'Unsupported local system message content')
+            measurement = Measurements(time.monotonic())
+            if path == '/v1/messages':
+                live_path = self.directory / 'live-requests' / (secrets.token_hex(12) + '.json')
+
+            def publish():
+                if live_path:
+                    try:
+                        private_write(live_path, dict(measurement.result(), profile=profile['id'], model=model,
+                                                      binding=binding_id, phase=measurement.phase,
+                                                      chunks=measurement.chunks, updated_at=time.time()))
+                    except (OSError, ValueError):
+                        pass
+
+            publish()
+            with self._open(profile, path, body, model_headers(headers)) as response:
+                if 300 <= response.status < 400:
+                    return error(502, 'Model server redirects are not supported')
+                handler.send_response(response.status)
+                content_type = response.getheader('Content-Type', 'application/json')
+                handler.send_header('Content-Type', content_type)
+                handler.send_header('Cache-Control', 'no-store')
+                handler.send_header('Connection', 'close')
+                for key, value in (response_headers or {}).items():
+                    handler.send_header(key, value)
+                handler.end_headers()
+                headers_sent = handler.close_connection = True
+                streaming = 'text/event-stream' in content_type
+                collected = bytearray()
+                last_publish = 0
+                while chunk := response.read1(8192):
+                    handler.wfile.write(chunk)
+                    handler.wfile.flush()
+                    if streaming:
+                        measurement.feed(chunk)
+                        if time.monotonic() - last_publish >= 0.25:
+                            publish()
+                            last_publish = time.monotonic()
+                    elif len(collected) < 1024 * 1024:
+                        collected.extend(chunk)
+                if not streaming:
+                    try:
+                        measurement.event(json.loads(collected))
+                    except (ValueError, AttributeError):
+                        pass
+                if response.status == 200 and path == '/v1/messages':
+                    self.profiles.record(profile['id'], model, measurement.result())
+        except (ValueError, KeyError, TypeError, OSError, http.client.HTTPException) as failure:
+            if headers_sent and streaming:
+                try:
+                    handler.wfile.write(b'event: error\ndata: {"type":"error","error":{"type":"api_error","message":"Local model stream interrupted; check model load, context size and server queue."}}\n\n')
+                    handler.wfile.flush()
+                except OSError:
+                    pass
+            elif not headers_sent:
+                if isinstance(failure, PairedModelError):
+                    return error(failure.status, str(failure))
+                return error(502, 'Local model server did not respond; check that the saved server is reachable')
+        finally:
+            if live_path:
+                try:
+                    live_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            self.slots.release()
 
     def start(self):
         with _lock:
@@ -192,7 +368,6 @@ class Relay:
             if not isinstance(port, int) or not 0 <= port <= 65535:
                 raise ValueError('Invalid model relay port')
             relay = self
-            semaphore = threading.BoundedSemaphore(16)
 
             class Handler(BaseHTTPRequestHandler):
                 protocol_version = 'HTTP/1.1'
@@ -234,116 +409,27 @@ class Relay:
                     match = re.fullmatch(r'/providers/([0-9a-f]{24})(/v1/messages(?:/count_tokens)?)', urlsplit(self.path).path)
                     if not match:
                         return self.error(404, 'Unknown model relay endpoint')
-                    if not semaphore.acquire(blocking=False):
-                        return self.error(503, 'Too many concurrent model requests')
-                    connection = None
-                    claim = ExitStack()
-                    headers_sent = False
-                    streaming = False
-                    live_path = None
-                    last_publish = 0
                     try:
-                        length = int(self.headers.get('Content-Length','-1'))
-                        if not 0 <= length <= 16*1024*1024:
-                            return self.error(413, 'Model request too large or missing length')
-                        self.connection.settimeout(30)
+                        length = int(self.headers.get('Content-Length', '-1'))
+                    except ValueError:
+                        length = -1
+                    if not 0 <= length <= MODEL_REQUEST_LIMIT:
+                        return self.error(413, 'Model request too large or missing length')
+                    try:
                         body = self.rfile.read(length)
                         if len(body) != length:
                             return self.error(400, 'Incomplete model request')
                         payload = json.loads(body)
+                    except (OSError, ValueError):
+                        return self.error(400, 'Invalid model request')
+                    try:
                         binding = relay.bindings.get(match[1])
-                        if not isinstance(payload, dict) or payload.get('model') != binding['model']:
-                            return self.error(400, 'Model does not match the saved session')
                         profile = relay.profiles.get(binding['profile'])
-                        if profile['url'] != binding['url']:
-                            return self.error(409, 'Saved session server differs from the current profile')
-                        try:
-                            verify = claim.enter_context(relay.claim(profile))
-                        except ValueError:
-                            return self.error(503, 'This local model is unavailable; check Local models in DeckAway Settings')
-                        upstream = urlsplit(binding['url'])
-                        klass = http.client.HTTPSConnection if upstream.scheme == 'https' else http.client.HTTPConnection
-                        connection = klass(upstream.hostname, upstream.port, timeout=UPSTREAM_IDLE_TIMEOUT)
-                        if verify is not None:
-                            connection.connect()
-                            try:
-                                # Pin the TCP connection before rechecking who owns the listener.
-                                verify()
-                            except ValueError:
-                                return self.error(503, 'This local model is unavailable; check Local models in DeckAway Settings')
-                        headers = {'Content-Type':'application/json','Accept':'text/event-stream, application/json'}
-                        for key in ('anthropic-version','anthropic-beta'):
-                            if self.headers.get(key):
-                                headers[key] = self.headers[key]
-                        if profile.get('key'):
-                            headers['Authorization'] = 'Bearer '+profile['key']
-                            headers['x-api-key'] = profile['key']
-                        measurement = Measurements(time.monotonic())
-                        if match[2] == '/v1/messages':
-                            live_path = relay.directory / 'live-requests' / (secrets.token_hex(12) + '.json')
-                        def publish():
-                            if live_path:
-                                try:
-                                    private_write(live_path, dict(measurement.result(), profile=binding['profile'], model=binding['model'], binding=match[1], phase=measurement.phase, chunks=measurement.chunks, updated_at=time.time()))
-                                except OSError:
-                                    pass  # Telemetry must never interrupt model output.
-                        publish()
-                        body = json.dumps(normalize_managed_effort(normalize_system_messages(payload), profile)).encode()
-                        connection.request('POST',upstream.path.rstrip('/')+match[2],body,headers)
-                        response = connection.getresponse()
-                        if 300 <= response.status < 400:
-                            return self.error(502, 'Model server redirects are not supported')
-                        self.send_response(response.status)
-                        content_type = response.getheader('Content-Type','application/json')
-                        self.send_header('Content-Type',content_type)
-                        self.send_header('Cache-Control','no-store')
-                        self.send_header('Connection','close')
-                        self.end_headers()
-                        headers_sent = True
-                        self.close_connection = True
-                        streaming = 'text/event-stream' in content_type
-                        collected = bytearray()
-                        while True:
-                            chunk = response.read1(8192)
-                            if not chunk:
-                                break
-                            self.wfile.write(chunk)
-                            self.wfile.flush()
-                            if streaming:
-                                measurement.feed(chunk)
-                                if time.monotonic() - last_publish >= 0.25:
-                                    publish()
-                                    last_publish = time.monotonic()
-                            elif len(collected) < 1024*1024:
-                                collected.extend(chunk)
-                        if not streaming:
-                            try:
-                                measurement.event(json.loads(collected))
-                            except (ValueError, UnicodeError, AttributeError):
-                                pass
-                        if response.status == 200 and match[2] == '/v1/messages':
-                            relay.profiles.record(binding['profile'],binding['model'],measurement.result())
-                    except (ValueError, KeyError, TypeError, OSError, http.client.HTTPException):
-                        if headers_sent and streaming:
-                            try:
-                                self.wfile.write(b'event: error\ndata: {"type":"error","error":{"type":"api_error","message":"Local model stream interrupted; check model load, context size and server queue."}}\n\n')
-                                self.wfile.flush()
-                            except OSError:
-                                pass
-                        if not headers_sent:
-                            self.error(502, 'Local model request failed; check server and credentials')
-                    finally:
-                        if live_path:
-                            try:
-                                live_path.unlink(missing_ok=True)
-                            except OSError:
-                                pass
-                        try:
-                            if connection:
-                                connection.close()
-                        finally:
-                            claim.close()
-                            semaphore.release()
+                    except (ValueError, KeyError):
+                        return self.error(404, 'Saved model session is unavailable')
+                    if not relay.bindings.matches(binding, profile):
+                        return self.error(409, 'Saved session server differs from the current profile')
+                    relay.forward(self, profile, binding['model'], match[2], payload, self.headers, match[1])
 
             try:
                 self.server = LoopbackHTTPServer(('127.0.0.1',port),Handler)

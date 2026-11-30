@@ -1722,7 +1722,16 @@ body.board-dragging .tile-grip{cursor:grabbing}
       </form>
     </section>
     <section id="hub_models" role="tabpanel" aria-labelledby="tab_models" hidden>
-      <header class="hub-section-head"><h3>Локальные модели</h3><p>Установите модель на этом компьютере или подключите сервер LM Studio. Claude Code и Pi работают на локальных моделях без подписки.</p><button type="button" onclick="editLM()">Добавить сервер</button></header>
+      <header class="hub-section-head"><h3>Локальные модели</h3><p>Claude Code и Pi работают на локальных моделях без подписки.</p><button type="button" onclick="editLM()">Добавить сервер</button></header>
+      <div id="remote_models_card" class="hub-card" hidden>
+        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-monitor"/></svg></span><div class="card-main"><h4>Модели на подключённых компьютерах</h4></div></div>
+        <div id="remote_model_pair" hidden>
+          <p class="hint">Подключите компьютер с запущенной моделью в DeckAway.</p>
+          <div class="acts"><button type="button" onclick="settingsSection('computers')">Настройки компьютеров</button></div>
+        </div>
+        <div id="remote_model_rows"></div>
+        <p id="remote_model_error" class="card-status bad" role="alert" hidden></p>
+      </div>
       <div class="hub-card" data-card="local-inference">
         <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-cpu"/></svg></span><div class="card-main"><h4>Установка на этом компьютере</h4><p id="local_running" class="card-status" role="status"></p></div></div>
         <p id="local_error" class="card-status bad" role="alert" hidden></p>
@@ -1942,6 +1951,10 @@ function newAgentReadiness(agent,status,source){
 }
 function renderNewAgentReadiness(){
   const box=$("n_readiness"),step=$("n_agent_step");
+  const selected=$("n_source").selectedOptions[0];
+  const source=selected?.value?JSON.parse(selected.value):null;
+  const unavailable=selected?.disabled&&(lmData.profiles||[]).some(p=>p.id===source?.profile&&p.paired_model)?
+    "Проверьте модель на подключённом компьютере":"Запустите установленную модель";
   if((windowsOffered()||nativeWindows())&&newRuntime==="windows"){
     const status=windowsState.status||{};
     if(!status.ready||!WINDOWS_AGENTS.includes(newAgent)){box.hidden=true;return}
@@ -1954,10 +1967,8 @@ function renderNewAgentReadiness(){
       step.onclick=()=>{$("dlg").close();agentAction("install",newAgent,"windows")};
       return;
     }
-    const selected=$("n_source").selectedOptions[0];
-    const source=selected?.value?JSON.parse(selected.value):null;
     if(selected?.disabled||newAgent==="pi"&&!source){
-      $("n_agent_status").textContent=tr(selected?.disabled?"Запустите установленную модель":"Для Pi подключите локальную модель");
+      $("n_agent_status").textContent=tr(selected?.disabled?unavailable:"Для Pi подключите локальную модель");
       step.hidden=false;step.textContent=tr("Настроить модели");step.onclick=configureSource;
       return;
     }
@@ -1971,8 +1982,7 @@ function renderNewAgentReadiness(){
     return;
   }
   box.hidden=false;
-  const value=$("n_source").value,source=value?JSON.parse(value):null;
-  const ready=$("n_source").selectedOptions[0]?.disabled?{text:"Запустите установленную модель",section:"models",step:"Настроить модели"}:newAgentReadiness(newAgent,lastAg,source);
+  const ready=selected?.disabled?{text:unavailable,section:"models",step:"Настроить модели"}:newAgentReadiness(newAgent,lastAg,source);
   $("n_agent_status").textContent=tr(ready.text);
   step.hidden=!ready.section;step.textContent=ready.step?tr(ready.step):"";
   step.onclick=()=>{returnToNew=true;$("dlg").close();openSettings(ready.section)};
@@ -2050,7 +2060,7 @@ async function saveSessionName({request,input,button,dialog,refresh,notify}){
 
 async function refreshModelCatalog(request){
   const current=await request("/api/lmstudio");
-  await Promise.allSettled((current.profiles||[]).filter(profile=>!profile.managed_release).map(profile=>request("/api/lm_probe",{id:profile.id})));
+  await Promise.allSettled((current.profiles||[]).filter(profile=>!profile.managed_release&&!profile.paired_model).map(profile=>request("/api/lm_probe",{id:profile.id})));
   return request("/api/lmstudio");
 }
 
@@ -6196,7 +6206,7 @@ function settingsSection(section){
   if(section==="backups"&&open)loadBackups();
   if(section==="notifications"&&open)loadPush();
   if(section==="computers"&&open){loadFleet(true);loadLeftovers();loadUpkeep()}
-  if(section==="models"&&open){refreshLMModels();refreshLocalSetup()}else clearTimeout(localPollTimer);
+  if(section==="models"&&open){refreshLMModels();refreshLocalSetup(changed)}else clearTimeout(localPollTimer);
   for(const b of document.querySelectorAll(".hub-nav button")){
     const on=b.dataset.section===section;
     b.classList.toggle("on",on);b.setAttribute("aria-selected",String(on));b.tabIndex=on?0:-1;
@@ -6226,7 +6236,7 @@ async function openSettings(section="agents"){
   // A pair of context limits left half-typed last time was never saved: show the ones in use.
   if(!$("settings_dlg").open){applyContextLimits();fillThemes();$("settings_dlg").showModal()}updateHubNavFade();
   renderHub();
-  if(hubSection==="models")refreshLocalSetup();
+  if(hubSection==="models")refreshLocalSetup(true);
   // Push and backup state feed the getting-started card and the section dots.
   await Promise.allSettled([loadDeckSettings(),loadPush(),loadBackups(),ensureWindows(true),...(hubSection==="computers"?[loadLeftovers(),loadUpkeep()]:[]),(async()=>{const data=await api("/api/project_directory");syncField($("project_directory"),data.directory)})(),refreshLMModels(),loadIntegrations(),checkGithubFoot(),(async()=>{const data=await api("/api/locales");$("ui_language").replaceChildren(...data.languages.map(x=>{const o=el("option","",x.name);o.value=x.code;return o}));$("ui_language").value=I18N.language})()]);
   if(!$("settings_dlg").open)return;  // Closed while loading (e.g. an agent sign-in started).
@@ -6610,7 +6620,7 @@ function lmCard(p,selection){
 function renderModelCards(){
   if(editorInUse($("lm_editor")))return;
   const selections=new Map([...$("model_cards").querySelectorAll("select")].map(x=>[x.dataset.profile,x.value]));
-  const cards=(lmData.profiles||[]).filter(p=>!p.managed_release).map(p=>lmCard(p,selections.get(p.id)));
+  const cards=(lmData.profiles||[]).filter(p=>!p.managed_release&&!p.paired_model).map(p=>lmCard(p,selections.get(p.id)));
   if(!cards.length&&$("lm_editor").hidden)cards.push(el("p","hub-empty",tr("Серверов пока нет. Добавьте адрес LM Studio или найдите его в сети ниже.")));
   $("model_cards").replaceChildren(...placeEditor(cards,"lm:"+$("lm_id").value,$("lm_editor")));
 }
@@ -6803,6 +6813,8 @@ const LOCAL_DOCKER_STATUS={
   docker_cli_missing:"Docker не установлен",docker_daemon_unavailable:"Запустите Docker Desktop или Docker Engine",
   docker_linux_engine_required:"Для SearXNG нужен Docker с контейнерами Linux"
 };
+const REMOTE_MODEL_STATUS={offline:"Не отвечает",stopped:"Нет запущенной модели",
+  unpaired:"Подключите компьютер заново в настройках компьютеров",unsupported:"Обновите DeckAway на этом компьютере"};
 let localSetup={},localPollTimer;
 function localSetupVisible(){
   return !document.hidden&&$("settings_dlg").open&&hubSection==="models";
@@ -6816,6 +6828,7 @@ function resetLocalSetup(){
   $("local_search_card").hidden=true;
   $("local_running").textContent="";
   $("local_error").hidden=true;
+  renderRemoteModels();
 }
 function localSetupInput(field){
   const draft=localSetupDrafts.get(selectedDeck)||{};
@@ -6855,6 +6868,75 @@ function renderExistingLocalServers(servers){
     }),server.url)]
   })));
 }
+function attachedRemoteModel(binding){
+  return (lmData.profiles||[]).find(profile=>profile.paired_model&&
+    Object.entries(binding).every(([key,value])=>profile.paired_model[key]===value));
+}
+function renderRemoteModels(){
+  const {remoteComputers,remoteAttaching,remoteError,remoteCatalogError}=localSetup;
+  const box=$("remote_model_rows"),error=remoteError||remoteCatalogError||"";
+  $("remote_models_card").hidden=!remoteComputers;
+  $("remote_model_pair").hidden=Boolean(remoteComputers?.length);
+  $("remote_model_error").hidden=!error;
+  localText("remote_model_error",error);
+  const rows=(remoteComputers||[]).flatMap(computer=>{
+    if(computer.status!=="online"||!computer.models?.length){
+      return [{title:computer.name,status:tr(REMOTE_MODEL_STATUS[computer.status]||REMOTE_MODEL_STATUS.stopped),tone:"warn"}];
+    }
+    return computer.models.map(model=>{
+      const binding={deck:computer.deck,instance:computer.instance,profile:model.profile,model:model.model};
+      const attached=Boolean(attachedRemoteModel(binding));
+      return {title:computer.name,meta:model.name,status:tr(attached?"Модель подключена":"Модель готова"),tone:"ok",
+        binding:!attached||returnToNew?binding:null};
+    });
+  });
+  const signature=JSON.stringify(rows);
+  if(box.dataset.signature!==signature){
+    box.dataset.signature=signature;
+    box.replaceChildren(...rows.map(({binding,...row})=>hubRow({...row,actions:binding?[labelledButton(
+      tr("Использовать модель"),"",()=>attachRemoteModel(binding),row.meta+" · "+row.title)]:[]})));
+  }
+  for(const button of box.querySelectorAll("button"))button.disabled=Boolean(remoteAttaching||remoteCatalogError);
+}
+async function refreshRemoteModels(force){
+  const current=localSetup;
+  if(!localSetupVisible()||current.remoteLoading||current.remoteAttaching||current.remoteUnavailable||
+    (!force&&Date.now()-(current.remoteChecked||0)<30000))return;
+  current.remoteLoading=true;current.remoteChecked=Date.now();
+  try{
+    const {computers}=await api("/api/remote_models");
+    if(current!==localSetup)return;
+    current.remoteComputers=computers||[];current.remoteCatalogError="";
+  }catch(e){
+    if(current!==localSetup||e.message===STALE)return;
+    current.remoteUnavailable=e.message===tr("Эта функция недоступна: обновите DeckAway на этом компьютере");
+    current.remoteCatalogError=e.message;
+  }finally{
+    current.remoteLoading=false;
+    if(current===localSetup)renderRemoteModels();
+  }
+}
+async function attachRemoteModel(binding){
+  const current=localSetup;
+  if(current.remoteAttaching)return;
+  current.remoteAttaching=true;current.remoteError="";renderRemoteModels();
+  try{
+    const {profile,lmstudio}=await api("/api/remote_model_attach",binding);
+    if(current!==localSetup)return;
+    lmData=lmstudio;
+    renderSources();
+    if(returnToNew&&localSetupVisible()){
+      const picker=$("n_source"),source=JSON.stringify({kind:"lmstudio",profile:profile.id,model:binding.model});
+      if([...picker.options].some(option=>option.value===source&&!option.disabled)){
+        picker.value=source;$("settings_dlg").close();
+      }
+    }
+  }catch(e){if(current===localSetup&&e.message!==STALE)current.remoteError=e.message}
+  finally{
+    current.remoteAttaching=false;
+    if(current===localSetup)renderRemoteModels();
+  }
+}
 function renderLocalSearch(){
   const {data,pending,dockerSession,searchError}=localSetup,search=data?.search;
   $("local_search_card").hidden=!search;
@@ -6892,6 +6974,7 @@ function renderLocalSetup(){
   $("local_error").hidden=!error;
   localText("local_error",error||"");
   renderLocalSearch();
+  renderRemoteModels();
   if(!data)return;
   const windows=data.platform==="windows";
   localText("local_platform_hint",tr(windows?
@@ -6971,7 +7054,8 @@ function updateLocalSetup(data){
   if(data.state&&before!==signature(data.state))loadLM(false).then(renderSources);
   renderLocalSetup();
 }
-async function refreshLocalSetup(){
+async function refreshLocalSetup(forceRemote=false){
+  refreshRemoteModels(forceRemote);
   if(!localSetupVisible()||localSetup.refreshing||localSetup.pending)return;
   const current=localSetup,revision=current.revision;
   current.refreshing=true;
@@ -9358,8 +9442,9 @@ function renderSources(){
   if(!win&&lastAg.kimi_config?.configured&&["claude","kimi"].includes(newAgent))for(const m of ["k3","kimi-for-coding","kimi-for-coding-highspeed"])values.push([{kind:"kimi",model:m},"Kimi · "+m]);
   if(!win&&newAgent==="claude")values.push(...providerSources(savedProviders()));
   if(["claude","pi"].includes(newAgent))for(const p of lmData.profiles||[])for(const m of p.models||[]){
-    const source={kind:"lmstudio",profile:p.id,model:m.id},offline=p.managed_release&&p.status!=="online";
-    if(!offline||JSON.stringify(source)===old)values.push([source,offline?tr("{0} остановлена",[p.name]):p.managed_release?p.name:p.name+" · "+m.name,offline]);
+    const source={kind:"lmstudio",profile:p.id,model:m.id},managed=p.managed_release||p.paired_model;
+    const offline=managed&&p.status!=="online";
+    if(!offline||JSON.stringify(source)===old)values.push([source,offline?tr(p.paired_model?"{0} недоступна":"{0} остановлена",[p.name]):managed?p.name:p.name+" · "+m.name,offline]);
   }
   const options=values.map(([v,label,disabled])=>{const o=el("option","",label);o.value=JSON.stringify(v);o.disabled=Boolean(disabled);return o});
   const picker=$("n_source");

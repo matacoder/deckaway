@@ -99,6 +99,7 @@ const test = base.extend({
           const language=(await page.context().cookies(url.toString())).find(x=>x.name==='cc_lang')?.value||app.language;
           return route.fulfill({ contentType: 'text/html', body: renderLocalized(html.replace('__PANEL_REVISION__', app.revision),language,app.catalogs[language]) });
         case '/api/local_inference': return json(app.localInference);
+        case '/api/remote_models': return json({computers:[]});
         case '/api/local_inventory': return json({inventory:app.localInventory});
         case '/api/local_install': case '/api/local_start': case '/api/local_stop': case '/api/local_rollback':
         case '/api/local_harnesses': {
