@@ -1176,13 +1176,15 @@ async function openNew(preset){
     newRuntime=savedRuntime();
   }
   // The dialog opens at once; the list of folders only feeds the suggestions of its field.
-  if(!$("dlg").open){delete $("n_containers").dataset.touched;$("dlg").showModal()}
+  if(!$("dlg").open){resetNewContainers();$("dlg").showModal()}
   $("n_folders_q").value="";renderProjectFolders();  // The last list of this computer while it is read again.
   const deck=selectedDeck;api("/api/projects").then(data=>{if(deck===selectedDeck)setProjectFolders(data,deck)}).catch(()=>{});
-  renderNewContainers();ensureContainers();ensureWindows();renderNewRuntime();renderSources();checkGithubFoot();loadGithub();await refreshLMModels();renderSources();
+  renderNewContainers();refreshNewContainers();ensureWindows();renderNewRuntime();renderSources();checkGithubFoot();loadGithub();await refreshLMModels();renderSources();
 }
 async function createSession(){
-  const name=$("n_name").value.trim();$("n_go").disabled=true;$("n_go").textContent=tr("Создаю…");
+  if($("n_go").disabled)return;
+  const form=newContainers,epoch=deckEpoch,name=$("n_name").value.trim();
+  form.submitting=true;$("n_go").disabled=true;$("n_go").textContent=tr("Создаю…");
   const rawProj=$("n_proj").value.trim();
   const customPath=rawProj==="~"||rawProj.startsWith("~/")||rawProj.startsWith("/")||/^[A-Za-z]:[\\/]/.test(rawProj);
   const project=customPath?undefined:(rawProj||name);
@@ -1190,8 +1192,11 @@ async function createSession(){
   const create=customPath?true:undefined;
   const ok=await post("/api/new",{name,path,create,project,git:$("n_git").value.trim(),
     worktree:$("n_wt").checked,branch:$("n_branch").value.trim(),skip:$("n_skip").checked,agent:newAgent,containers:$("n_containers_row").hidden?undefined:$("n_containers").value,source:["claude","kimi","pi"].includes(newAgent)&&$("n_source").value?JSON.parse($("n_source").value):undefined,...newRuntimeFields()});
-  $("n_go").disabled=false;$("n_go").textContent=tr("Создать");
+  form.submitting=false;
+  if(form!==newContainers||epoch!==deckEpoch)return;
+  $("n_go").textContent=tr("Создать");renderNewContainers();
   if(ok){$("dlg").close();newPreset=null;for(const i of["n_name","n_proj","n_winpath","n_git","n_branch"])$(i).value="";$("n_wt").checked=false;$("n_adv").open=false;renderAdvanced();select(ok.name||name)}
+  else refreshNewContainers();
 }
 function renderAdvanced(){
   $("n_branch_row").hidden=!$("n_wt").checked;

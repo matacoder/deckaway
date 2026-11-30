@@ -317,29 +317,92 @@ function renderEditor(box,listing){
   });
   box.append(head,area,el("div","acts",copy,save));
 }
-const FILE_PAGE_LINES=400;
+const FILE_PAGE_LINES=400,FILE_PAGE_MARKDOWN_CHARS=32768;
+function markdownFilePages(lines){
+  const pages=[];
+  let start=0,end=0,chars=0,visible=false;
+  const fits=(count,size)=>end-start+count<=FILE_PAGE_LINES&&chars+size<=FILE_PAGE_MARKDOWN_CHARS;
+  const flush=()=>{
+    if(visible)pages.push({start,end});
+    start=end;chars=0;visible=false;
+  };
+  while(end<lines.length){
+    const line=lines[end],fence=line.match(MD_FENCE);
+    const next=lines[end+1];
+    const table=!fence&&next?.length<FILE_PAGE_MARKDOWN_CHARS&&mdTableStart(line,next);
+    let stop=end+1,size=line.length+1;
+    if(fence){
+      while(stop<lines.length){
+        size+=lines[stop].length+1;
+        if(lines[stop++].trim().startsWith(fence[1]))break;
+      }
+    }else if(table){
+      size+=lines[stop++].length+1;
+      while(stop<lines.length&&mdTableRow(lines[stop]))size+=lines[stop++].length+1;
+    }
+    if(!fits(stop-end,size))flush();
+    if(fits(stop-end,size)){end=stop;chars+=size;visible=visible||Boolean(line.trim());continue}
+    // An oversized code block or table continues on later pages with its original formatting.
+    // A single oversized line gets its own compact, explicitly marked preview.
+    const blockStart=end;
+    const header=table&&lines[end].length+lines[end+1].length+2<FILE_PAGE_MARKDOWN_CHARS?
+      lines.slice(end,end+2):null;
+    const codeEnd=fence&&stop>blockStart+1&&lines[stop-1].trim().startsWith(fence[1])?stop-1:stop;
+    while(end<stop){
+      const first=end;
+      let budget=header&&end>blockStart?header[0].length+header[1].length+2:0;
+      while(end<stop&&end-first<FILE_PAGE_LINES&&budget+lines[end].length+1<=FILE_PAGE_MARKDOWN_CHARS){
+        budget+=lines[end++].length+1;
+      }
+      if(end===first){end++;pages.push({start:first,end,oversized:true});continue}
+      pages.push({start:first,end,fence:fence?{start:blockStart+1,end:codeEnd}:null,
+        header:header&&end>=blockStart+2?header:null,tableStart:blockStart});
+    }
+    start=end;
+  }
+  flush();return pages.length?pages:[{start:0,end:lines.length}];
+}
 function readerPage(file){
-  const lines=file.content.split("\n");
+  const lines=file.content.replace(/\r\n?/g,"\n").split("\n");
   if(lines.length>1&&!lines.at(-1))lines.pop();
-  const pages=Math.max(1,Math.ceil(lines.length/FILE_PAGE_LINES));
-  file.page=Math.max(0,Math.min(file.page||0,pages-1));
+  const ranges=file.rendered?markdownFilePages(lines):null;
+  const pages=ranges?.length??Math.ceil(lines.length/FILE_PAGE_LINES);
+  const anchor=Math.min(file.pageLine||0,lines.length-1);
+  file.page=ranges?Math.max(0,ranges.findIndex(range=>anchor<range.end)):
+    Math.max(0,Math.min(Math.floor(anchor/FILE_PAGE_LINES),pages-1));
   const start=file.page*FILE_PAGE_LINES;
-  return {lines:lines.slice(start,start+FILE_PAGE_LINES),start,pages,total:lines.length};
+  const range=ranges?.[file.page]??{start,end:Math.min(start+FILE_PAGE_LINES,lines.length)};
+  return {...range,lines:lines.slice(range.start,range.end),pages,total:lines.length,
+    previous:ranges?.[file.page-1]?.start??start-FILE_PAGE_LINES,next:range.end};
+}
+function markdownFileView(page){
+  if(!page.fence&&!page.header&&!page.oversized)return renderMarkdown(page.lines.join("\n"),document,page.start);
+  const view=el("div","md");
+  let block;
+  if(page.oversized){
+    block=el("div","",el("p","files-empty",tr("Строка слишком длинная для просмотра. Откройте текст, чтобы прочитать её целиком.")),
+      el("pre","",page.lines[0].slice(0,512)+"…"));
+  }else if(page.fence){
+    const code=page.lines.slice(Math.max(0,page.fence.start-page.start),page.fence.end-page.start);
+    block=el("pre","",el("code","",code.join("\n")));
+  }else{
+    const rows=page.lines.slice(Math.max(0,page.tableStart+2-page.start));
+    block=mdTable(document,[...page.header,...rows]);
+  }
+  block.dataset.line=page.start+1;block.dataset.end=page.end;view.append(block);
+  return view;
 }
 function readerPaging(file,page){
-  const move=step=>{file.page+=step;renderFiles()};
-  const previous=fileButton(tr("Предыдущая страница"),"files-up",()=>move(-1));previous.disabled=!file.page;
-  const next=fileButton(tr("Следующая страница"),"files-up",()=>move(1));next.disabled=file.page+1>=page.pages;
+  const move=line=>{file.pageLine=line;renderFiles()};
+  const previous=fileButton(tr("Предыдущая страница"),"files-up",()=>move(page.previous));previous.disabled=!file.page;
+  const next=fileButton(tr("Следующая страница"),"files-up",()=>move(page.next));next.disabled=file.page+1>=page.pages;
   return el("div","files-path",previous,el("span","",tr("Страница {0} из {1}",[file.page+1,page.pages])),next);
 }
 function renderReader(box,head,file){
   const page=readerPage(file);
-  let view=el("div","files-view");
-  // Bound rows and inline markup too: one enormous Markdown line could otherwise create thousands of nodes.
-  const markdown=file.rendered&&page.lines.join("\n").length<=32768;
-  if(markdown)view=renderMarkdown(page.lines.join("\n"),document,page.start);
-  else view.style.setProperty("--ln",Math.max(2,String(page.total).length));
-  if(!markdown)page.lines.forEach((line,i)=>{
+  const view=file.rendered?markdownFileView(page):el("div","files-view");
+  if(!file.rendered)view.style.setProperty("--ln",Math.max(2,String(page.total).length));
+  if(!file.rendered)page.lines.forEach((line,i)=>{
     const number=page.start+i+1;
     const row=el("div","fl",el("span","ln",String(number)),el("span","code",line||" "));
     row.dataset.line=row.dataset.end=number;view.append(row);

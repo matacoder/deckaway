@@ -239,7 +239,8 @@ class Containers:
     def status(self):
         local = self.local()  # Asks Docker: kept outside the lock.
         with self.lock:
-            machines = [dict(machine) for machine in self.machines.values()]
+            machines = [dict(machine, available=self.available(identity))
+                        for identity, machine in self.machines.items()]
             return {**local, 'use': self.use, 'machines': sorted(machines, key=lambda m: m['name'].lower())}
 
     def save(self, data):

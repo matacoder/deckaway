@@ -1605,7 +1605,7 @@ body.board-dragging .tile-grip{cursor:grabbing}
       <div><label for="n_name">Имя сессии</label><input type="text" id="n_name" placeholder="myapp-auth" autocapitalize="off" autocorrect="off" spellcheck="false" required></div>
       <div id="n_proj_box"><label for="n_proj">Папка проекта</label><input type="text" id="n_proj" list="projlist" placeholder="имя или /полный/путь" autocapitalize="off" autocorrect="off" spellcheck="false" oninput="renderProjectFolders()"><datalist id="projlist"></datalist></div>
     </div>
-    <div id="n_containers_row" hidden><label for="n_containers">Контейнеры</label><select id="n_containers" onchange="this.dataset.touched='1'"></select></div>
+    <div id="n_containers_row" hidden><label for="n_containers">Контейнеры</label><select id="n_containers" aria-describedby="n_containers_hint" onchange="this.dataset.touched='1';renderNewContainers()"></select><p class="hint warn" id="n_containers_hint" role="status" hidden>Выбранный компьютер для Docker недоступен. Выберите «На этом компьютере» или другой доступный компьютер.</p></div>
     <div class="gh" id="n_folders" hidden>
       <div class="gh-head"><span id="n_folders_state">Папки проектов</span></div>
       <input type="text" id="n_folders_q" class="search" placeholder="Поиск папки…" aria-label="Поиск папки…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" oninput="renderProjectFolders()">
@@ -3713,29 +3713,92 @@ function renderEditor(box,listing){
   });
   box.append(head,area,el("div","acts",copy,save));
 }
-const FILE_PAGE_LINES=400;
+const FILE_PAGE_LINES=400,FILE_PAGE_MARKDOWN_CHARS=32768;
+function markdownFilePages(lines){
+  const pages=[];
+  let start=0,end=0,chars=0,visible=false;
+  const fits=(count,size)=>end-start+count<=FILE_PAGE_LINES&&chars+size<=FILE_PAGE_MARKDOWN_CHARS;
+  const flush=()=>{
+    if(visible)pages.push({start,end});
+    start=end;chars=0;visible=false;
+  };
+  while(end<lines.length){
+    const line=lines[end],fence=line.match(MD_FENCE);
+    const next=lines[end+1];
+    const table=!fence&&next?.length<FILE_PAGE_MARKDOWN_CHARS&&mdTableStart(line,next);
+    let stop=end+1,size=line.length+1;
+    if(fence){
+      while(stop<lines.length){
+        size+=lines[stop].length+1;
+        if(lines[stop++].trim().startsWith(fence[1]))break;
+      }
+    }else if(table){
+      size+=lines[stop++].length+1;
+      while(stop<lines.length&&mdTableRow(lines[stop]))size+=lines[stop++].length+1;
+    }
+    if(!fits(stop-end,size))flush();
+    if(fits(stop-end,size)){end=stop;chars+=size;visible=visible||Boolean(line.trim());continue}
+    // An oversized code block or table continues on later pages with its original formatting.
+    // A single oversized line gets its own compact, explicitly marked preview.
+    const blockStart=end;
+    const header=table&&lines[end].length+lines[end+1].length+2<FILE_PAGE_MARKDOWN_CHARS?
+      lines.slice(end,end+2):null;
+    const codeEnd=fence&&stop>blockStart+1&&lines[stop-1].trim().startsWith(fence[1])?stop-1:stop;
+    while(end<stop){
+      const first=end;
+      let budget=header&&end>blockStart?header[0].length+header[1].length+2:0;
+      while(end<stop&&end-first<FILE_PAGE_LINES&&budget+lines[end].length+1<=FILE_PAGE_MARKDOWN_CHARS){
+        budget+=lines[end++].length+1;
+      }
+      if(end===first){end++;pages.push({start:first,end,oversized:true});continue}
+      pages.push({start:first,end,fence:fence?{start:blockStart+1,end:codeEnd}:null,
+        header:header&&end>=blockStart+2?header:null,tableStart:blockStart});
+    }
+    start=end;
+  }
+  flush();return pages.length?pages:[{start:0,end:lines.length}];
+}
 function readerPage(file){
-  const lines=file.content.split("\n");
+  const lines=file.content.replace(/\r\n?/g,"\n").split("\n");
   if(lines.length>1&&!lines.at(-1))lines.pop();
-  const pages=Math.max(1,Math.ceil(lines.length/FILE_PAGE_LINES));
-  file.page=Math.max(0,Math.min(file.page||0,pages-1));
+  const ranges=file.rendered?markdownFilePages(lines):null;
+  const pages=ranges?.length??Math.ceil(lines.length/FILE_PAGE_LINES);
+  const anchor=Math.min(file.pageLine||0,lines.length-1);
+  file.page=ranges?Math.max(0,ranges.findIndex(range=>anchor<range.end)):
+    Math.max(0,Math.min(Math.floor(anchor/FILE_PAGE_LINES),pages-1));
   const start=file.page*FILE_PAGE_LINES;
-  return {lines:lines.slice(start,start+FILE_PAGE_LINES),start,pages,total:lines.length};
+  const range=ranges?.[file.page]??{start,end:Math.min(start+FILE_PAGE_LINES,lines.length)};
+  return {...range,lines:lines.slice(range.start,range.end),pages,total:lines.length,
+    previous:ranges?.[file.page-1]?.start??start-FILE_PAGE_LINES,next:range.end};
+}
+function markdownFileView(page){
+  if(!page.fence&&!page.header&&!page.oversized)return renderMarkdown(page.lines.join("\n"),document,page.start);
+  const view=el("div","md");
+  let block;
+  if(page.oversized){
+    block=el("div","",el("p","files-empty",tr("Строка слишком длинная для просмотра. Откройте текст, чтобы прочитать её целиком.")),
+      el("pre","",page.lines[0].slice(0,512)+"…"));
+  }else if(page.fence){
+    const code=page.lines.slice(Math.max(0,page.fence.start-page.start),page.fence.end-page.start);
+    block=el("pre","",el("code","",code.join("\n")));
+  }else{
+    const rows=page.lines.slice(Math.max(0,page.tableStart+2-page.start));
+    block=mdTable(document,[...page.header,...rows]);
+  }
+  block.dataset.line=page.start+1;block.dataset.end=page.end;view.append(block);
+  return view;
 }
 function readerPaging(file,page){
-  const move=step=>{file.page+=step;renderFiles()};
-  const previous=fileButton(tr("Предыдущая страница"),"files-up",()=>move(-1));previous.disabled=!file.page;
-  const next=fileButton(tr("Следующая страница"),"files-up",()=>move(1));next.disabled=file.page+1>=page.pages;
+  const move=line=>{file.pageLine=line;renderFiles()};
+  const previous=fileButton(tr("Предыдущая страница"),"files-up",()=>move(page.previous));previous.disabled=!file.page;
+  const next=fileButton(tr("Следующая страница"),"files-up",()=>move(page.next));next.disabled=file.page+1>=page.pages;
   return el("div","files-path",previous,el("span","",tr("Страница {0} из {1}",[file.page+1,page.pages])),next);
 }
 function renderReader(box,head,file){
   const page=readerPage(file);
-  let view=el("div","files-view");
-  // Bound rows and inline markup too: one enormous Markdown line could otherwise create thousands of nodes.
-  const markdown=file.rendered&&page.lines.join("\n").length<=32768;
-  if(markdown)view=renderMarkdown(page.lines.join("\n"),document,page.start);
-  else view.style.setProperty("--ln",Math.max(2,String(page.total).length));
-  if(!markdown)page.lines.forEach((line,i)=>{
+  const view=file.rendered?markdownFileView(page):el("div","files-view");
+  if(!file.rendered)view.style.setProperty("--ln",Math.max(2,String(page.total).length));
+  if(!file.rendered)page.lines.forEach((line,i)=>{
     const number=page.start+i+1;
     const row=el("div","fl",el("span","ln",String(number)),el("span","code",line||" "));
     row.dataset.line=row.dataset.end=number;view.append(row);
@@ -5670,6 +5733,10 @@ function mdTable(doc,lines){
   for(const line of lines.slice(2))body.append(mdNode(doc,"tr",...mdCells(line).map(c=>mdNode(doc,"td",...mdInline(doc,c)))));
   table.append(body);const wrap=mdNode(doc,"div",table);wrap.className="md-table";return wrap;
 }
+const MD_FENCE=/^\s*(```|~~~)/;
+const MD_TABLE_RULE=/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+function mdTableStart(line,next){return line.includes("|")&&MD_TABLE_RULE.test(next||"")}
+function mdTableRow(line){return line.includes("|")&&line.trim()}
 const MD_BREAK=/^(#{1,6}\s|```|~~~|>|\s*([-*+]|\d+[.)])\s|\s*([-*_]\s*){3,}$)/;
 // Each block (and list item) names the source lines it came from, 1-based, in data-line and data-end: a
 // comment left on it in the file viewer says which lines it is about. base: lines above a quoted part.
@@ -5681,20 +5748,21 @@ function renderMarkdown(text,doc=document,base=0){
   while(i<lines.length){
     const line=lines[i];start=i;
     if(!line.trim()){i++;continue}
-    const fence=line.match(/^\s*(```|~~~)/);
+    const fence=line.match(MD_FENCE);
     if(fence){
       const code=[];i++;
       while(i<lines.length&&!lines[i].trim().startsWith(fence[1]))code.push(lines[i++]);
-      i++;add(mdNode(doc,"pre",mdNode(doc,"code",code.join("\n"))));continue;
+      if(i<lines.length)i++;
+      add(mdNode(doc,"pre",mdNode(doc,"code",code.join("\n"))));continue;
     }
     // One greedy group, trimmed afterwards: a lazy group between optional spaces backtracks for seconds
     // on a long run of spaces.
     const heading=line.match(/^(#{1,6})\s+(.*)$/);
     if(heading){i++;add(mdNode(doc,"h"+heading[1].length,...mdInline(doc,heading[2].trimEnd().replace(/(^|\s)#+$/,"").trimEnd())));continue}
     if(/^\s*([-*_]\s*){3,}$/.test(line)){i++;add(doc.createElement("hr"));continue}
-    if(line.includes("|")&&/^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(lines[i+1]||"")){
+    if(mdTableStart(line,lines[i+1])){
       const rows=[line,lines[i+1]];i+=2;
-      while(i<lines.length&&lines[i].includes("|")&&lines[i].trim())rows.push(lines[i++]);
+      while(i<lines.length&&mdTableRow(lines[i]))rows.push(lines[i++]);
       add(mdTable(doc,rows));continue;
     }
     if(line.startsWith(">")){
@@ -7214,6 +7282,7 @@ async function openLocalJob(name){
 // Containers on another computer: which computers lend their Docker and which one this computer's
 // sessions use. Always asked from the gateway: it is the one that reaches the others.
 let containers=null,containersTimer=null,containersAt=0;
+let newContainers={};
 
 // What a row says under a computer's name. Pure for tests.
 function containerMeta(machine,translate){
@@ -7235,8 +7304,12 @@ function sessionContainers(session,data){
   return hosts.some(m=>m.id===session.docker)?session.docker:"";
 }
 function containerOptions(select,hosts){
+  const local=tr("На этом компьютере");
+  const signature=JSON.stringify([local,hosts.map(m=>[m.id,m.name,Boolean(m.disabled)])]);
+  if(select.dataset.options===signature)return;
+  select.dataset.options=signature;
   const option=(value,label)=>{const o=el("option","",label);o.value=value;return o};
-  select.replaceChildren(option("",tr("На этом компьютере")),...hosts.map(m=>option(m.id,m.name)));
+  select.replaceChildren(option("",local),...hosts.map(m=>{const o=option(m.id,m.name);o.disabled=Boolean(m.disabled);return o}));
 }
 // Only this computer's sessions can send their containers elsewhere, and a terminal chooses by hand.
 function containerHostsFor(agent){
@@ -7249,13 +7322,44 @@ async function ensureContainers(){
   try{const data=await gatewayApi("/api/containers");containers=data&&Array.isArray(data.machines)?data:null}catch(e){containersAt=0;return}
   renderNewContainers();renderSessionContainers();
 }
+function resetNewContainers(){
+  newContainers={data:selectedDeck?null:containers};
+  delete $("n_containers").dataset.touched;
+  $("n_go").textContent=tr("Создать");
+}
+async function refreshNewContainers(){
+  if(!$("dlg").open)return;
+  const current=newContainers,revision=(current.revision||0)+1;
+  current.revision=revision;
+  try{
+    const data=await api("/api/containers");
+    if(current===newContainers&&revision===current.revision&&Array.isArray(data.machines)){
+      current.data=data;renderNewContainers();
+    }
+  }catch(e){}  // Older or offline panels can still let the server validate the request.
+}
+function newContainerChoices(data,explicit){
+  const machines=data?.machines||[];
+  const hosts=machines.filter(machine=>machine.host&&(machine.available??!["offline","old"].includes(machine.state)));
+  const chosen=explicit??data?.use??"";
+  const unavailable=Boolean(chosen&&!hosts.some(machine=>machine.id===chosen));
+  return {hosts,chosen,unavailable,name:machines.find(machine=>machine.id===chosen)?.name};
+}
 function renderNewContainers(){
-  const hosts=containerHostsFor(newAgent),select=$("n_containers");
-  $("n_containers_row").hidden=!hosts.length;
-  if(!hosts.length)return;
-  const chosen=select.dataset.touched?select.value:containerChoices(containers).selected;
-  containerOptions(select,hosts);
-  select.value=hosts.some(m=>m.id===chosen)?chosen:"";
+  const select=$("n_containers"),explicit=select.dataset.touched?select.value:null;
+  const {hosts,chosen,unavailable,name}=newContainerChoices(newContainers.data,explicit);
+  const windows=newRuntime==="windows"&&(windowsOffered()||nativeWindows());
+  const visible=newAgent!=="shell"&&!windows&&Boolean(hosts.length||chosen||explicit!==null);
+  $("n_containers_row").hidden=!visible;
+  $("n_containers_hint").hidden=!visible||!unavailable;
+  $("n_go").disabled=Boolean(newContainers.submitting||(visible&&unavailable));
+  if(!visible)return;
+  const previousName=select.value===chosen?select.selectedOptions[0]?.dataset.machine:null;
+  const options=unavailable?[...hosts,{id:chosen,disabled:true,name:tr("{0} · недоступен",
+    [name||previousName||tr("Компьютер для Docker")])}]:hosts;
+  containerOptions(select,options);
+  select.value=chosen;
+  if((name||previousName)&&select.selectedOptions[0])select.selectedOptions[0].dataset.machine=name||previousName;
 }
 // Under the context: the computer the session runs on, its runtime, open-folder action (when local) and containers.
 function renderSessionContainers(){
@@ -7337,7 +7441,7 @@ async function saveContainersUse(){
   renderContainers();
 }
 
-if(typeof module!=="undefined")module.exports={containerMeta,containerChoices,sessionContainers};
+if(typeof module!=="undefined")module.exports={containerMeta,containerChoices,newContainerChoices,sessionContainers};
 // Agents in Windows itself, on a computer where DeckAway runs in WSL: whether that computer can start them, the
 // choice in the new-session dialog, installing/signing in Windows agents and moving a session to the other side.
 // Bundled before app.js.
@@ -7444,6 +7548,7 @@ function renderNewRuntime(){
     :!WINDOWS_AGENTS.includes(newAgent)?tr("В Windows запускаются Claude, Codex, Antigravity, Pi и терминал")
     :tr(status.admin?"PowerShell {0}. Установлены в Windows: {1}. Агент работает от имени администратора.":"PowerShell {0}. Установлены в Windows: {1}. Агент работает без прав администратора.",[status.version||"",agents||tr("нет")]);
   $("n_win_hint").classList.toggle("warn",win&&(!status.ready||!WINDOWS_AGENTS.includes(newAgent)));
+  renderNewContainers();
   renderSources();
 }
 // A Windows session keeps a selected local model and its Windows project path.
@@ -9661,13 +9766,15 @@ async function openNew(preset){
     newRuntime=savedRuntime();
   }
   // The dialog opens at once; the list of folders only feeds the suggestions of its field.
-  if(!$("dlg").open){delete $("n_containers").dataset.touched;$("dlg").showModal()}
+  if(!$("dlg").open){resetNewContainers();$("dlg").showModal()}
   $("n_folders_q").value="";renderProjectFolders();  // The last list of this computer while it is read again.
   const deck=selectedDeck;api("/api/projects").then(data=>{if(deck===selectedDeck)setProjectFolders(data,deck)}).catch(()=>{});
-  renderNewContainers();ensureContainers();ensureWindows();renderNewRuntime();renderSources();checkGithubFoot();loadGithub();await refreshLMModels();renderSources();
+  renderNewContainers();refreshNewContainers();ensureWindows();renderNewRuntime();renderSources();checkGithubFoot();loadGithub();await refreshLMModels();renderSources();
 }
 async function createSession(){
-  const name=$("n_name").value.trim();$("n_go").disabled=true;$("n_go").textContent=tr("Создаю…");
+  if($("n_go").disabled)return;
+  const form=newContainers,epoch=deckEpoch,name=$("n_name").value.trim();
+  form.submitting=true;$("n_go").disabled=true;$("n_go").textContent=tr("Создаю…");
   const rawProj=$("n_proj").value.trim();
   const customPath=rawProj==="~"||rawProj.startsWith("~/")||rawProj.startsWith("/")||/^[A-Za-z]:[\\/]/.test(rawProj);
   const project=customPath?undefined:(rawProj||name);
@@ -9675,8 +9782,11 @@ async function createSession(){
   const create=customPath?true:undefined;
   const ok=await post("/api/new",{name,path,create,project,git:$("n_git").value.trim(),
     worktree:$("n_wt").checked,branch:$("n_branch").value.trim(),skip:$("n_skip").checked,agent:newAgent,containers:$("n_containers_row").hidden?undefined:$("n_containers").value,source:["claude","kimi","pi"].includes(newAgent)&&$("n_source").value?JSON.parse($("n_source").value):undefined,...newRuntimeFields()});
-  $("n_go").disabled=false;$("n_go").textContent=tr("Создать");
+  form.submitting=false;
+  if(form!==newContainers||epoch!==deckEpoch)return;
+  $("n_go").textContent=tr("Создать");renderNewContainers();
   if(ok){$("dlg").close();newPreset=null;for(const i of["n_name","n_proj","n_winpath","n_git","n_branch"])$(i).value="";$("n_wt").checked=false;$("n_adv").open=false;renderAdvanced();select(ok.name||name)}
+  else refreshNewContainers();
 }
 function renderAdvanced(){
   $("n_branch_row").hidden=!$("n_wt").checked;

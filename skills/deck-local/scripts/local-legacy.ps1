@@ -289,7 +289,22 @@ try {
     }) -join ' '
     $process = New-Object Diagnostics.Process
     $process.StartInfo = $info
-    $started = $process.Start()
+    if ($info.PSObject.Properties['StandardInputEncoding']) {
+        $info.StandardInputEncoding = $utf8
+        $started = $process.Start()
+    } else {
+        # .NET Framework creates and auto-flushes its stdin writer during Start().
+        # Use a BOM-free encoding even if the caller uses code page 65001 with a preamble.
+        $inputEncoding = [Console]::InputEncoding
+        if ($inputEncoding.GetPreamble().Length) {
+            try {
+                [Console]::InputEncoding = $utf8
+                $started = $process.Start()
+            } finally { [Console]::InputEncoding = $inputEncoding }
+        } else {
+            $started = $process.Start()
+        }
+    }
     $job = Open-WorkerJob $process
     $result = Read-WorkerOutput $process $task $timeout
     $exitCode = $process.ExitCode

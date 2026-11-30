@@ -26,8 +26,9 @@ class FixtureClaude {
             System.Threading.Thread.Sleep(90000);
             return 0;
         }
-        Console.InputEncoding = new UTF8Encoding(false);
-        string task = Console.In.ReadToEnd().Trim();
+        string task;
+        using (var reader = new StreamReader(Console.OpenStandardInput(), new UTF8Encoding(false, true), false))
+            task = reader.ReadToEnd().Trim();
         string token = Environment.GetEnvironmentVariable("ANTHROPIC_AUTH_TOKEN");
         string address = Environment.GetEnvironmentVariable("ANTHROPIC_BASE_URL");
         if (String.IsNullOrEmpty(token) || token.Length != 64 ||
@@ -79,8 +80,14 @@ $local = Join-Path $worker 'local.ps1'
 Set-Location -LiteralPath $project
 $task = Join-Path $project 'input.txt'
 [IO.File]::WriteAllText($task, ('fixture-worker-' + [char]0x0416), (New-Object Text.UTF8Encoding $false))
-$result = Get-Content -LiteralPath $task -Encoding UTF8 -Raw | & $local run --harness claude --allow-write --timeout 30
-if ($LASTEXITCODE -ne 0) { throw ('Windows no-Python worker failed: ' + ($result -join ' ')) }
+$originalInputEncoding = [Console]::InputEncoding
+try {
+    # The hosted runner uses UTF-8 with a preamble. Force the same on other Windows hosts.
+    [Console]::InputEncoding = [Text.Encoding]::UTF8
+    $result = Get-Content -LiteralPath $task -Encoding UTF8 -Raw | & $local run --harness claude --allow-write --timeout 30
+    if ($LASTEXITCODE -ne 0) { throw ('Windows no-Python worker failed: ' + ($result -join ' ')) }
+    if ([Console]::InputEncoding.GetPreamble().Length -ne 3) { throw 'The worker changed the caller input encoding' }
+} finally { [Console]::InputEncoding = $originalInputEncoding }
 $receipt = ($result -join '') | ConvertFrom-Json
 if (-not $receipt.ok -or $receipt.harness -ne 'claude' -or $receipt.model -ne 'fixture/model' -or
         $receipt.output -ne 'fixture succeeded') { throw 'Windows worker receipt differed' }
