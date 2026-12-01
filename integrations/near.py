@@ -30,6 +30,9 @@ ORIGIN = re.compile(r'https?://[A-Za-z0-9.-]{1,253}(?::\d{1,5})?')
 IN_LOG = re.compile(r'/n/[^/\s]+/[^/\s]+/')
 PING = '/n/ping'
 MAC_APP = Path('/Applications/Tailscale.app/Contents/MacOS/Tailscale')
+# Started by launchd, the Mac app's binary opens the app instead of answering; this makes it the CLI.
+CLI_ENV = {'TAILSCALE_BE_CLI': '1'}
+PEM = re.compile(rb'-----BEGIN ([A-Z ]+)-----\r?\n.+?-----END \1-----\r?\n?', re.S)
 
 
 def port():
@@ -92,8 +95,12 @@ class Certificate:
         binary = self.binary()
         if not binary:
             raise ValueError('Tailscale is not installed on this computer')
-        result = self.run([binary, 'status', '--json'], input='', capture_output=True, text=True, timeout=10, check=True)
-        status = json.loads(result.stdout)
+        result = self.run([binary, 'status', '--json'], input='', capture_output=True, text=True, timeout=10, check=True,
+                          env={**os.environ, **CLI_ENV})
+        try:
+            status = json.loads(result.stdout)
+        except ValueError:
+            raise ValueError('Tailscale did not answer: check that the Tailscale app or service is running') from None
         if status.get('BackendState') != 'Running':
             raise ValueError('Connect this computer to Tailscale')
         name = str((status.get('Self') or {}).get('DNSName') or '').rstrip('.')
@@ -106,16 +113,29 @@ class Certificate:
     def refresh(self):
         """Fetches or renews the certificate; returns the machine name it is for."""
         name = self.name()
-        self.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        os.chmod(self.folder, 0o700)
+        # Both to stdout: the sandboxed Mac App Store CLI cannot write into our folder, and we write it privately.
         try:
-            self.run([self.binary(), 'cert', '--cert-file', str(self.cert), '--key-file', str(self.key), name],
-                     input='', capture_output=True, text=True, timeout=120, check=True)
+            result = self.run([self.binary(), 'cert', '--cert-file', '-', '--key-file', '-', name],
+                              input=b'', capture_output=True, timeout=120, check=True, env={**os.environ, **CLI_ENV})
         except subprocess.CalledProcessError as error:
-            denied = 'access denied' in (error.stderr or '').lower() or 'permission' in (error.stderr or '').lower()
-            raise ValueError('Allow this user to get certificates: sudo tailscale set --operator=$USER' if denied
+            told = (error.stderr or b'').decode('utf-8', 'replace').lower()
+            raise ValueError('Allow this user to get certificates: sudo tailscale set --operator=$USER'
+                             if 'access denied' in told or 'permission' in told
                              else 'Tailscale could not issue a certificate for this computer') from None
-        os.chmod(self.key, 0o600)
+        blocks = [(kind, whole.group(0)) for whole in PEM.finditer(result.stdout or b'') for kind in [whole.group(1)]]
+        chain = b''.join(block for kind, block in blocks if kind == b'CERTIFICATE')
+        keys = [block for kind, block in blocks if kind.endswith(b'PRIVATE KEY')]
+        if not chain or len(keys) != 1:
+            raise ValueError('Tailscale returned no certificate for this computer')
+        from .private_files import write_private
+        for path, data in ((self.cert, chain), (self.key, keys[0])):
+            try:
+                same = path.read_bytes() == data
+            except OSError:
+                same = False
+            if not same:  # An unchanged certificate keeps the open door as it is.
+                write_private(path, data)
+        os.chmod(self.folder, 0o700)
         return name
 
     def context(self):

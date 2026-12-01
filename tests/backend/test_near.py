@@ -13,6 +13,10 @@ from integrations import near
 KEY = b'k' * 32
 ORIGIN = 'https://deck.example.com'
 NOW = 1_800_000_000
+LEAF = b'-----BEGIN CERTIFICATE-----\nleaf\n-----END CERTIFICATE-----\n'
+ISSUER = b'-----BEGIN CERTIFICATE-----\nissuer\n-----END CERTIFICATE-----\n'
+KEY_PEM = b'-----BEGIN EC PRIVATE KEY-----\nkey\n-----END EC PRIVATE KEY-----\n'
+PEMS = LEAF + ISSUER + KEY_PEM
 
 
 def status_json(**extra):
@@ -60,25 +64,37 @@ class CertificateTests(unittest.TestCase):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'tls'
 
     def certificate(self, answers):
-        calls = []
+        calls, self.envs = [], []
 
         def run(command, **options):
             calls.append(command)
             answer = answers(command)
             if isinstance(answer, Exception):
                 raise answer
-            if command[1] == 'cert':
-                self.folder.joinpath('near.key').write_text('key')
-                self.folder.joinpath('near.crt').write_text('cert')
+            self.envs.append(options.get('env', {}).get('TAILSCALE_BE_CLI'))
             return Mock(stdout=answer)
         return near.Certificate(self.folder, run=run, binary=lambda: '/usr/bin/tailscale'), calls
 
     def test_fetches_the_certificate_for_its_own_tailscale_name_into_a_private_folder(self):
-        certificate, calls = self.certificate(lambda command: status_json() if command[1] == 'status' else '')
+        certificate, calls = self.certificate(lambda command: status_json() if command[1] == 'status' else PEMS)
         self.assertEqual(certificate.refresh(), 'mac.tail1.ts.net')
-        self.assertEqual(calls[1][1:], ['cert', '--cert-file', str(self.folder / 'near.crt'), '--key-file', str(self.folder / 'near.key'), 'mac.tail1.ts.net'])
+        self.assertEqual(calls[1][1:], ['cert', '--cert-file', '-', '--key-file', '-', 'mac.tail1.ts.net'])
+        self.assertEqual(self.envs, ['1', '1'])  # The Mac app's binary answers as the CLI.
+        self.assertEqual((self.folder / 'near.crt').read_bytes(), LEAF + ISSUER)
+        self.assertEqual((self.folder / 'near.key').read_bytes(), KEY_PEM)
         self.assertEqual(self.folder.stat().st_mode & 0o777, 0o700)
         self.assertEqual((self.folder / 'near.key').stat().st_mode & 0o777, 0o600)
+        stamp = certificate.stamp()
+        certificate.refresh()
+        self.assertEqual(certificate.stamp(), stamp)  # The same certificate is not rewritten.
+
+    def test_an_empty_or_odd_answer_is_explained(self):
+        certificate, _ = self.certificate(lambda command: '' if command[1] == 'status' else PEMS)
+        with self.assertRaisesRegex(ValueError, 'Tailscale did not answer'):
+            certificate.refresh()
+        certificate, _ = self.certificate(lambda command: status_json() if command[1] == 'status' else LEAF)
+        with self.assertRaisesRegex(ValueError, 'no certificate'):
+            certificate.refresh()
 
     def test_says_what_to_switch_on(self):
         cases = [(status_json(BackendState='Stopped'), 'Connect this computer'),
@@ -92,7 +108,7 @@ class CertificateTests(unittest.TestCase):
             near.Certificate(self.folder, binary=lambda: None).name()
 
     def test_a_user_without_rights_is_told_the_command(self):
-        denied = subprocess.CalledProcessError(1, 'tailscale', stderr='Access denied: cert access denied')
+        denied = subprocess.CalledProcessError(1, 'tailscale', stderr=b'Access denied: cert access denied')
         certificate, _ = self.certificate(lambda command: status_json() if command[1] == 'status' else denied)
         with self.assertRaisesRegex(ValueError, 'tailscale set --operator'):
             certificate.refresh()

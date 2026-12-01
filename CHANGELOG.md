@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.1
+
+- Direct terminal on macOS: the Tailscale app's binary is run as its command-line tool (`TAILSCALE_BE_CLI=1`), so a panel started by launchd gets an answer instead of opening the app. The certificate comes on standard output and the panel writes it to its private folder, which also works with the sandboxed App Store version.
+
 ## 2.3.0
 
 - Direct terminal: a connected computer can serve its terminals straight from its own Tailscale HTTPS name (Settings → Computers → Direct terminal, off by default). When the browser reaches that address, keystrokes no longer travel to the gateway and back; otherwise the terminal keeps coming through the gateway. Needs MagicDNS and HTTPS Certificates in the Tailscale admin console. Hotkeys, copy replacement and link handling inside such a terminal are not available yet.
