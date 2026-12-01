@@ -6,7 +6,7 @@ async function attach(page, name = 'screenshot.png') {
   await expect(page.locator('#b_send')).toBeEnabled();
 }
 
-test('sends multiline text once and displays confirmation', async ({ app, page }) => {
+test('sends multiline text once and displays confirmation @smoke', async ({ app, page }) => {
   await app.open();
   await page.locator('#msg').fill('First line\nSecond line');
   await page.locator('#b_send').click();

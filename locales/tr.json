@@ -1,6 +1,7 @@
 {
   "name": "Türkçe",
   "messages": {
+    "Не удалось выйти. Повторите попытку.": "Could not sign out. Try again.",
     "Контекст разросся (жёлтый), тысяч токенов": "Bağlam büyüdü (sarı), bin token",
     "Пора начать заново (красный), тысяч токенов": "Yeniden başlama zamanı (kırmızı), bin token",
     "Полоска внизу сессии. Качество падает задолго до заполнения окна; чаще всего его замечают около 150 тысяч.": "Oturumun altındaki çubuk. Kalite pencere dolmadan çok önce düşer; çoğunlukla 150 bin civarında fark edilir.",

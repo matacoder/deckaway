@@ -1,10 +1,12 @@
 const { test: base, expect } = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
+const {observeFrontendMetrics}=require('./audit-metrics');
+const {controlSelector}=require('./audit-controls');
 
 const panelDir = path.resolve(__dirname, '../../panel');
 const html = fs.readFileSync(path.join(panelDir, 'index.html'), 'utf8');
-const loginHtml = fs.readFileSync(path.join(panelDir, 'login.html'), 'utf8').replace('{{USER}}', 'test-user').replace('{{ERROR}}', '');
+const loginHtml = fs.readFileSync(path.join(panelDir, 'login.html'), 'utf8').replace('{{USER}}', '').replace('{{ERROR}}', '');
 const localeDir=path.resolve(panelDir,'../locales');
 const languages=fs.readdirSync(localeDir).filter(x=>x.endsWith('.json')).sort().map(file=>{const data=JSON.parse(fs.readFileSync(path.join(localeDir,file),'utf8'));return {code:file.slice(0,-5),name:data.name,messages:data.messages}});
 const catalogs=Object.fromEntries(languages.map(({code,messages})=>[code,messages]));
@@ -29,7 +31,21 @@ function session(name, overrides = {}) {
 }
 
 const test = base.extend({
-  app: async ({ page }, use) => {
+  app: async ({ page, browserName }, use, testInfo) => {
+    await page.addInitScript(observeFrontendMetrics);
+    await page.addInitScript({content:'window.__auditSelector='+controlSelector.toString()});
+    const actions=[];
+    await page.exposeFunction('recordAuditAction',action=>actions.push(action));
+    await page.addInitScript(()=>{
+      const record=event=>{
+        const node=event.target.closest?.('button,a,summary,input,select,textarea,[role="tab"],[role="option"]');
+        if(!node)return;
+        window.recordAuditAction({id:node.id,selector:window.__auditSelector(node),tag:node.tagName,event:event.type,handler:node.getAttribute('on'+event.type)||'',tab:node.dataset.tab||node.dataset.section||''});
+      };
+      for(const type of ['click','input','change'])document.addEventListener(type,record,true);
+    });
+    const coverage=process.env.UI_COVERAGE==='1'&&browserName==='chromium';
+    if(coverage)await page.coverage.startJSCoverage({resetOnNavigation:false});
     const errors = [];
     // WebKit reports a fetch that a reload or redirect cancels as a page error ("... due to access
     // control checks." or "Context is stopped"), although the page's own code catches it; only those right after
@@ -110,6 +126,15 @@ const test = base.extend({
         case '/api/lmstudio': return json(app.lmstudio);
         case '/api/lm_save': case '/api/lm_probe': case '/api/lm_test': case '/api/lm_benchmark': case '/api/lm_remove': case '/api/lm_discover': { const data=route.request().postDataJSON();app.lmActions.push({path:url.pathname,data});return json({profile:app.lmstudio.profiles[0],result:{ok:true},discovery:app.lmstudio.discovery}); }
         case '/api/locales': return json({languages:languages.map(({code,name})=>({code,name}))});
+        case '/api/decks': return json({decks:[],discovery:{phase:'idle',results:[]}});
+        case '/api/network': return json({name:'test-server',bind_host:'100.64.0.1',bind_port:8790,public_url:''});
+        case '/api/project_directory': return json({directory:'/home/test/projects'});
+        case '/api/windows_status': return json({windows:{available:false,ready:false}});
+        case '/api/containers': return json({machines:[],use:''});
+        case '/api/lan': return json({lan:false,lan_found:'192.168.1.2',port:8790});
+        case '/api/upkeep': return json({daily_restart:true,sleep_days:3});
+        case '/api/schedule': return json({prompts:[],auto_resume:false});
+        case '/api/quick_prompts': return json({prompts:[]});
         case '/api/ui-version': return json({ revision: app.revision });
         case '/api/sessions': {
           app.sessionRequests.push(url.searchParams.get('preview'));
@@ -204,6 +229,12 @@ const test = base.extend({
       }
     });
     await use(app);
+    if(!page.isClosed()){
+      const metrics=await page.evaluate(()=>window.__frontendMetrics?.()).catch(()=>null);
+      await testInfo.attach('frontend-metrics',{body:JSON.stringify(metrics),contentType:'application/json'});
+      await testInfo.attach('ui-actions',{body:JSON.stringify(actions),contentType:'application/json'});
+      if(coverage)await testInfo.attach('javascript-coverage',{body:JSON.stringify(await page.coverage.stopJSCoverage()),contentType:'application/json'});
+    }
     expect(errors, 'No uncaught errors while exercising the real panel script').toEqual([]);
   },
 });

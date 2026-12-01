@@ -12,6 +12,11 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 
 ## 2.2.0
 
+- Mobile output search keeps its close button reachable in WebKit. Folder and repository search keep a stable results viewport. Folder discovery shows a loading skeleton and offers retry after an error. A failed sign-out reports an error and keeps the page available for retry. Network settings wait for the saved state before becoming editable and keep pending switches protected during refreshes.
+- Browser regression now records frontend metrics and actual control interactions, with an optional V8 function coverage report. CI runs a fast smoke gate and isolated performance budgets on every change; complete Chromium/WebKit regressions are sharded for nightly and manual runs.
+
+- Mobile forms follow the visible viewport when the iOS keyboard pans the page. Session names disable contact autofill. New sessions default to Windows when available; an explicitly saved runtime choice is retained.
+
 - Apple Silicon Macs with at least 16 GiB of unified memory can install a pinned Qwen3.5 9B Metal recipe with a 32,768-token context. Setup reuses verified cached GGUF files, checks memory pressure during loading and model probes, and registers a source after text and tool calls pass.
 - Local Pi sessions and delegated workers use compaction budgets that fit smaller local models. Pi installation requires a supported Node.js version.
 

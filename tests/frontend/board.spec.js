@@ -6,7 +6,7 @@ const BOARD = {
   shell: { tail: ['dev@box:~$ make', 'ok'] },
 };
 
-test('the board shows every session as a tile, takes a reply and keeps its choices', async ({ app, page }) => {
+test('the board shows every session as a tile, takes a reply and keeps its choices @smoke', async ({ app, page }) => {
   app.board = BOARD;
   await app.open();
   await page.locator('#b_board').click();

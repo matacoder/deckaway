@@ -34,11 +34,13 @@ async function windowsComputer(page, status = READY, folders = [
   return { moves, installs };
 }
 
-test('a new session can run its agent in Windows, in dev folder with recent projects', async ({ app, page }) => {
+test('a new session can run its agent in Windows, in dev folder with recent projects @smoke', async ({ app, page }) => {
   await windowsComputer(page);
   await app.open();
   await page.evaluate(() => openNew());
   await expect(page.locator('#n_runtime_row')).toBeVisible();
+  await expect(page.locator('#n_runtime [data-runtime="windows"]')).toHaveAttribute('aria-pressed','true');
+  await page.locator('#n_runtime [data-runtime="wsl"]').click();
   await expect(page.locator('#n_proj')).toBeVisible();
   await page.locator('#n_runtime [data-runtime="windows"]').click();
   // Git, GitHub and the WSL project input stay hidden; Windows gets its own folder field and recent projects list.
@@ -85,11 +87,13 @@ test('a computer whose WSL runs elevated says the agent runs as administrator', 
 
 test('a computer without Windows offers no choice and sends none', async ({ app, page }) => {
   await windowsComputer(page, { available: false });
+  await page.route('**/api/sessions*',r=>r.fulfill({json:{sessions:app.sessions,host:{wsl:true}}}));
   await app.open();
   await page.evaluate(() => openNew());
   await page.locator('#n_name').fill('plain');
   await page.waitForTimeout(300);
   await expect(page.locator('#n_runtime_row')).toBeHidden();
+  await expect(page.locator('#n_folders_list .repo')).toHaveCount(3);
   await page.locator('#n_go').click();
   await expect.poll(() => app.newSessions.at(-1)?.name).toBe('plain');
   expect(app.newSessions.at(-1).runtime).toBeUndefined();
@@ -112,4 +116,12 @@ test('a session moves to Windows in a new one and the Windows one is marked', as
   await expect(page.locator('#session_runtime_box')).toBeVisible();
   await page.evaluate(() => sheet(true));
   await expect(page.locator('#s_move')).toContainText('Перенести в Linux (WSL)');
+});
+
+
+test('unavailable Windows explains the failure without an endless folder skeleton',async({app,page})=>{
+ await windowsComputer(page,{...READY,ready:false,error:'PowerShell unavailable'});
+ await app.open();await page.evaluate(()=>openNew());
+ await expect(page.locator('#n_win_hint')).toContainText('PowerShell unavailable');
+ await expect(page.locator('#n_folders')).toBeHidden();
 });

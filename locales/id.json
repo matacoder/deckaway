@@ -1,6 +1,7 @@
 {
   "name": "Bahasa Indonesia",
   "messages": {
+    "Не удалось выйти. Повторите попытку.": "Could not sign out. Try again.",
     "Контекст разросся (жёлтый), тысяч токенов": "Konteks membesar (kuning), ribu token",
     "Пора начать заново (красный), тысяч токенов": "Saatnya mulai ulang (merah), ribu token",
     "Полоска внизу сессии. Качество падает задолго до заполнения окна; чаще всего его замечают около 150 тысяч.": "Bilah di bawah sesi. Kualitas turun jauh sebelum jendela penuh; paling sering terasa sekitar 150 ribu.",

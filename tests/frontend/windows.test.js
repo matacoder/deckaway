@@ -144,6 +144,8 @@ test('new session dialog in Windows shows dev folders, recent projects, remember
     await win.openNew();
     await settle();
 
+    expect($('dlg').classList.contains('windows-run')).toBe(true);
+    expect($('n_name').autocomplete).toBe('off');
     win.pickRuntime('windows');
     await settle();
     expect(win.localStorage.getItem('cc.runtime')).toBe('windows');

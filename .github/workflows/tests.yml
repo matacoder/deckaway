@@ -3,6 +3,13 @@ name: Tests
 on:
   push:
   pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 2 * * *'
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 permissions:
   contents: read
@@ -38,6 +45,10 @@ jobs:
           AGENT_DECK_REQUIRE_CRYPTO: '1'
         run: python3 scripts/test-unit.py
 
+      - name: Real HTTP server and authentication contracts
+        if: matrix.python-version == '3.12'
+        run: python3 -m unittest discover -s tests/backend -p test_http.py
+
   windows-installer:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -60,22 +71,115 @@ jobs:
         run: npm test
 
   browser:
-    # The built page in Chromium and in WebKit sized as an iPhone, every API answered by the test itself.
+    # Deploy gate: essential flows in both engines, no coverage overhead.
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 8
     container: mcr.microsoft.com/playwright:v1.55.0-noble
     steps:
       - uses: actions/checkout@v4
       - run: npm ci --no-audit --no-fund
-      - name: Playwright
+      - name: Verify generated panel
+        run: python3 scripts/build-panel.py --check
+      - name: Fast browser gate
         env:
           HOME: /root
-        run: npx playwright test
+        run: npm run test:e2e:smoke
+      - name: UI action report
+        if: always()
+        run: npm run test:e2e:report
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         with:
-          name: playwright-report
-          path: playwright-report/
+          name: browser-smoke
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  browser-performance:
+    # Separate runner, one worker: functional-test contention must not skew budgets.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    container: mcr.microsoft.com/playwright:v1.55.0-noble
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci --no-audit --no-fund
+      - name: Frontend budgets
+        env:
+          HOME: /root
+        run: npm run test:e2e:perf
+      - name: Performance report
+        if: always()
+        run: npm run test:e2e:report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-performance
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  browser-full:
+    # Comprehensive regression runs outside the deploy gate; manual runs can collect function coverage.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [chromium, webkit-iphone]
+        shard: [1, 2]
+    container: mcr.microsoft.com/playwright:v1.55.0-noble
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci --no-audit --no-fund
+      - name: Full browser regression
+        env:
+          HOME: /root
+          UI_COVERAGE: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+        run: npm run test:e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/2
+      - name: UI action report
+        if: always()
+        run: npm run test:e2e:report
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-full-${{ matrix.project }}-${{ matrix.shard }}
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
+
+  browser-audit:
+    if: always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    needs: [browser-full, browser-performance]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: browser-full-*
+          path: audit-inputs
+      - uses: actions/download-artifact@v4
+        with:
+          name: browser-performance
+          path: audit-inputs/performance
+      - name: Every static control needs successful browser evidence
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: node scripts/ui-audit-report.js @audit-inputs test-results/ui-audit --check-controls
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-ui-audit
+          path: test-results/ui-audit/
           retention-days: 7
 
   windows-native:

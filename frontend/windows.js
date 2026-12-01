@@ -9,7 +9,7 @@ function nativeWindows(){return Boolean(currentHost?.platform==="windows"||windo
 function savedRuntime(){
   if(nativeWindows())return "windows";
   try{const v=deckLocalStorage.getItem("cc.runtime");if(v==="windows"||v==="wsl")return v}catch(e){}
-  return "wsl";
+  return "windows";
 }
 function mntToWindowsPath(path){
   const drive=/^\/mnt\/([a-z])(\/.*)?$/i.exec(path||"");
@@ -47,7 +47,7 @@ async function loadWindowsFolders(){
   try{
     const data=await api("/api/projects?runtime=windows");
     if((selectedDeck||"")===deck)setWindowsFolders(data,deck);
-  }catch(e){}
+  }catch(e){if((selectedDeck||"")===deck&&e.message!==STALE){windowsFolders.deck=deck;windowsFolders.error=e.message;renderProjectFolders()}}
 }
 // Asked when the dialog or settings open, never on a timer: the computer starts PowerShell to answer.
 async function ensureWindows(again=false){

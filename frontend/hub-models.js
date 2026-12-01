@@ -94,7 +94,10 @@ function configureSource(){returnToNew=true;$("dlg").close();openSettings("model
 
 /* ---------- computers ---------- */
 function renderComputers(data,network){
-  syncField($("network_name"),network.name);syncField($("network_public_url"),network.public_url);$("network_isolate").checked=network.isolate_terminals===true;$("show_results").checked=network.show_results!==false;$("auto_titles").checked=network.auto_titles!==false;$("screen_digests").checked=network.screen_digests===true;
+  for(const id of ["network_name","network_public_url","network_isolate","show_results","auto_titles","screen_digests"]){
+    const input=$(id);if(input.dataset.ready!=="1"){input.disabled=false;input.dataset.ready="1"}
+  }
+  syncField($("network_name"),network.name);syncField($("network_public_url"),network.public_url);for(const [id,value] of [["network_isolate",network.isolate_terminals===true],["show_results",network.show_results!==false],["auto_titles",network.auto_titles!==false],["screen_digests",network.screen_digests===true]])if(!$(id).disabled)$(id).checked=value;
   $("network_bind").textContent="http://"+network.bind_host+":"+network.bind_port+(network.lan_address?" · http://"+network.lan_address+":"+network.bind_port:"");
   $("network_browser").textContent=location.origin;
   const count=data.decks.length;

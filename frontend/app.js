@@ -86,6 +86,15 @@ function fitViewport(){
   root.style.setProperty("--app-h",(shrunk&&!keyboard?root.clientHeight:vv.height)+"px");
   root.style.setProperty("--app-top",keyboard?vv.offsetTop+"px":"0px");
   document.body.classList.toggle("keyboard-open",keyboard);
+  // Safari pans the page before the form has finished shrinking. Keep the
+  // focused field inside its own scroll area after the new size is applied.
+  if(keyboard)requestAnimationFrame(()=>{
+    const field=document.activeElement,body=field?.closest("dialog[open] .dlg-body");
+    if(!body)return;
+    const bounds=body.getBoundingClientRect(),rect=field.getBoundingClientRect();
+    if(rect.bottom>bounds.bottom)body.scrollTop+=rect.bottom-bounds.bottom+12;
+    else if(rect.top<bounds.top)body.scrollTop+=rect.top-bounds.top-12;
+  });
 }
 // iOS settles the viewport a moment after the app returns; measure again a few times.
 function refitViewport(){for(const ms of [0,100,300,700])setTimeout(fitViewport,ms)}
@@ -780,7 +789,10 @@ $("session_keys").addEventListener("pointerdown",e=>{if(e.target.closest("button
 function key(k){if(active&&!sending&&!uploading&&!panelUpdating)post("/api/send",{name:active,key:k})}
 async function logout(){
   try{stashDrafts()}catch(e){}
-  try{await fetch("/logout",{method:"POST"})}catch(e){toast(tr("Нет связи с панелью"));return}
+  try{
+    const response=await fetch("/logout",{method:"POST"});
+    if(!response.ok){toast(tr("Не удалось выйти. Повторите попытку."));return}
+  }catch(e){toast(tr("Нет связи с панелью"));return}
   signedOut=true;forgetShown(localStore);forgetShown(sessionStore);
   location.href="/login";
 }
@@ -1214,7 +1226,7 @@ async function openNew(preset){
   // The dialog opens at once; the list of folders only feeds the suggestions of its field.
   if(!$("dlg").open){resetNewContainers();$("dlg").showModal()}
   $("n_folders_q").value="";renderProjectFolders();  // The last list of this computer while it is read again.
-  const deck=selectedDeck;api("/api/projects").then(data=>{if(deck===selectedDeck)setProjectFolders(data,deck)}).catch(()=>{});
+  loadProjectFolders();
   renderNewContainers();refreshNewContainers();ensureWindows();renderNewRuntime();renderSources();checkGithubFoot();loadGithub();await refreshLMModels();renderSources();
 }
 async function createSession(){

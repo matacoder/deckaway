@@ -5,7 +5,12 @@
     "test": "jest --runInBand",
     "test:backend": "python3 scripts/test-unit.py",
     "test:all": "npm run test:backend && npm test",
-    "screenshots": "playwright test --config=scripts/screenshots.config.js"
+    "screenshots": "playwright test --config=scripts/screenshots.config.js",
+    "test:e2e": "playwright test --grep-invert @performance",
+    "test:e2e:smoke": "playwright test --grep @smoke --max-failures=3",
+    "test:e2e:perf": "playwright test --grep @performance --project=chromium --workers=1",
+    "test:e2e:coverage": "UI_COVERAGE=1 playwright test --grep-invert @performance",
+    "test:e2e:report": "node scripts/ui-audit-report.js"
   },
   "devDependencies": {
     "@playwright/test": "1.55.0",

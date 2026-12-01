@@ -9,7 +9,7 @@ const macRecipe={id:'qwen35-9b-q4-k-m-32k-macos-v1',name:'Qwen3.5 9B Q4_K_M · 3
   runtime:{version:'b12852',min_macos_version:'13.3'},parameters:{context:32768,parallel:1,kv_cache:'q8_0'}};
 const metal={id:'metal-default',name:'Apple M1',eligible:true,total_mib:16384,free_mib:null,memory_kind:'unified'};
 
-test('Apple Silicon setup shows unified memory and uses the matching GGUF and Metal device',async({app,page})=>{
+test('Apple Silicon setup shows unified memory and uses the matching GGUF and Metal device @smoke',async({app,page})=>{
   app.language='en';
   app.localInference.platform='macos';
   app.localInference.recipes=[macRecipe];

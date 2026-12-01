@@ -7,7 +7,9 @@ module.exports = defineConfig({
   forbidOnly: !!process.env.CI,
   retries: 0,
   workers: process.env.CI ? 2 : 3,
-  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
+  reporter: [['list'], ['html', { open: 'never' }], ['json', { outputFile: 'test-results/results.json' }]],
+  expect: { timeout: 5000 },
+  timeout: 30000,
   use: {
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

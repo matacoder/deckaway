@@ -4,7 +4,7 @@ const decision = (id, extra = {}) => ({ id, session: 'demo', key: 'k-' + id, que
   context: 'Запрос списка заказов идёт 4 с. Индекс строится 10 минут и блокирует запись.', options: ['Сейчас', 'После релиза'],
   status: 'open', answer: '', asked: 1800000000, sent: null, folder: '/home/demo/p', live: true, title: 'demo', ...extra });
 
-test('questions from agents are answered and sent from the side panel on a phone', async ({ app, page }) => {
+test('questions from agents are answered and sent from the side panel on a phone @smoke', async ({ app, page }) => {
   app.sessions = [session('demo', { agent: 'claude', decisions: 2 })];
   app.decisions = [decision('a'), decision('b', { options: [] })];
   await app.open({ width: 390, height: 844, active: 'demo' });

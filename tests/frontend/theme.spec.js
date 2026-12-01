@@ -1,6 +1,6 @@
 const { test, expect, session } = require('./fixtures');
 
-test('the light theme is drawn from the first paint, switches at once and recolours the screen', async ({ app, page }) => {
+test('the light theme is drawn from the first paint, switches at once and recolours the screen @smoke', async ({ app, page }) => {
   await page.addInitScript(() => { if (localStorage.getItem('cc.theme') === null) localStorage.setItem('cc.theme', 'light'); });
   app.sessions = [session('demo', { agent: 'claude', preview_ansi: '\x1b[38;5;231mwhite on dark\x1b[39m\n' })];
   await app.open({ active: 'demo' });

@@ -1,6 +1,6 @@
 const { test, expect, session } = require('./fixtures');
 
-test('restores the saved session and shows its output immediately after reload', async ({ app, page }) => {
+test('restores the saved session and shows its output immediately after reload @smoke', async ({ app, page }) => {
   await app.open({ active: 'tmux' });
   await expect(page.locator('#screen')).toBeVisible();
   await expect(page.locator('#pre')).toContainText('Output from tmux');

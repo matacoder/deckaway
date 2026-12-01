@@ -1,6 +1,6 @@
 const { test, expect, PNG } = require('./fixtures');
 
-test('disappearing active session never transfers its draft into the fallback session', async ({ app, page }) => {
+test('disappearing active session never transfers its draft into the fallback session @smoke', async ({ app, page }) => {
   await app.open();
   await page.evaluate(() => select('other'));
   await page.locator('#msg').fill('Other draft');
@@ -45,6 +45,7 @@ test('401 redirects to login and restores text, attachments and active session a
   app.authExpired = true;
   await page.evaluate(() => { load(); });
   await expect(page).toHaveURL('https://panel.test/login');
+  await page.locator('#u').fill('test-user');
   await page.locator('#p').fill('test-password-only');
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
   await expect(page.locator('#title b')).toHaveText('tmux');

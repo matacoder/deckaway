@@ -1,6 +1,7 @@
 {
   "name": "Italiano",
   "messages": {
+    "Не удалось выйти. Повторите попытку.": "Could not sign out. Try again.",
     "Контекст разросся (жёлтый), тысяч токенов": "Contesto cresciuto (giallo), migliaia di token",
     "Пора начать заново (красный), тысяч токенов": "Ora di ricominciare (rosso), migliaia di token",
     "Полоска внизу сессии. Качество падает задолго до заполнения окна; чаще всего его замечают около 150 тысяч.": "La barra in fondo alla sessione. La qualità cala molto prima che la finestra sia piena; di solito si nota intorno a 150 mila.",

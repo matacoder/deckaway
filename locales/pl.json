@@ -1,6 +1,7 @@
 {
   "name": "Polski",
   "messages": {
+    "Не удалось выйти. Повторите попытку.": "Could not sign out. Try again.",
     "Контекст разросся (жёлтый), тысяч токенов": "Kontekst urósł (żółty), tysiące tokenów",
     "Пора начать заново (красный), тысяч токенов": "Czas zacząć od nowa (czerwony), tysiące tokenów",
     "Полоска внизу сессии. Качество падает задолго до заполнения окна; чаще всего его замечают около 150 тысяч.": "Pasek na dole sesji. Jakość spada długo przed zapełnieniem okna; najczęściej widać to około 150 tysięcy.",

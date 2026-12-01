@@ -5,7 +5,7 @@ function newRelease(app) {
   app.version.update = true;
 }
 
-test('latest installed version has no update action', async ({ app, page }) => {
+test('latest installed version has no update action @smoke', async ({ app, page }) => {
   await app.open();
   await expect(page.locator('#ver')).toContainText('v0.1.0');
   await expect(page.locator('#ver a')).toHaveAttribute('href', 'https://github.com/matacoder/deckaway');

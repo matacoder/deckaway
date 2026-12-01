@@ -2,7 +2,7 @@ const { test, expect, session } = require('./fixtures');
 
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]);
 
-test('several files are picked, all at once, and shared together as pictures, not as an archive', async ({ app, page }) => {
+test('several files are picked, all at once, and shared together as pictures, not as an archive @smoke', async ({ app, page }) => {
   const downloads = [];
   await page.route(/https:\/\/panel\.test\/api\/files\?/, route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({
     home: '/home/test', path: '/home/test/shots', parent: '/home/test',
