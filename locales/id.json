@@ -1304,6 +1304,9 @@
     "Выключено": "Mati",
     "Открывать терминалы «{0}» напрямую?": "Buka terminal “{0}” secara langsung?",
     "Компьютер получит сертификат Tailscale для своего имени: имя попадёт в публичный журнал сертификатов. В админке Tailscale должны быть включены MagicDNS и HTTPS Certificates.": "Komputer akan mendapat sertifikat Tailscale untuk namanya: nama akan muncul di log sertifikat publik. MagicDNS dan HTTPS Certificates harus aktif di konsol admin Tailscale.",
-    "Включить": "Aktifkan"
+    "Включить": "Aktifkan",
+    "Сохраняю…": "Menyimpan…",
+    "Проверяю Tailscale…": "Memeriksa Tailscale…",
+    "Получаю сертификат через Tailscale, первый раз до минуты…": "Mengambil sertifikat lewat Tailscale, pertama kali hingga satu menit…"
   }
 }

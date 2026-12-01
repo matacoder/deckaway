@@ -110,9 +110,11 @@ class Certificate:
             raise ValueError('Turn on HTTPS Certificates in the Tailscale admin console (DNS page)')
         return name
 
-    def refresh(self):
-        """Fetches or renews the certificate; returns the machine name it is for."""
+    def refresh(self, step=lambda name: None):
+        """Fetches or renews the certificate; returns the machine name it is for. `step` hears what is being done."""
+        step('check')
         name = self.name()
+        step('issue')
         # Both to stdout: the sandboxed Mac App Store CLI cannot write into our folder, and we write it privately.
         try:
             result = self.run([self.binary(), 'cert', '--cert-file', '-', '--key-file', '-', name],
@@ -156,7 +158,7 @@ class Listener:
     def __init__(self, enabled, serve, host, certificate, clock=time.time, pause=60):
         self.enabled, self.serve, self.host, self.certificate = enabled, serve, host, certificate
         self.clock, self.pause = clock, pause
-        self.lock = threading.Lock()
+        self.lock, self.refreshing, self.step = threading.Lock(), threading.Lock(), None
         self.server, self.name, self.error, self.checked, self.stamp, self.started = None, None, None, 0, None, False
 
     def usable_host(self):
@@ -172,6 +174,8 @@ class Listener:
         self.server, self.name = None, None
 
     def sync(self, force=False):
+        """Opens, renews or closes the door. The certificate is fetched outside the lock: the first one can
+        take a minute, and the status must answer meanwhile."""
         with self.lock:
             if not self.enabled():
                 self.close()
@@ -182,35 +186,61 @@ class Listener:
                 self.error = 'The panel does not listen on a Tailscale address'
                 return self.status_locked()
             # A broken setup is tried again every ten minutes, a working one renewed once a day.
-            due = force or self.clock() - self.checked >= (RETRY if not self.server else REFRESH)
-            if due:
-                self.checked = self.clock()
-                try:
-                    name = self.certificate.refresh()
-                except (ValueError, OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
-                    self.error = str(error) if isinstance(error, ValueError) else f'Tailscale check failed ({type(error).__name__})'
-                    if not self.server:
-                        return self.status_locked()
-                    name = self.name  # The certificate in use is still valid; the next day tries again.
-                else:
-                    self.error = None
-                stamp = self.certificate.stamp()
-                if self.server and stamp == self.stamp and name == self.name:
-                    return self.status_locked()
-                self.close()
-                try:
-                    self.server = self.serve(self.usable_host(), port(), self.certificate.context())
-                except (OSError, ssl.SSLError) as error:
-                    self.error = f'Port {port()} could not be opened ({type(error).__name__})'
-                    return self.status_locked()
-                self.name, self.stamp = name, stamp
-                threading.Thread(target=self.server.serve_forever, name='agent-deck-near', daemon=True).start()
-                print(f'cc-panel terminals also on https://{name}:{port()}', flush=True)
+            if not force and self.clock() - self.checked < (RETRY if not self.server else REFRESH):
+                return self.status_locked()
+            if not self.refreshing.acquire(blocking=False):
+                return self.status_locked()  # Another pass is already asking Tailscale.
+            self.checked = self.clock()
+            if force:
+                self.error = None  # The switch was just pressed: an old failure is not the answer to that.
+        try:
+            try:
+                name, error = self.certificate.refresh(step=self.at), None
+            except (ValueError, OSError, subprocess.SubprocessError) as failure:
+                name = None
+                error = str(failure) if isinstance(failure, ValueError) else f'Tailscale check failed ({type(failure).__name__})'
+            with self.lock:
+                return self.apply(name, error)
+        finally:
+            self.refreshing.release()
+
+    def at(self, step):
+        with self.lock:
+            self.step = step
+
+    def apply(self, name, error):
+        self.error, self.step = error, None
+        if not self.enabled():
+            self.close()  # Switched off while the certificate was on its way.
+            self.error = None
             return self.status_locked()
+        if error and not self.server:
+            return self.status_locked()
+        name = name or self.name  # A failed renewal keeps the certificate in use; the next day tries again.
+        stamp = self.certificate.stamp()
+        if self.server and stamp == self.stamp and name == self.name:
+            return self.status_locked()
+        self.close()
+        try:
+            self.server = self.serve(self.usable_host(), port(), self.certificate.context())
+        except (OSError, ssl.SSLError) as failure:
+            self.error = f'Port {port()} could not be opened ({type(failure).__name__})'
+            return self.status_locked()
+        self.name, self.stamp = name, stamp
+        threading.Thread(target=self.server.serve_forever, name='agent-deck-near', daemon=True).start()
+        print(f'cc-panel terminals also on https://{name}:{port()}', flush=True)
+        return self.status_locked()
+
+    def sync_later(self):
+        """The switch answers at once; the certificate follows and the page asks again."""
+        threading.Thread(target=self.sync, kwargs={'force': True}, name='agent-deck-near-switch', daemon=True).start()
+        with self.lock:
+            return {**self.status_locked(), 'pending': self.enabled() is True and not self.server}
 
     def status_locked(self):
         address = f'https://{self.name}:{port()}' if self.server and self.name else None
-        return {'near': self.enabled() is True, 'address': address, 'error': self.error, 'port': port()}
+        return {'near': self.enabled() is True, 'address': address, 'error': self.error, 'port': port(),
+                'pending': self.refreshing.locked(), 'step': self.step if self.refreshing.locked() else None}
 
     def status(self):
         with self.lock:

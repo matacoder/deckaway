@@ -2,6 +2,11 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.3
+
+- Direct terminal: turning the switch on answers at once instead of waiting for the first certificate (which could outlast the gateway and leave the row showing "Off"). The row says what the computer is doing — saving, checking Tailscale, getting the certificate — and updates by itself until the address or an error appears.
+- Direct terminal is on by default for every computer that has not switched it off. It starts only once the tailnet has HTTPS Certificates turned on in the Tailscale admin console; until then the row says what is missing.
+
 ## 2.3.2
 
 - Mobile output search keeps its close button reachable in WebKit. Folder and repository search keep a stable results viewport. Folder discovery shows a loading skeleton and offers retry after an error. A failed sign-out reports an error and keeps the page available for retry. Network settings wait for the saved state before becoming editable and keep pending switches protected during refreshes.

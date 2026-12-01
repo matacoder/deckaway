@@ -9,7 +9,7 @@ The other home computer (`red`) is on the same LAN as the Mac and pays the same 
 - The owner uses Safari, so the terminal comes over HTTPS with a certificate Safari already trusts:
   Tailscale's own (`tailscale cert`, `<machine>.<tailnet>.ts.net`). No private CA, no shared key, no
   public domain pointing at 127.0.0.1.
-- Opt-in per computer (`near` in `network.json`, default off). A second listener on the panel's
+- Per computer (`near` in `network.json`), on by default since 2.3.2: it acts only once the tailnet has HTTPS Certificates on, so a machine name reaches public certificate logs only after the tailnet owner allowed certificates. A second listener on the panel's
   Tailscale address, port 8791 (`AGENT_DECK_NEAR_PORT`). It serves only the terminal under a signed
   path and a reachability ping: no API, no cookies, no login page.
 - Our own `ssl` listener rather than `tailscale serve`: with `serve` every client looks like loopback,

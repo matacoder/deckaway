@@ -106,7 +106,7 @@ class NetworkSettings:
     def __init__(self, home):
         self.path = Path(home) / '.config/cc-panel/network.json'
         self.lock = threading.RLock()
-        self.data = {'name':'', 'public_url':'', 'isolate_terminals':False, 'show_results':True, 'lan':False, 'near':False, 'auto_titles':True, 'screen_digests':False,
+        self.data = {'name':'', 'public_url':'', 'isolate_terminals':False, 'show_results':True, 'lan':False, 'near':True, 'auto_titles':True, 'screen_digests':False,
                      'sleep_days':3, 'daily_restart':True}
         if self.path.exists():
             try:
@@ -123,7 +123,7 @@ class NetworkSettings:
                 or not isinstance(saved.get('isolate_terminals', False), bool)
                 or not isinstance(saved.get('show_results', True), bool)
                 or not isinstance(saved.get('lan', False), bool)
-                or not isinstance(saved.get('near', False), bool)
+                or not isinstance(saved.get('near', True), bool)
                 or not isinstance(saved.get('auto_titles', True), bool)
                 or not isinstance(saved.get('screen_digests', False), bool)
                 or not isinstance(saved.get('daily_restart', True), bool)

@@ -1304,6 +1304,9 @@
     "Выключено": "Kapalı",
     "Открывать терминалы «{0}» напрямую?": "“{0}” terminalleri doğrudan açılsın mı?",
     "Компьютер получит сертификат Tailscale для своего имени: имя попадёт в публичный журнал сертификатов. В админке Tailscale должны быть включены MagicDNS и HTTPS Certificates.": "Bilgisayar adı için bir Tailscale sertifikası alacak: ad herkese açık bir sertifika kaydında görünecek. Tailscale yönetim konsolunda MagicDNS ve HTTPS Certificates açık olmalıdır.",
-    "Включить": "Aç"
+    "Включить": "Aç",
+    "Сохраняю…": "Kaydediliyor…",
+    "Проверяю Tailscale…": "Tailscale denetleniyor…",
+    "Получаю сертификат через Tailscale, первый раз до минуты…": "Tailscale üzerinden sertifika alınıyor, ilk seferde bir dakikaya kadar…"
   }
 }

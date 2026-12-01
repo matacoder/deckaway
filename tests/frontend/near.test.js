@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 global.instancePath=require("../../frontend/decks.js").instancePath;
-const {nearOrigin,nearMeta,nearTerminalSrc,nearReach,nearOff}=require("../../frontend/near.js");
+const {nearOrigin,nearMeta,nearWaiting,nearTerminalSrc,nearReach,nearOff}=require("../../frontend/near.js");
 const t=(text,args=[])=>text.replace(/\{(\d)\}/g,(_,i)=>args[i]);
 const DECK="a".repeat(24),LINK="https://mac.tail1.ts.net:8791/n/work/abc.def.0123/t/?arg=%3Dcc-work";
 
@@ -17,6 +17,8 @@ test("the settings row says what the computer does",()=>{
   expect(nearMeta({state:"old"},t)).toBe("Нужна новая версия панели");
   expect(nearMeta({state:"ok",near:false},t)).toBe("Выключено");
   expect(nearMeta({state:"ok",near:true},t)).toBe("Получаю сертификат…");
+  expect(nearMeta({state:"ok",near:true,step:"check"},t)).toBe("Проверяю Tailscale…");
+  expect(nearMeta({state:"ok",near:true,step:"issue"},t)).toBe("Получаю сертификат через Tailscale, первый раз до минуты…");
   expect(nearMeta({state:"ok",near:true,address:"https://mac.tail1.ts.net:8791"},t)).toBe("https://mac.tail1.ts.net:8791");
   expect(nearMeta({state:"ok",near:true,error:"Turn on HTTPS Certificates"},t)).toBe("Turn on HTTPS Certificates");
 });
@@ -58,4 +60,13 @@ test("the gateway path stays for this computer, an unreachable address, a switch
   nearOff.clear();
   global.fetch=jest.fn(async()=>{throw new TypeError("offline")});
   expect(await nearTerminalSrc(DECK,"work")).toBeNull();
+});
+
+test("a row is read again while its computer is still getting a certificate",()=>{
+  expect(nearWaiting({state:"ok",near:true})).toBe(true);
+  expect(nearWaiting({state:"ok",near:true,pending:true,address:"https://mac.tail1.ts.net:8791"})).toBe(true);  // A renewal.
+  expect(nearWaiting({state:"ok",near:true,address:"https://mac.tail1.ts.net:8791"})).toBe(false);
+  expect(nearWaiting({state:"ok",near:true,error:"Turn on HTTPS Certificates"})).toBe(false);
+  expect(nearWaiting({state:"ok",near:false})).toBe(false);
+  expect(nearWaiting({state:"offline",near:true})).toBe(false);
 });

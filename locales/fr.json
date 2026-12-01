@@ -1304,6 +1304,9 @@
     "Выключено": "Désactivé",
     "Открывать терминалы «{0}» напрямую?": "Ouvrir directement les terminaux de « {0} » ?",
     "Компьютер получит сертификат Tailscale для своего имени: имя попадёт в публичный журнал сертификатов. В админке Tailscale должны быть включены MagicDNS и HTTPS Certificates.": "L’ordinateur obtiendra un certificat Tailscale pour son nom : le nom apparaîtra dans un journal public de certificats. MagicDNS et HTTPS Certificates doivent être activés dans la console Tailscale.",
-    "Включить": "Activer"
+    "Включить": "Activer",
+    "Сохраняю…": "Enregistrement…",
+    "Проверяю Tailscale…": "Vérification de Tailscale…",
+    "Получаю сертификат через Tailscale, первый раз до минуты…": "Obtention d’un certificat via Tailscale, jusqu’à une minute la première fois…"
   }
 }

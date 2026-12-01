@@ -119,7 +119,7 @@ class CertificateTests(unittest.TestCase):
 class ListenerTests(unittest.TestCase):
     def listener(self, enabled=True, host='100.70.0.5', fail=None):
         certificate = Mock()
-        certificate.refresh.side_effect = fail or (lambda: 'mac.tail1.ts.net')
+        certificate.refresh.side_effect = fail or (lambda step: 'mac.tail1.ts.net')
         certificate.stamp.return_value = (1, 1)
         self.clock = [NOW]
         serve = Mock(return_value=Mock())
@@ -127,7 +127,7 @@ class ListenerTests(unittest.TestCase):
 
     def test_off_by_default_and_on_with_a_certificate(self):
         listener, serve, _ = self.listener(enabled=False)
-        self.assertEqual(listener.sync(), {'near': False, 'address': None, 'error': None, 'port': near.PORT})
+        self.assertEqual(listener.sync(), {'near': False, 'address': None, 'error': None, 'port': near.PORT, 'pending': False, 'step': None})
         serve.assert_not_called()
         listener, serve, _ = self.listener()
         self.assertEqual(listener.sync()['address'], f'https://mac.tail1.ts.net:{near.PORT}')
@@ -162,6 +162,36 @@ class ListenerTests(unittest.TestCase):
         broken.sync()
         self.assertEqual(certificate.refresh.call_count, 2)
         serve.assert_not_called()
+
+    def test_the_switch_answers_at_once_and_the_status_tells_each_step_meanwhile(self):
+        release, seen = threading.Event(), []
+        listener = None
+
+        def slow(step):
+            step('check')
+            seen.append(listener.status())
+            step('issue')
+            seen.append(listener.status())  # The status answers while the certificate is on its way.
+            release.wait(5)
+            return 'mac.tail1.ts.net'
+        listener, serve, certificate = self.listener()
+        certificate.refresh.side_effect = slow
+        answer = listener.sync_later()
+        self.assertTrue(answer['pending'])
+        self.assertIsNone(answer['address'])
+        for _ in range(100):
+            if len(seen) == 2:
+                break
+            threading.Event().wait(0.02)
+        self.assertEqual([s['step'] for s in seen], ['check', 'issue'])
+        self.assertTrue(all(s['pending'] for s in seen))
+        release.set()
+        for _ in range(100):
+            if listener.status()['address']:
+                break
+            threading.Event().wait(0.02)
+        self.assertEqual(listener.status()['step'], None)
+        self.assertEqual(listener.status()['address'], f'https://mac.tail1.ts.net:{near.PORT}')
 
     def test_a_panel_off_tailscale_has_no_door(self):
         listener, serve, _ = self.listener(host='192.168.1.5')

@@ -7711,7 +7711,7 @@ if(typeof module!=="undefined")module.exports={isLanHost,deckAddresses,lanMeta};
 // itself; otherwise the terminal keeps coming through the gateway. Bundled before app.js.
 const NEAR_TIMEOUT=1500,NEAR_LINK_TIMEOUT=4000,NEAR_OK_FOR=5*60000,NEAR_FAIL_FOR=60000;
 const nearReach=new Map(),nearOff=new Map();  // origin -> {ok, until, pending}; computer id -> until
-let nearData=null,nearSeq=0;
+let nearData=null,nearSeq=0,nearTimer=null;
 
 // The origin of a near terminal's address, "" for anything else. Pure for tests.
 function nearOrigin(url){
@@ -7756,7 +7756,11 @@ function nearMeta(machine,translate){
   if(machine.state==="old")return translate("Нужна новая версия панели");
   if(machine.near&&machine.address)return machine.address;
   if(machine.near&&machine.error)return machine.error;
-  return machine.near?translate("Получаю сертификат…"):translate("Выключено");
+  if(!machine.near)return translate("Выключено");
+  // What the computer is doing right now, so a first certificate (up to a minute) does not look like a hang.
+  if(machine.step==="check")return translate("Проверяю Tailscale…");
+  if(machine.step==="issue")return translate("Получаю сертификат через Tailscale, первый раз до минуты…");
+  return translate("Получаю сертификат…");
 }
 async function loadNear(){
   const seq=++nearSeq,decks=deckDirectory.decks;
@@ -7770,7 +7774,12 @@ async function loadNear(){
   if(seq!==nearSeq)return;
   nearData=decks.map((d,i)=>({id:d.id,name:d.name,...answers[i]}));
   renderNear();
+  // A certificate on its way: asked again while Settings stay open, until an address or an error comes.
+  clearTimeout(nearTimer);
+  if(nearData.some(nearWaiting))nearTimer=setTimeout(()=>{if($("settings_dlg").open)loadNear()},3000);
 }
+// Pure for tests.
+function nearWaiting(machine){return machine.state==="ok"&&(machine.pending===true||(machine.near===true&&!machine.address&&!machine.error))}
 function nearRow(machine){
   const input=el("input");
   input.type="checkbox";input.setAttribute("role","switch");input.checked=machine.near===true;
@@ -7786,12 +7795,18 @@ async function saveNear(input,machine){
   const enabled=input.checked;
   if(enabled&&!await confirmAction(tr("Открывать терминалы «{0}» напрямую?",[machine.name]),{text:tr("Компьютер получит сертификат Tailscale для своего имени: имя попадёт в публичный журнал сертификатов. В админке Tailscale должны быть включены MagicDNS и HTTPS Certificates."),confirm:tr("Включить")})){input.checked=false;return}
   input.disabled=true;
-  try{await api(instancePath(machine.id,"/api/near_save"),{enabled},true);nearOff.delete(machine.id)}
-  catch(e){input.checked=!enabled;if(e.message!==STALE)toast(e.message)}
+  const meta=input.closest("label")?.querySelector(".card-meta");
+  if(meta)meta.textContent=tr("Сохраняю…");
+  try{
+    const status=await api(instancePath(machine.id,"/api/near_save"),{enabled},true);nearOff.delete(machine.id);
+    // The answer already says what the computer started doing; the regular reads follow it from there.
+    if(nearData)nearData=nearData.map(m=>m.id===machine.id?{...m,state:"ok",...status}:m);
+    renderNear();
+  }catch(e){input.checked=!enabled;if(e.message!==STALE)toast(e.message)}
   await loadNear();
 }
 
-if(typeof module!=="undefined")module.exports={nearOrigin,nearMeta,nearTerminalSrc,nearReach,nearOff};
+if(typeof module!=="undefined")module.exports={nearOrigin,nearMeta,nearWaiting,nearTerminalSrc,nearReach,nearOff};
 // Files dragged onto the window (desktop, iPad Split View) are attached to the open session, the same
 // way as the paperclip and paste. The terminal is a frame with its own document, so it is watched too.
 // Bundled before app.js; nothing here runs at load time.

@@ -3049,7 +3049,8 @@ def action_near_save(d):
     """Only the switch, so a gateway can set it on a connected computer without touching its other settings."""
     current = network_settings.get()
     network_settings.save({**current, 'name': current['name'] or socket.gethostname(), 'near': d.get('enabled')})
-    return near_listener.sync(force=True)
+    # The first certificate can take longer than a gateway waits for an answer.
+    return near_listener.sync_later()
 
 
 def action_near_link(d):
