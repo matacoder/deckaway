@@ -2,6 +2,16 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.2
+
+- Mobile output search keeps its close button reachable in WebKit. Folder and repository search keep a stable results viewport. Folder discovery shows a loading skeleton and offers retry after an error. A failed sign-out reports an error and keeps the page available for retry. Network settings wait for the saved state before becoming editable and keep pending switches protected during refreshes.
+- Browser regression now records frontend metrics and actual control interactions, with an optional V8 function coverage report. CI runs a fast smoke gate and isolated performance budgets on every change; complete Chromium/WebKit regressions are sharded for nightly and manual runs.
+
+- Mobile forms follow the visible viewport when the iOS keyboard pans the page. Session names disable contact autofill. New sessions default to Windows when available; an explicitly saved runtime choice is retained.
+
+- Direct terminals avoid cross-origin document and terminal-object access in WebKit.
+- Certificate tests remain compatible with Python 3.10. Direct-terminal browser checks cover settings confirmation, signed frame selection and gateway fallback.
+
 ## 2.3.1
 
 - Direct terminal on macOS: the Tailscale app's binary is run as its command-line tool (`TAILSCALE_BE_CLI=1`), so a panel started by launchd gets an answer instead of opening the app. The certificate comes on standard output and the panel writes it to its private folder, which also works with the sandboxed App Store version.
@@ -11,11 +21,6 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 - Direct terminal: a connected computer can serve its terminals straight from its own Tailscale HTTPS name (Settings → Computers → Direct terminal, off by default). When the browser reaches that address, keystrokes no longer travel to the gateway and back; otherwise the terminal keeps coming through the gateway. Needs MagicDNS and HTTPS Certificates in the Tailscale admin console. Hotkeys, copy replacement and link handling inside such a terminal are not available yet.
 
 ## 2.2.0
-
-- Mobile output search keeps its close button reachable in WebKit. Folder and repository search keep a stable results viewport. Folder discovery shows a loading skeleton and offers retry after an error. A failed sign-out reports an error and keeps the page available for retry. Network settings wait for the saved state before becoming editable and keep pending switches protected during refreshes.
-- Browser regression now records frontend metrics and actual control interactions, with an optional V8 function coverage report. CI runs a fast smoke gate and isolated performance budgets on every change; complete Chromium/WebKit regressions are sharded for nightly and manual runs.
-
-- Mobile forms follow the visible viewport when the iOS keyboard pans the page. Session names disable contact autofill. New sessions default to Windows when available; an explicitly saved runtime choice is retained.
 
 - Apple Silicon Macs with at least 16 GiB of unified memory can install a pinned Qwen3.5 9B Metal recipe with a 32,768-token context. Setup reuses verified cached GGUF files, checks memory pressure during loading and model probes, and registers a source after text and tool calls pass.
 - Local Pi sessions and delegated workers use compaction budgets that fit smaller local models. Pi installation requires a supported Node.js version.

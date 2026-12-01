@@ -9119,9 +9119,11 @@ function trimTerminals(){
   }
 }
 function openFrame(f,name,src){
+  f.dataset.crossOrigin=new URL(src,location.href).origin!==location.origin?"1":"";
   // Only the overlay reacts: a full show() would scroll the Screen view or move focus into the terminal.
   f.addEventListener("load",()=>{delete f.dataset.loading;if(frames.get(active)===f&&curMode()==="term")$("term_loading").hidden=true},{once:true});
   f.onload=()=>{
+    if(f.dataset.crossOrigin)return;
     try{
       const doc=f.contentDocument,terminal=f.contentWindow;
       if(!doc)return; // An isolated or near terminal is a document of another origin and styles itself.
@@ -9160,7 +9162,7 @@ function show(){
   placeSessionKeys({row:$("session_keys"),composer:$("session_composer"),screen:$("screen"),terminal:$("terminal_keys"),wrap:$("b_wrap"),reconnect:$("b_reconnect"),mode:m,active:!!s});
   $("screen").classList.toggle("on",!!s&&m==="screen");
   $("term_loading").hidden=!(s&&m==="term"&&frameFor(active).dataset.loading);
-  if(s&&m==="term"){const f=frameFor(active);f.classList.add("on");f.inert=isLocal(s)&&!s.running;if(!isMobile()&&!isTouch()&&!f.inert&&!typingOutside())setTimeout(()=>{try{if(typingOutside())return;f.contentWindow.focus();f.contentWindow.term&&f.contentWindow.term.focus()}catch(e){}},30)}
+  if(s&&m==="term"){const f=frameFor(active);f.classList.add("on");f.inert=isLocal(s)&&!s.running;if(!isMobile()&&!isTouch()&&!f.inert&&!typingOutside())setTimeout(()=>{try{if(typingOutside())return;f.contentWindow.focus();if(!f.dataset.crossOrigin&&f.contentWindow.term)f.contentWindow.term.focus()}catch(e){}},30)}
   if(s&&m==="screen")updateScreen(s,true);
   $("b_mode").setAttribute("aria-pressed",String(!!s&&m==="term"));
   fitKeyRow();syncProject();searchSession();
