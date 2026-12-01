@@ -2,7 +2,7 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
-## Unreleased
+## 2.3.0
 
 - Direct terminal: a connected computer can serve its terminals straight from its own Tailscale HTTPS name (Settings → Computers → Direct terminal, off by default). When the browser reaches that address, keystrokes no longer travel to the gateway and back; otherwise the terminal keeps coming through the gateway. Needs MagicDNS and HTTPS Certificates in the Tailscale admin console. Hotkeys, copy replacement and link handling inside such a terminal are not available yet.
 
