@@ -61,7 +61,9 @@ class CertificateTests(unittest.TestCase):
     def setUp(self):
         import tempfile
         from pathlib import Path
-        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'tls'
+        temporary = tempfile.TemporaryDirectory()  # enterContext is 3.11+; CI also runs 3.10.
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name) / 'tls'
 
     def certificate(self, answers):
         calls, self.envs = [], []
