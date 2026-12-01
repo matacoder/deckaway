@@ -1296,6 +1296,13 @@
     "This system cannot securely remove the managed release directory": "This system cannot securely remove the managed release directory",
     "DeckAway storage must be owner-private and must not contain reparse points": "DeckAway storage must be owner-private and must not contain reparse points",
     "The Windows managed release could not be removed": "The Windows managed release could not be removed",
-    "The Windows inference directory contains a reparse point": "The Windows inference directory contains a reparse point"
+    "The Windows inference directory contains a reparse point": "The Windows inference directory contains a reparse point",
+    "Терминал напрямую": "直接開啟終端機",
+    "Терминал компьютера с включённым переключателем открывается прямо с него по HTTPS-адресу Tailscale, минуя этот шлюз, когда браузер может туда достучаться. Так быстрее отвечает ввод, если шлюз далеко.": "開啟開關的電腦在瀏覽器能直接連到時，會繞過此閘道，透過其 Tailscale HTTPS 位址直接提供終端機。閘道較遠時輸入反應更快。",
+    "Получаю сертификат…": "正在取得憑證…",
+    "Выключено": "已關閉",
+    "Открывать терминалы «{0}» напрямую?": "直接開啟「{0}」的終端機？",
+    "Компьютер получит сертификат Tailscale для своего имени: имя попадёт в публичный журнал сертификатов. В админке Tailscale должны быть включены MagicDNS и HTTPS Certificates.": "這台電腦會為其名稱取得 Tailscale 憑證：名稱會出現在公開的憑證紀錄中。需要在 Tailscale 管理主控台開啟 MagicDNS 和 HTTPS Certificates。",
+    "Включить": "開啟"
   }
 }

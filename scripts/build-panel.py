@@ -46,6 +46,7 @@ SCRIPTS = (
     "containers.js",
     "windows.js",
     "lan.js",
+    "near.js",
     "drop.js",
     "providers.js",
     "here.js",

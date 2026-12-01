@@ -477,6 +477,8 @@ __PANEL_STYLE__</style></head><body>
         <p class="hint">Действует с новой или перезапущенной сессии агента. Папки этого компьютера в такие контейнеры не монтируются, а порты открываются на выбранном компьютере.</p></div>
       <div class="hub-card" id="lan_card" data-card="lan"><h4>Локальная сеть</h4><p class="hint">Компьютер с включённым переключателем отвечает и по адресу обычной локальной сети, без Tailscale. Соединение там не шифруется: включайте только в сети, которой доверяете.</p>
         <div id="lan_machines"></div></div>
+      <div class="hub-card" id="near_card" data-card="near" hidden><h4>Терминал напрямую</h4><p class="hint">Терминал компьютера с включённым переключателем открывается прямо с него по HTTPS-адресу Tailscale, минуя этот шлюз, когда браузер может туда достучаться. Так быстрее отвечает ввод, если шлюз далеко.</p>
+        <div id="near_machines"></div></div>
       <form id="deck_editor" class="hub-card editor" hidden onsubmit="event.preventDefault();saveDeck()">
         <h4 id="deck_editor_title">Подключить другой DeckAway</h4>
         <input type="hidden" id="deck_id"><label for="deck_name">Название</label><input type="text" id="deck_name" required maxlength="100" autocomplete="off">

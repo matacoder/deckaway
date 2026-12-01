@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## Unreleased
+
+- Direct terminal: a connected computer can serve its terminals straight from its own Tailscale HTTPS name (Settings → Computers → Direct terminal, off by default). When the browser reaches that address, keystrokes no longer travel to the gateway and back; otherwise the terminal keeps coming through the gateway. Needs MagicDNS and HTTPS Certificates in the Tailscale admin console. Hotkeys, copy replacement and link handling inside such a terminal are not available yet.
+
 ## 2.2.0
 
 - Apple Silicon Macs with at least 16 GiB of unified memory can install a pinned Qwen3.5 9B Metal recipe with a 32,768-token context. Setup reuses verified cached GGUF files, checks memory pressure during loading and model probes, and registers a source after text and tool calls pass.

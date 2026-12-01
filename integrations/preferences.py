@@ -106,7 +106,7 @@ class NetworkSettings:
     def __init__(self, home):
         self.path = Path(home) / '.config/cc-panel/network.json'
         self.lock = threading.RLock()
-        self.data = {'name':'', 'public_url':'', 'isolate_terminals':False, 'show_results':True, 'lan':False, 'auto_titles':True, 'screen_digests':False,
+        self.data = {'name':'', 'public_url':'', 'isolate_terminals':False, 'show_results':True, 'lan':False, 'near':False, 'auto_titles':True, 'screen_digests':False,
                      'sleep_days':3, 'daily_restart':True}
         if self.path.exists():
             try:
@@ -123,6 +123,7 @@ class NetworkSettings:
                 or not isinstance(saved.get('isolate_terminals', False), bool)
                 or not isinstance(saved.get('show_results', True), bool)
                 or not isinstance(saved.get('lan', False), bool)
+                or not isinstance(saved.get('near', False), bool)
                 or not isinstance(saved.get('auto_titles', True), bool)
                 or not isinstance(saved.get('screen_digests', False), bool)
                 or not isinstance(saved.get('daily_restart', True), bool)
@@ -146,6 +147,9 @@ class NetworkSettings:
         lan = data.get('lan', self.get()['lan'])
         if not isinstance(lan, bool):
             raise ValueError('Local network access must be on or off')
+        close = data.get('near', self.get()['near'])
+        if not isinstance(close, bool):
+            raise ValueError('Direct terminals must be on or off')
         titles = data.get('auto_titles', self.get()['auto_titles'])
         if not isinstance(titles, bool):
             raise ValueError('Automatic session titles must be on or off')
@@ -169,7 +173,7 @@ class NetworkSettings:
             try:parsed.port
             except ValueError:raise ValueError('Invalid public URL port') from None
         with self.lock:
-            value={'name':name.strip(),'public_url':raw.strip().rstrip('/'),'isolate_terminals':isolate,'show_results':show,'lan':lan,'auto_titles':titles,'screen_digests':digests,
+            value={'name':name.strip(),'public_url':raw.strip().rstrip('/'),'isolate_terminals':isolate,'show_results':show,'lan':lan,'near':close,'auto_titles':titles,'screen_digests':digests,
                    'sleep_days':days,'daily_restart':daily}
             private_write(self.path,value)
             self.data=value

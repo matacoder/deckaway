@@ -1,0 +1,266 @@
+import http.client
+import json
+import socket
+import subprocess
+import threading
+import unittest
+from unittest.mock import Mock, patch
+
+from support import PanelCase
+
+from integrations import near
+
+KEY = b'k' * 32
+ORIGIN = 'https://deck.example.com'
+NOW = 1_800_000_000
+
+
+def status_json(**extra):
+    return json.dumps({'BackendState': 'Running', 'MagicDNSSuffix': 'tail1.ts.net',
+                       'Self': {'DNSName': 'mac.tail1.ts.net.'}, 'CertDomains': ['mac.tail1.ts.net'], **extra})
+
+
+class LinkTests(unittest.TestCase):
+    def path(self, name='work', origin=ORIGIN, epoch=0):
+        return near.link_path(KEY, epoch, name, origin, now=NOW).split('?')[0]
+
+    def test_a_signed_path_opens_one_session_for_one_framing_origin(self):
+        found = near.check(KEY, 0, self.path() + '?arg=%3Dcc-work', now=NOW + 60)
+        self.assertEqual(found[:2], ('work', ORIGIN))
+        self.assertEqual(found[3], '/t/?arg=%3Dcc-work')
+        self.assertTrue(found[2].startswith('/n/work/'))
+        self.assertEqual(near.check(KEY, 0, self.path() + 'token', now=NOW)[3], '/t/token')
+
+    def test_expired_revoked_forged_or_moved_paths_open_nothing(self):
+        path = self.path()
+        self.assertIsNone(near.check(KEY, 0, path, now=NOW + near.TTL + 1))
+        self.assertIsNone(near.check(KEY, 1, path, now=NOW))  # Logging out moves the epoch.
+        self.assertIsNone(near.check(b'x' * 32, 0, path, now=NOW))
+        self.assertIsNone(near.check(KEY, 0, path.replace('/n/work/', '/n/other/'), now=NOW))
+        other = self.path(origin='https://evil.example')
+        forged = path.split('.')[0] + '.' + other.split('.')[1] + '.' + path.split('.')[-1]
+        self.assertIsNone(near.check(KEY, 0, forged, now=NOW))
+        self.assertIsNone(near.check(KEY, 0, '/n/work/zz.' + path.split('.', 1)[1], now=NOW))
+
+    def test_only_plain_page_origins_and_session_names_are_signed(self):
+        for origin in ('javascript:alert(1)', 'https://a.example/path', "https://a.example 'unsafe-inline'", None):
+            with self.assertRaises(ValueError):
+                near.link_path(KEY, 0, 'work', origin)
+        with self.assertRaises(ValueError):
+            near.link_path(KEY, 0, 'a;b', ORIGIN)
+
+    def test_logs_hide_the_signature(self):
+        self.assertEqual(near.IN_LOG.sub('/n/***/', 'GET ' + self.path() + ' 200'), 'GET /n/***/t/ 200')
+
+
+class CertificateTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from pathlib import Path
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'tls'
+
+    def certificate(self, answers):
+        calls = []
+
+        def run(command, **options):
+            calls.append(command)
+            answer = answers(command)
+            if isinstance(answer, Exception):
+                raise answer
+            if command[1] == 'cert':
+                self.folder.joinpath('near.key').write_text('key')
+                self.folder.joinpath('near.crt').write_text('cert')
+            return Mock(stdout=answer)
+        return near.Certificate(self.folder, run=run, binary=lambda: '/usr/bin/tailscale'), calls
+
+    def test_fetches_the_certificate_for_its_own_tailscale_name_into_a_private_folder(self):
+        certificate, calls = self.certificate(lambda command: status_json() if command[1] == 'status' else '')
+        self.assertEqual(certificate.refresh(), 'mac.tail1.ts.net')
+        self.assertEqual(calls[1][1:], ['cert', '--cert-file', str(self.folder / 'near.crt'), '--key-file', str(self.folder / 'near.key'), 'mac.tail1.ts.net'])
+        self.assertEqual(self.folder.stat().st_mode & 0o777, 0o700)
+        self.assertEqual((self.folder / 'near.key').stat().st_mode & 0o777, 0o600)
+
+    def test_says_what_to_switch_on(self):
+        cases = [(status_json(BackendState='Stopped'), 'Connect this computer'),
+                 (status_json(MagicDNSSuffix=''), 'MagicDNS'),
+                 (status_json(CertDomains=None), 'HTTPS Certificates')]
+        for answer, message in cases:
+            certificate, _ = self.certificate(lambda command, answer=answer: answer)
+            with self.assertRaisesRegex(ValueError, message):
+                certificate.refresh()
+        with self.assertRaisesRegex(ValueError, 'not installed'):
+            near.Certificate(self.folder, binary=lambda: None).name()
+
+    def test_a_user_without_rights_is_told_the_command(self):
+        denied = subprocess.CalledProcessError(1, 'tailscale', stderr='Access denied: cert access denied')
+        certificate, _ = self.certificate(lambda command: status_json() if command[1] == 'status' else denied)
+        with self.assertRaisesRegex(ValueError, 'tailscale set --operator'):
+            certificate.refresh()
+
+
+class ListenerTests(unittest.TestCase):
+    def listener(self, enabled=True, host='100.70.0.5', fail=None):
+        certificate = Mock()
+        certificate.refresh.side_effect = fail or (lambda: 'mac.tail1.ts.net')
+        certificate.stamp.return_value = (1, 1)
+        self.clock = [NOW]
+        serve = Mock(return_value=Mock())
+        return near.Listener(lambda: enabled, serve, host, certificate, clock=lambda: self.clock[0]), serve, certificate
+
+    def test_off_by_default_and_on_with_a_certificate(self):
+        listener, serve, _ = self.listener(enabled=False)
+        self.assertEqual(listener.sync(), {'near': False, 'address': None, 'error': None, 'port': near.PORT})
+        serve.assert_not_called()
+        listener, serve, _ = self.listener()
+        self.assertEqual(listener.sync()['address'], f'https://mac.tail1.ts.net:{near.PORT}')
+        self.assertEqual(serve.call_args[0][:2], ('100.70.0.5', near.PORT))
+
+    def test_renews_daily_and_reopens_only_for_a_new_certificate(self):
+        listener, serve, certificate = self.listener()
+        listener.sync()
+        listener.sync()
+        self.assertEqual(certificate.refresh.call_count, 1)
+        self.clock[0] += near.REFRESH
+        listener.sync()
+        self.assertEqual((certificate.refresh.call_count, serve.call_count), (2, 1))
+        certificate.stamp.return_value = (2, 2)
+        self.clock[0] += near.REFRESH
+        listener.sync()
+        self.assertEqual(serve.call_count, 2)
+
+    def test_a_failed_renewal_keeps_the_open_door_and_a_broken_setup_is_retried_later(self):
+        listener, serve, certificate = self.listener()
+        listener.sync()
+        certificate.refresh.side_effect = ValueError('Turn on HTTPS Certificates')
+        self.clock[0] += near.REFRESH
+        status = listener.sync()
+        self.assertTrue(status['address'])
+        self.assertIn('HTTPS', status['error'])
+        broken, serve, certificate = self.listener(fail=ValueError('Turn on MagicDNS'))
+        self.assertEqual(broken.sync()['error'], 'Turn on MagicDNS')
+        broken.sync()
+        self.assertEqual(certificate.refresh.call_count, 1)
+        self.clock[0] += near.RETRY
+        broken.sync()
+        self.assertEqual(certificate.refresh.call_count, 2)
+        serve.assert_not_called()
+
+    def test_a_panel_off_tailscale_has_no_door(self):
+        listener, serve, _ = self.listener(host='192.168.1.5')
+        self.assertIn('Tailscale address', listener.sync()['error'])
+        serve.assert_not_called()
+
+
+class FetchTests(unittest.TestCase):
+    def test_reads_plain_and_chunked_answers(self):
+        for answer, expected in ((b'HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Type: text/html\r\n\r\nhello', b'hello'),
+                                 (b'HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nhel\r\n2\r\nlo\r\n0\r\n\r\n', b'hello')):
+            ours, theirs = socket.socketpair()
+            with ours, theirs:
+                theirs.sendall(answer)
+                theirs.shutdown(socket.SHUT_WR)
+                status, headers, body = near.fetch(ours, '/t/')
+                self.assertEqual((status, body), (200, expected))
+                self.assertIn(b'GET /t/ HTTP/1.1', theirs.recv(4096))
+
+
+class FakeTtyd:
+    """Answers one request per connection; remembers what it was asked."""
+    def __init__(self):
+        self.requests = []
+
+    def connect(self):
+        ours, theirs = socket.socketpair()
+        threading.Thread(target=self.answer, args=(theirs,), daemon=True).start()
+        return ours
+
+    def answer(self, connection):
+        with connection:
+            data = b''
+            while b'\r\n\r\n' not in data:
+                chunk = connection.recv(4096)
+                if not chunk:
+                    return
+                data += chunk
+            head = data.split(b'\r\n\r\n')[0].decode()
+            self.requests.append(head)
+            if 'Upgrade: websocket' in head or 'upgrade: websocket' in head.lower():
+                connection.sendall(b'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n')
+                return
+            page = b'<html><head></head><body><script src="/t/app.js"></script>fetch("/t/token")</body></html>'
+            connection.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\n\r\n%s' % (len(page), page))
+
+
+class NearHTTPTests(PanelCase):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.object(self.panel.Handler, 'log_message'))
+        self.ttyd = FakeTtyd()
+        self.enterContext(patch.object(self.panel, 'open_tty_backend', self.ttyd.connect))
+        # The routing of the HTTPS door, on a plain socket: TLS itself is Python's.
+        self.server = self.panel.ThreadingHTTPServer(('127.0.0.1', 0), self.panel.Handler)
+        self.server.near, self.server.daemon_threads = True, True
+        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(lambda: (self.server.shutdown(), self.server.server_close(), thread.join(5)))
+        self.host = '127.0.0.1:%d' % self.server.server_address[1]
+
+    def request(self, path, headers=None, method='GET'):
+        connection = http.client.HTTPConnection(*self.server.server_address, timeout=5)
+        try:
+            connection.request(method, path, headers=headers or {})
+            response = connection.getresponse()
+            return response.status, dict(response.getheaders()), response.read()
+        finally:
+            connection.close()
+
+    def link(self, name='work'):
+        return near.link_path(self.panel.COOKIE_KEY, self.panel.terminal_epoch(), name, ORIGIN)
+
+    def test_ping_and_nothing_else_of_the_panel(self):
+        self.assertEqual(self.request(near.PING)[0], 204)
+        for path in ('/', '/login', '/api/sessions', '/api/version', '/t/'):
+            self.assertEqual(self.request(path)[0], 404, path)
+        cookie = {'Cookie': 'cc_auth=' + self.panel.make_token()}
+        self.assertEqual(self.request('/api/sessions', cookie)[0], 404)  # Not even signed in.
+        self.assertEqual(self.request(near.PING, method='POST')[0], 405)
+        self.assertEqual(self.ttyd.requests, [])
+
+    def test_the_signed_page_is_served_for_its_session_and_framing_origin_only(self):
+        link = self.link()
+        status, headers, body = self.request(link)
+        prefix = link.split('/t/')[0]
+        self.assertEqual(status, 200)
+        self.assertEqual(headers['Content-Security-Policy'], f'frame-ancestors {ORIGIN}')
+        self.assertEqual(headers['Referrer-Policy'], 'no-referrer')
+        self.assertIn((prefix + '/t/token').encode(), body)
+        self.assertIn((prefix + '/t/app.js').encode(), body)
+        self.assertIn('Host: localhost', self.ttyd.requests[0])
+        self.assertNotIn('/n/', self.ttyd.requests[0])
+        self.assertEqual(self.request(prefix + '/t/?arg=%3Dcc-other')[0], 404)
+        self.assertEqual(self.request(prefix + '/t/?arg=%3Dcc-work%3Bkill-server')[0], 404)
+        self.assertEqual(self.request(self.link().replace('/n/work/', '/n/other/'))[0], 404)
+
+    def test_websocket_needs_its_own_origin_and_session(self):
+        prefix = self.link().split('/t/')[0]
+        upgrade = {'Upgrade': 'websocket', 'Connection': 'Upgrade', 'Sec-WebSocket-Key': 'x', 'Sec-WebSocket-Version': '13'}
+        self.assertEqual(self.request(prefix + '/t/ws?arg=%3Dcc-work', {**upgrade, 'Origin': 'https://evil.example'})[0], 403)
+        self.assertEqual(self.request(prefix + '/t/ws', {**upgrade, 'Origin': 'https://' + self.host})[0], 404)
+        self.assertEqual(self.request(prefix + '/t/ws?arg=%3Dcc-work', {**upgrade, 'Origin': 'https://' + self.host})[0], 101)
+        sent = self.ttyd.requests[-1]
+        self.assertIn('Origin: http://localhost', sent)
+        self.assertNotIn(self.host, sent)
+
+    def test_link_is_given_only_while_the_door_is_open_and_for_an_existing_session(self):
+        self.enterContext(patch.object(self.panel, 'session_exists', return_value=True))
+        with patch.object(self.panel.near_listener, 'status', return_value={'address': None}):
+            self.assertEqual(self.panel.action_near_link({'name': 'work', 'origin': ORIGIN}), {'url': None})
+        with patch.object(self.panel.near_listener, 'status', return_value={'address': 'https://mac.tail1.ts.net:8791'}):
+            url = self.panel.action_near_link({'name': 'work', 'origin': ORIGIN})['url']
+            self.assertTrue(url.startswith('https://mac.tail1.ts.net:8791/n/work/'))
+            self.assertTrue(url.endswith('/t/?arg=%3Dcc-work'))
+            self.assertEqual(self.panel.action_near_link({'name': '../x', 'origin': ORIGIN}), {'url': None})
+
+
+if __name__ == '__main__':
+    unittest.main()

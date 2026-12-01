@@ -96,6 +96,7 @@ The **?** next to the search field in the session bar shows the same picture ins
 - **Containers on another computer:** keep agents on a weak machine and run their `docker` and `docker compose` on a strong one; no SSH, no keys.
 - **Open directly:** on the computer you are sitting at, one button opens its own panel straight over Tailscale, signed in, without the trip through the gateway.
 - Works in an ordinary local network next to Tailscale, when you switch that on.
+- Terminals straight from the computer they run on: with "Direct terminal" on for a computer (Settings → Computers), its terminal opens from its own Tailscale HTTPS name whenever the browser reaches it, instead of through a gateway far away. Needs MagicDNS and HTTPS Certificates in the Tailscale admin console; on Linux also `sudo tailscale set --operator=$USER` for the panel's user.
 
 **Everyday comfort**
 
@@ -480,7 +481,11 @@ known locations with `600` permissions and restarts the panel; tmux sessions kee
 The panel gives a shell to whoever logs in. On Ubuntu it runs as the dedicated unprivileged
 user (with rootless Docker); on macOS it runs as your logged-in Mac user. Keep the password private, and prefer the default Tailscale-only setup unless you need public
 access. Answering in the local network is a separate switch per computer, off by default: there the
-connection is not encrypted.
+connection is not encrypted. A direct terminal (also per computer, off by default) listens on the
+computer's Tailscale address, port 8791 (`AGENT_DECK_NEAR_PORT`), with Tailscale's certificate. It
+serves nothing but terminals, each under a link that names one session and the page allowed to frame
+it, signed by that computer and valid 12 hours; logging out ends these links too. The computer's name
+appears in public certificate transparency logs once Tailscale issues the certificate.
 
 A sign-in lasts 90 days. Logging out ends that browser's sign-in at once, also any copy of its cookie;
 other devices stay signed in. Changing the password ends every sign-in. The login page never shows the

@@ -1835,6 +1835,8 @@ body.board-dragging .tile-grip{cursor:grabbing}
         <p class="hint">Действует с новой или перезапущенной сессии агента. Папки этого компьютера в такие контейнеры не монтируются, а порты открываются на выбранном компьютере.</p></div>
       <div class="hub-card" id="lan_card" data-card="lan"><h4>Локальная сеть</h4><p class="hint">Компьютер с включённым переключателем отвечает и по адресу обычной локальной сети, без Tailscale. Соединение там не шифруется: включайте только в сети, которой доверяете.</p>
         <div id="lan_machines"></div></div>
+      <div class="hub-card" id="near_card" data-card="near" hidden><h4>Терминал напрямую</h4><p class="hint">Терминал компьютера с включённым переключателем открывается прямо с него по HTTPS-адресу Tailscale, минуя этот шлюз, когда браузер может туда достучаться. Так быстрее отвечает ввод, если шлюз далеко.</p>
+        <div id="near_machines"></div></div>
       <form id="deck_editor" class="hub-card editor" hidden onsubmit="event.preventDefault();saveDeck()">
         <h4 id="deck_editor_title">Подключить другой DeckAway</h4>
         <input type="hidden" id="deck_id"><label for="deck_name">Название</label><input type="text" id="deck_name" required maxlength="100" autocomplete="off">
@@ -6777,7 +6779,7 @@ function renderComputers(data,network){
   $("deck_summary").textContent=count?tr("Подключено: {0}",[count]):tr("Пока не подключены");
   $("deck_summary").className="card-status "+(count?"ok":"idle");
   $("network_isolate_row").hidden=$("network_isolate_hint").hidden=!count;
-  if($("settings_dlg").open){loadContainers();loadLan()}else renderContainers();
+  if($("settings_dlg").open){loadContainers();loadLan();loadNear()}else renderContainers();
   renderDeckDiscovery(data.discovery);
   if(editorInUse($("deck_editor")))return;
   const rows=data.decks.map(deck=>{
@@ -7681,6 +7683,93 @@ async function saveLan(input,name,save){
 }
 
 if(typeof module!=="undefined")module.exports={isLanHost,deckAddresses,lanMeta};
+// Terminals straight from the computer they run on (integrations/near.py): with its switch on, a connected
+// computer serves its own terminals over its Tailscale HTTPS name. The page asks that computer, through the
+// gateway, for one session's signed address and uses it only when this browser reaches the address by
+// itself; otherwise the terminal keeps coming through the gateway. Bundled before app.js.
+const NEAR_TIMEOUT=1500,NEAR_LINK_TIMEOUT=4000,NEAR_OK_FOR=5*60000,NEAR_FAIL_FOR=60000;
+const nearReach=new Map(),nearOff=new Map();  // origin -> {ok, until, pending}; computer id -> until
+let nearData=null,nearSeq=0;
+
+// The origin of a near terminal's address, "" for anything else. Pure for tests.
+function nearOrigin(url){
+  try{const u=new URL(url);return u.protocol==="https:"&&u.pathname.startsWith("/n/")&&!u.username&&!u.password?u.origin:""}
+  catch(e){return ""}
+}
+// Whether this browser reaches that computer by itself; a failure is asked again a minute later.
+async function nearReachable(origin){
+  const known=nearReach.get(origin);
+  if(known?.pending)return known.pending;
+  if(known&&known.until>Date.now())return known.ok;
+  const pending=(async()=>{
+    const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),NEAR_TIMEOUT);
+    // An opaque answer is enough: it means TLS with a trusted certificate and a panel behind it.
+    try{await fetch(origin+"/n/ping",{mode:"no-cors",credentials:"omit",cache:"no-store",referrerPolicy:"no-referrer",signal:stop.signal});return true}
+    catch(e){return false}
+    finally{clearTimeout(timer)}
+  })();
+  nearReach.set(origin,{ok:false,until:0,pending});
+  const ok=await pending;
+  nearReach.set(origin,{ok,until:Date.now()+(ok?NEAR_OK_FOR:NEAR_FAIL_FOR)});
+  return ok;
+}
+// The address a session's terminal frame should open, or null for the gateway's own path. Never waits
+// longer than a few seconds: a computer that went quiet must not keep its terminal from opening.
+async function nearTerminalSrc(deck,name){
+  if(!deck||(nearOff.get(deck)||0)>Date.now())return null;
+  const stop=new AbortController(),timer=setTimeout(()=>stop.abort(),NEAR_LINK_TIMEOUT);
+  try{
+    const answer=await fetch(instancePath(deck,"/api/near_link"),{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({name,origin:location.origin}),signal:stop.signal});
+    const url=answer.ok?(await answer.json()).url:null,origin=url?nearOrigin(url):"";
+    if(!origin){nearOff.set(deck,Date.now()+NEAR_FAIL_FOR);return null}
+    return await nearReachable(origin)?url:null;
+  }catch(e){return null}  // An older computer, or one that is slow to answer: the gateway's path still works.
+  finally{clearTimeout(timer)}
+}
+
+// What a row in Settings says under a computer's name. Pure for tests.
+function nearMeta(machine,translate){
+  if(machine.state==="offline")return translate("Не отвечает");
+  if(machine.state==="old")return translate("Нужна новая версия панели");
+  if(machine.near&&machine.address)return machine.address;
+  if(machine.near&&machine.error)return machine.error;
+  return machine.near?translate("Получаю сертификат…"):translate("Выключено");
+}
+async function loadNear(){
+  const seq=++nearSeq,decks=deckDirectory.decks;
+  $("near_card").hidden=!decks.length;
+  if(!decks.length)return;
+  const ask=async id=>{
+    try{const data=await api(instancePath(id,"/api/near"),null,true);return typeof data.near==="boolean"?{state:"ok",...data}:{state:"old"}}
+    catch(e){return {state:e.offline?"offline":"old"}}
+  };
+  const answers=await Promise.all(decks.map(d=>ask(d.id)));
+  if(seq!==nearSeq)return;
+  nearData=decks.map((d,i)=>({id:d.id,name:d.name,...answers[i]}));
+  renderNear();
+}
+function nearRow(machine){
+  const input=el("input");
+  input.type="checkbox";input.setAttribute("role","switch");input.checked=machine.near===true;
+  input.disabled=machine.state!=="ok";
+  input.setAttribute("aria-label",tr("Терминал напрямую")+": "+machine.name);
+  input.onchange=()=>saveNear(input,machine);
+  return el("label","integration-toggle container-machine",el("span","",el("strong","",machine.name),el("span","card-meta",nearMeta(machine,tr))),input);
+}
+function renderNear(){
+  if(nearData)$("near_machines").replaceChildren(...nearData.map(nearRow));
+}
+async function saveNear(input,machine){
+  const enabled=input.checked;
+  if(enabled&&!await confirmAction(tr("Открывать терминалы «{0}» напрямую?",[machine.name]),{text:tr("Компьютер получит сертификат Tailscale для своего имени: имя попадёт в публичный журнал сертификатов. В админке Tailscale должны быть включены MagicDNS и HTTPS Certificates."),confirm:tr("Включить")})){input.checked=false;return}
+  input.disabled=true;
+  try{await api(instancePath(machine.id,"/api/near_save"),{enabled},true);nearOff.delete(machine.id)}
+  catch(e){input.checked=!enabled;if(e.message!==STALE)toast(e.message)}
+  await loadNear();
+}
+
+if(typeof module!=="undefined")module.exports={nearOrigin,nearMeta,nearTerminalSrc,nearReach,nearOff};
 // Files dragged onto the window (desktop, iPad Split View) are attached to the open session, the same
 // way as the paperclip and paste. The terminal is a frame with its own document, so it is watched too.
 // Bundled before app.js; nothing here runs at load time.
@@ -8998,21 +9087,29 @@ function trimTerminals(){
     if(name!==active){frame.remove();frames.delete(name)}
   }
 }
+function openFrame(f,name,src){
+  // Only the overlay reacts: a full show() would scroll the Screen view or move focus into the terminal.
+  f.addEventListener("load",()=>{delete f.dataset.loading;if(frames.get(active)===f&&curMode()==="term")$("term_loading").hidden=true},{once:true});
+  f.onload=()=>{
+    try{
+      const doc=f.contentDocument,terminal=f.contentWindow;
+      if(!doc)return; // An isolated or near terminal is a document of another origin and styles itself.
+      darkScrollbars(doc);keepPageFocus(terminal);terminal.addEventListener("keydown",hotkeys,true);
+      watchFileDrops(terminal);hookClipboard(terminal);hookTerminalLinks(terminal,name);
+      attachDrawerSwipe(doc,drawerSwipe);attachDrawerSwipe(doc,projectSwipe);
+    }catch(e){}
+  };
+  f.src=src;
+}
 function frameFor(name){
   let f=frames.get(name);
   if(!f){
-    f=document.createElement("iframe");f.src=activePath("/t/?arg="+encodeURIComponent("=cc-"+name));
-    // Only the overlay reacts: a full show() would scroll the Screen view or move focus into the terminal.
-    f.dataset.loading="1";f.addEventListener("load",()=>{delete f.dataset.loading;if(frames.get(active)===f&&curMode()==="term")$("term_loading").hidden=true},{once:true});
-    f.onload=()=>{
-      try{
-        const doc=f.contentDocument,terminal=f.contentWindow;
-        if(!doc)return; // An isolated terminal is an opaque document and styles itself.
-        darkScrollbars(doc);keepPageFocus(terminal);terminal.addEventListener("keydown",hotkeys,true);
-        watchFileDrops(terminal);hookClipboard(terminal);hookTerminalLinks(terminal,name);
-        attachDrawerSwipe(doc,drawerSwipe);attachDrawerSwipe(doc,projectSwipe);
-      }catch(e){}
-    };
+    f=document.createElement("iframe");f.dataset.loading="1";
+    const gateway=activePath("/t/?arg="+encodeURIComponent("=cc-"+name)),deck=selectedDeck;
+    // Another computer's terminal may come straight from it (near.js); the frame waits for that answer
+    // without a src, so no blank page counts as loaded. This computer's own terminal opens at once.
+    if(deck)nearTerminalSrc(deck,name).then(src=>{if(frames.get(name)===f)openFrame(f,name,src||gateway)});
+    else openFrame(f,name,gateway);
     $("stage").append(f);frames.set(name,f);
   }
   // Map order is visit order, so capacity eviction always removes the least recently used client.

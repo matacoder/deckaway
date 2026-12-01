@@ -387,21 +387,29 @@ function trimTerminals(){
     if(name!==active){frame.remove();frames.delete(name)}
   }
 }
+function openFrame(f,name,src){
+  // Only the overlay reacts: a full show() would scroll the Screen view or move focus into the terminal.
+  f.addEventListener("load",()=>{delete f.dataset.loading;if(frames.get(active)===f&&curMode()==="term")$("term_loading").hidden=true},{once:true});
+  f.onload=()=>{
+    try{
+      const doc=f.contentDocument,terminal=f.contentWindow;
+      if(!doc)return; // An isolated or near terminal is a document of another origin and styles itself.
+      darkScrollbars(doc);keepPageFocus(terminal);terminal.addEventListener("keydown",hotkeys,true);
+      watchFileDrops(terminal);hookClipboard(terminal);hookTerminalLinks(terminal,name);
+      attachDrawerSwipe(doc,drawerSwipe);attachDrawerSwipe(doc,projectSwipe);
+    }catch(e){}
+  };
+  f.src=src;
+}
 function frameFor(name){
   let f=frames.get(name);
   if(!f){
-    f=document.createElement("iframe");f.src=activePath("/t/?arg="+encodeURIComponent("=cc-"+name));
-    // Only the overlay reacts: a full show() would scroll the Screen view or move focus into the terminal.
-    f.dataset.loading="1";f.addEventListener("load",()=>{delete f.dataset.loading;if(frames.get(active)===f&&curMode()==="term")$("term_loading").hidden=true},{once:true});
-    f.onload=()=>{
-      try{
-        const doc=f.contentDocument,terminal=f.contentWindow;
-        if(!doc)return; // An isolated terminal is an opaque document and styles itself.
-        darkScrollbars(doc);keepPageFocus(terminal);terminal.addEventListener("keydown",hotkeys,true);
-        watchFileDrops(terminal);hookClipboard(terminal);hookTerminalLinks(terminal,name);
-        attachDrawerSwipe(doc,drawerSwipe);attachDrawerSwipe(doc,projectSwipe);
-      }catch(e){}
-    };
+    f=document.createElement("iframe");f.dataset.loading="1";
+    const gateway=activePath("/t/?arg="+encodeURIComponent("=cc-"+name)),deck=selectedDeck;
+    // Another computer's terminal may come straight from it (near.js); the frame waits for that answer
+    // without a src, so no blank page counts as loaded. This computer's own terminal opens at once.
+    if(deck)nearTerminalSrc(deck,name).then(src=>{if(frames.get(name)===f)openFrame(f,name,src||gateway)});
+    else openFrame(f,name,gateway);
     $("stage").append(f);frames.set(name,f);
   }
   // Map order is visit order, so capacity eviction always removes the least recently used client.

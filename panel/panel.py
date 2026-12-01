@@ -139,6 +139,7 @@ except (OSError, ValueError) as _error:
     remote_decks = UnavailableDecks(_decks_message)
 from integrations.gateway import Gateway
 from integrations import lan
+from integrations import near
 from integrations import agents as cli_agents
 from integrations import pictures
 from integrations import direct
@@ -706,6 +707,10 @@ ISOLATED_TERMINAL_STYLE = b"""<style>
 
 
 TERMINAL_EPOCH = os.path.expanduser("~/.config/cc-panel/terminal-epoch")
+
+
+def hide_capabilities(text):
+    return near.IN_LOG.sub('/n/***/', CAPABILITY_IN_LOG.sub('/c/***/', text))
 
 
 def terminal_epoch():
@@ -2524,6 +2529,8 @@ ACTIONS = {
     'network_save': lambda d: action_network_save(d),
     'pair': lambda d: action_pair(d),
     'lan_save': lambda d: action_lan_save(d),
+    'near_save': lambda d: action_near_save(d),
+    'near_link': lambda d: action_near_link(d),
     'rename': action_rename,
     'quiet': action_quiet,
     'project_directory': lambda d: {'directory': project_directory.save(d.get('directory'))},
@@ -3025,6 +3032,33 @@ def serve_lan(address):
 
 
 lan_listener = lan.Listener(lambda: network_settings.get().get('lan') is True, serve_lan, BIND_HOST)
+
+
+def serve_near(address, port, context):
+    server = NearServer((address, port), Handler)
+    server.daemon_threads = True
+    server.context = context
+    return server
+
+
+near_listener = near.Listener(lambda: network_settings.get().get('near') is True, serve_near, BIND_HOST,
+                              near.Certificate(os.path.expanduser('~/.config/cc-panel/tls')))
+
+
+def action_near_save(d):
+    """Only the switch, so a gateway can set it on a connected computer without touching its other settings."""
+    current = network_settings.get()
+    network_settings.save({**current, 'name': current['name'] or socket.gethostname(), 'near': d.get('enabled')})
+    return near_listener.sync(force=True)
+
+
+def action_near_link(d):
+    """A gateway's page asks for the direct address of one session's terminal; None while there is none."""
+    address = near_listener.status()['address']
+    name = d.get('name')
+    if not address or not isinstance(name, str) or not NAME_RE.fullmatch(name) or not session_exists(name):
+        return {'url': None}
+    return {'url': address + near.link_path(COOKIE_KEY, terminal_epoch(), name, d.get('origin'))}
 
 
 def action_network_save(d):
@@ -3759,6 +3793,21 @@ class PanelHTTPServer(ThreadingHTTPServer):
         self.server_name, self.server_port = self.server_address[:2]
 
 
+class NearServer(PanelHTTPServer):
+    near = True
+
+    def finish_request(self, request, client_address):
+        # Runs in the request's own thread: a client that never finishes TLS holds only itself.
+        try:
+            request = near.handshake(request, self.context)
+        except (OSError, ssl.SSLError):
+            return
+        try:
+            super().finish_request(request, client_address)
+        finally:
+            request.close()  # The plain socket it wraps is detached; this one holds the descriptor.
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "cc-panel/1.0"
     protocol_version = "HTTP/1.1"
@@ -3774,13 +3823,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, fmt, *args):
         # The isolated terminal path is a credential; logs keep the route, never the signature.
-        print(f"{self.client_ip()} {CAPABILITY_IN_LOG.sub('/c/***/', fmt % args)}", flush=True)
+        print(f"{self.client_ip()} {hide_capabilities(fmt % args)}", flush=True)
 
     def log_failure(self, error):
         # Frames and the type only: an exception's text can carry a token or a password from the request.
         frames = " < ".join(f"{os.path.basename(f.filename)}:{f.lineno} {f.name}"
                             for f in reversed(traceback.extract_tb(error.__traceback__)))
-        path = CAPABILITY_IN_LOG.sub("/c/***/", urlsplit(self.path).path)
+        path = hide_capabilities(urlsplit(self.path).path)
         print(f"500 {self.command} {path}: {type(error).__name__} at {frames}", file=sys.stderr, flush=True)
 
     def via_proxy(self):
@@ -3788,7 +3837,7 @@ class Handler(BaseHTTPRequestHandler):
             addr = ipaddress.ip_address(self.client_address[0])
         except ValueError:
             return False
-        if getattr(getattr(self, 'server', None), 'lan', False):
+        if getattr(getattr(self, 'server', None), 'lan', False) or getattr(getattr(self, 'server', None), 'near', False) is True:
             # Every local network client has a private address: there it is a stranger, not our proxy.
             return False
         # a proxy on this host (Caddy) connects from our own Tailscale address; tailnet peers have other IPs
@@ -3806,6 +3855,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def is_https(self):
         # Traefik marks secure WebSocket upgrades as wss; their Origin remains https.
+        if getattr(getattr(self, 'server', None), 'near', False) is True:
+            return True
         return self.via_proxy() and self.headers.get("X-Forwarded-Proto", "").lower() in ("https", "wss")
 
     def same_origin(self, required=False):
@@ -4139,6 +4190,8 @@ class Handler(BaseHTTPRequestHandler):
     def handle_safely(self, handler):
         if self.framing_rejected():
             return
+        if getattr(getattr(self, 'server', None), 'near', False) is True:
+            handler = self.near_request  # That door serves terminals under a signed path and nothing else.
         try:
             return handler()
         except (BrokenPipeError, ConnectionResetError):
@@ -4203,6 +4256,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, network_status())
         if self.path == '/api/lan':
             return self.send_json(200, lan_status())
+        if self.path == '/api/near':
+            return self.send_json(200, near_listener.status())
         if self.path.startswith("/t/") or self.path == "/t":
             return self.proxy_tty()
         if self.path == "/api/docker_tunnel":
@@ -4636,18 +4691,9 @@ class Handler(BaseHTTPRequestHandler):
         if not terminal_query_ok(self.path):
             self.close_connection = True
             return self.send_json(400, {"error": "в ссылке на терминал может быть только имя сессии"})
-        backend = None
         try:
-            if NATIVE_WINDOWS:
-                if native_terminal is None:
-                    raise OSError("native terminal was not started")
-                backend = native_terminal()
-            else:
-                backend = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                backend.connect(TTYD_SOCK)
+            backend = open_tty_backend()
         except OSError as error:
-            if backend is not None:
-                backend.close()
             return self.send_json(502, {"error": f"ttyd unavailable ({type(error).__name__})"})
         lines = [f"{self.command} {self.path} HTTP/1.1"]
         for k, v in self.headers.items():
@@ -4656,12 +4702,74 @@ class Handler(BaseHTTPRequestHandler):
             lines.append(f"{k}: {v}")
         if not upgrade:
             lines.append("Connection: close")
+        return self.pipe_tty(backend, lines, upgrade)
+
+    def near_request(self):
+        """The HTTPS door of near terminals: a ping, and one session's ttyd under the path this computer signed."""
+        self.close_connection = True
+        if self.command not in ('GET', 'HEAD'):
+            return self.send_json(405, {'error': 'method not allowed'})
+        if self.path == near.PING:
+            self.send_response(204)
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Content-Length', '0')
+            return self.end_headers()
+        found = near.check(COOKIE_KEY, terminal_epoch(), self.path)
+        if not found or not terminal_query_ok(found[3]):
+            return self.send_json(404, {'error': 'Agent Deck route not found'})
+        name, origin, prefix, path = found
+        arg = parse_qs(urlsplit(path).query).get('arg', [''])[0]
+        upgrade = 'websocket' in self.headers.get('Upgrade', '').lower()
+        # The signature names one session: its page and its WebSocket may open that one only.
+        if (arg or upgrade) and arg != '=cc-' + name:
+            return self.send_json(404, {'error': 'Agent Deck route not found'})
+        # Safari sends no Origin on a same-origin handshake; a foreign one is refused, the path is the credential.
+        if upgrade and not self.same_origin():
+            return self.send_json(403, {'error': 'неверный источник WebSocket'})
+        try:
+            backend = open_tty_backend()
+        except OSError as error:
+            return self.send_json(502, {'error': f'ttyd unavailable ({type(error).__name__})'})
+        if upgrade:
+            # ttyd's -O compares Origin with Host; it sees the panel's own pair, never the browser's name.
+            keep = ('sec-websocket-key', 'sec-websocket-version', 'sec-websocket-protocol', 'sec-websocket-extensions', 'upgrade', 'connection')
+            lines = [f'GET {path} HTTP/1.1', 'Host: localhost', 'Origin: http://localhost']
+            lines += [f'{k}: {v}' for k, v in self.headers.items() if k.lower() in keep]
+            return self.pipe_tty(backend, lines, True, frame=False)
+        try:
+            status, headers, payload = near.fetch(backend, path)
+        except (OSError, ValueError):
+            return self.send_json(502, {'error': 'ttyd unavailable'})
+        finally:
+            backend.close()
+        ctype = headers.get('content-type', 'application/octet-stream')
+        if 'text/html' in ctype:
+            payload = payload.replace(b'/t/', prefix.encode() + b'/t/')
+            if status == 200:
+                payload = payload.replace(b'<head>', b'<head>' + ISOLATED_TERMINAL_STYLE, 1)
+        self.send_response(status)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'no-referrer')  # The path is the credential.
+        self.send_header('Content-Security-Policy', f'frame-ancestors {origin}')
+        from integrations.page_delivery import accepts_gzip
+        if 'text/html' in ctype and accepts_gzip(self.headers.get('Accept-Encoding', '')):
+            payload = gzip.compress(payload, 6)
+            self.send_header('Content-Encoding', 'gzip')
+            self.send_header('Vary', 'Accept-Encoding')
+        self.send_header('Content-Length', str(len(payload)))
+        self.end_headers()
+        if self.command == 'GET':
+            self.wfile.write(payload)
+
+    def pipe_tty(self, backend, lines, upgrade, frame=True):
         backend.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"))
         self.close_connection = True
         client = self.connection
         socks = [client, backend]
         # ttyd's page carries no framing policy of its own; the status line arrives first.
-        head = b"" if not upgrade else None
+        head = b"" if frame and not upgrade else None
         try:
             while True:
                 pending = isinstance(backend, ssl.SSLSocket) and backend.pending()
@@ -4686,6 +4794,21 @@ class Handler(BaseHTTPRequestHandler):
             pass
         finally:
             backend.close()
+
+
+def open_tty_backend():
+    """A fresh connection to ttyd: its unix socket, or the private TLS loopback on native Windows."""
+    if NATIVE_WINDOWS:
+        if native_terminal is None:
+            raise OSError("native terminal was not started")
+        return native_terminal()
+    backend = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        backend.connect(TTYD_SOCK)
+    except OSError:
+        backend.close()
+        raise
+    return backend
 
 
 # The panel frames its own terminals; any other page (another port on this host counts as
@@ -5067,6 +5190,7 @@ def main(on_ready=None):
         except (OSError, ValueError):
             print('Telegram integration settings could not be loaded', flush=True)
     lan_listener.start()  # A second door on the local network, only while its switch is on.
+    near_listener.start()  # Terminals over this computer's own Tailscale HTTPS name, only while switched on.
     from integrations import here
     here.start(BIND_HOST, BIND_PORT, own_instance)  # Tells a page on this machine that it is on this machine.
     httpd = PanelHTTPServer((BIND_HOST, BIND_PORT), Handler)

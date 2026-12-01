@@ -41,6 +41,7 @@ One command on a Linux server. [macOS, Windows, Docker, SteamOS](#install-anywhe
 - **Questions from agents in one place:** decisions an agent needs from you during a duty run or a long task wait in the side panel (one session or every session of a computer) instead of scrolling away in the chat; answer by tapping, typing or dictating, from any device, one by one or all at once.
 - **Skills for every agent:** support duty (chats, monitoring, logs, tasks in Dotasker or any tracker), the next task (parallel work trees, work given to other agents as the limits allow) and server setup (Dokploy, Uptime Kuma, Beszel, Bugsink, VictoriaLogs, backups), placed where Claude Code and Codex find them; each project keeps its own settings in `.deckaway/`.
 - **Cleans up after agents:** dev servers, emulators and test runs an agent left in the background are listed with their memory and stopped in a tap; closing a session stops what it started.
+- **Fast terminals from far away:** with a gateway on a server, a computer's terminal can still come straight from that computer over its Tailscale HTTPS name, so typing does not travel to the server and back.
 - **Limits at a glance:** what is left of each subscription and whether you are ahead of plan.
 - **Send later:** hold a prompt until a set time, a free session or a limit reset.
 - **Dictation:** speak instead of typing; whisper.cpp on your own Mac recognises it, and a ten-minute dictation survives a lost connection.

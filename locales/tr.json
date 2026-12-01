@@ -1296,6 +1296,13 @@
     "This system cannot securely remove the managed release directory": "This system cannot securely remove the managed release directory",
     "DeckAway storage must be owner-private and must not contain reparse points": "DeckAway storage must be owner-private and must not contain reparse points",
     "The Windows managed release could not be removed": "The Windows managed release could not be removed",
-    "The Windows inference directory contains a reparse point": "The Windows inference directory contains a reparse point"
+    "The Windows inference directory contains a reparse point": "The Windows inference directory contains a reparse point",
+    "Терминал напрямую": "Doğrudan terminal",
+    "Терминал компьютера с включённым переключателем открывается прямо с него по HTTPS-адресу Tailscale, минуя этот шлюз, когда браузер может туда достучаться. Так быстрее отвечает ввод, если шлюз далеко.": "Anahtarı açık olan bir bilgisayar, tarayıcı ona ulaşabildiğinde terminalini bu ağ geçidini atlayarak doğrudan Tailscale HTTPS adresinden sunar. Ağ geçidi uzaktaysa yazma daha hızlı yanıt verir.",
+    "Получаю сертификат…": "Sertifika alınıyor…",
+    "Выключено": "Kapalı",
+    "Открывать терминалы «{0}» напрямую?": "“{0}” terminalleri doğrudan açılsın mı?",
+    "Компьютер получит сертификат Tailscale для своего имени: имя попадёт в публичный журнал сертификатов. В админке Tailscale должны быть включены MagicDNS и HTTPS Certificates.": "Bilgisayar adı için bir Tailscale sertifikası alacak: ad herkese açık bir sertifika kaydında görünecek. Tailscale yönetim konsolunda MagicDNS ve HTTPS Certificates açık olmalıdır.",
+    "Включить": "Aç"
   }
 }
