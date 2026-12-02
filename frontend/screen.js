@@ -164,6 +164,36 @@ function appendStyledRange(node,runs,from,to){
     offset=end;if(offset>=to)break;
   }
 }
+// Claude Code draws a Markdown table in box lines as wide as its terminal, a cell going on over several lines of
+// its row. A phone would wrap every line into noise; the rows are read back and drawn as a table. A table whose
+// end is not on the screen yet (still being written, the agent's status and input box below it) is drawn as far
+// as it goes. A line split into another number of cells (a "│" inside a cell) leaves the rest as text. Pure for tests.
+const TABLE_TOP=/^\s*[┌╭][─┬]+[┐╮]\s*$/,TABLE_RULE=/^\s*├[─┼]+┤\s*$/,TABLE_END=/^\s*[└╰][─┴]+[┘╯]\s*$/,TABLE_ROW=/^\s*│.*│\s*$/;
+function boxTable(texts,start){
+  if(!TABLE_TOP.test(texts[start]||""))return null;
+  const columns=(texts[start].match(/┬/g)||[]).length+1,rows=[];
+  let cells=null,k=start+1,ruled=start;
+  for(;k<texts.length;k++){
+    const line=texts[k];
+    if(TABLE_ROW.test(line)){
+      const parts=line.trim().slice(1,-1).split("│").map(c=>c.trim());
+      if(parts.length!==columns)return rows.length?{rows,end:ruled}:null;
+      cells=cells?cells.map((c,i)=>parts[i]?(c?c+" "+parts[i]:parts[i]):c):parts;
+      continue;
+    }
+    if(!TABLE_RULE.test(line)&&!TABLE_END.test(line))break;
+    if(cells)rows.push(cells);
+    cells=null;ruled=k;
+    if(TABLE_END.test(line))return rows.length?{rows,end:k}:null;
+  }
+  if(cells)rows.push(cells);
+  return rows.length?{rows,end:k-1}:null;
+}
+function tableNode(rows){
+  const table=el("table","screen-table");
+  rows.forEach((cells,i)=>table.append(el("tr","",...cells.map(c=>el(i?"td":"th","",c)))));
+  return el("div","screen-table-wrap",table);
+}
 const BOX_CHARS=/[─━═╌┄┈╍▔▁]/g;
 const BOX_LINE=/^[\s─━═╌┄┈╍▔▁-]*$/;
 // The same joining on coloured runs: the pieces keep their colours, the lines between them go.
@@ -253,6 +283,23 @@ function screenLines(raw,name,reading){
   return joinImageLines(joinUrlLines(shown));
 }
 const atBottom=p=>p.scrollTop+p.clientHeight>=p.scrollHeight-40;
+// Where the reader is: the first line in view, its text, its place among the lines and its distance from the top.
+// Rebuilding moves lines (the 2000-line capture slides as output grows, a table or picture changes height above),
+// and Safari has no scroll anchoring, so the same text is put back where it was.
+function readingAnchor(p){
+  const lines=[...p.children],top=p.scrollTop;
+  for(let i=0;i<lines.length;i++){
+    const node=lines[i];
+    if(node.offsetTop+node.offsetHeight>top&&node.textContent.trim())return {text:node.textContent,index:i,shift:node.offsetTop-top};
+  }
+  return null;
+}
+function keepReading(p,anchor){
+  if(!anchor)return;
+  const lines=[...p.children];let best=null;
+  for(let i=0;i<lines.length;i++)if(lines[i].textContent===anchor.text&&(!best||Math.abs(i-anchor.index)<Math.abs(best.i-anchor.index)))best={i,node:lines[i]};
+  if(best)p.scrollTop=best.node.offsetTop-anchor.shift;
+}
 function updateJump(fresh){
   const p=$("pre"),j=$("jump"),away=!atBottom(p);
   j.classList.toggle("on",away);
@@ -271,15 +318,18 @@ function updateScreen(s,force){
   const raw=s.preview_ansi??unwrapUrls(s.preview||"");
   // Rebuilding would drop a selection the user is making to copy text; catch up once it is released.
   const selection=getSelection(),selecting=selection&&!selection.isCollapsed&&p.contains(selection.anchorNode);
-  const changed=p.dataset.raw!==raw&&!selecting;
+  const changed=p.dataset.raw!==raw&&!selecting,anchor=changed&&!stick?readingAnchor(p):null;
   if(changed){
     const strips=keptStrips(p);
     p.dataset.raw=raw;p.replaceChildren();
     const lines=screenLines(raw,s.name,!stick);screenImages=[];
     // A session known only from another computer's list has no preview yet: show nothing, not "empty".
     if(!lines.length&&(s.preview!==undefined||s.preview_ansi!==undefined))p.append(el("div","preview-empty",tr("В tmux пока нет текста. Терминал открывается в меню ⋯.")));
-    for(const runs of lines){
-      const line=runs.map(r=>r.text).join("").trimEnd();
+    const texts=lines.map(runs=>runs.map(r=>r.text).join("").trimEnd());
+    for(let k=0;k<lines.length;k++){
+      const table=boxTable(texts,k);
+      if(table){p.append(tableNode(table.rows));k=table.end;continue}
+      const runs=lines[k],line=texts[k];
       // TUI rules (Claude's input box etc.) would wrap into a stack of lines on a phone: draw them as one rule
       const boxN=(line.match(BOX_CHARS)||[]).length;
       if(line.length>=8&&boxN&&BOX_LINE.test(line)){if(!(p.lastChild&&p.lastChild.className==="hr"))p.append(el("div","hr"));continue}
@@ -309,7 +359,8 @@ function updateScreen(s,force){
   }
   if(changed)screenEarlier(p,s.name);
   if(stick)p.scrollTop=p.scrollHeight;
+  else if(changed)keepReading(p,anchor);
   updateJump(changed&&!stick);
 }
 
-if(typeof module!=="undefined")module.exports={wrappedUrls,unwrapUrls,joinUrlLines};
+if(typeof module!=="undefined")module.exports={wrappedUrls,unwrapUrls,joinUrlLines,boxTable};

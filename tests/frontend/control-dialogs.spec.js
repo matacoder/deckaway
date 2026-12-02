@@ -63,3 +63,17 @@ test('GitHub refresh, manual repository URL and permission choice reach session 
  await app.open();await page.evaluate(()=>openNew());await page.locator('#gh_refresh').click();await expect.poll(()=>refreshes).toBe(1);
  await page.locator('#n_adv summary').click();await page.locator('#n_git').fill('https://github.com/owner/project.git');await page.locator('#n_skip').check();await page.locator('#n_name').fill('manual-git');await page.locator('#n_go').click();await expect.poll(()=>app.newSessions.at(-1)).toMatchObject({name:'manual-git',git:'https://github.com/owner/project.git',skip:true});
 });
+
+test('reading older output stays in place while new output slides the capture, until the reader jumps down',async({app,page})=>{
+ const lines=from=>Array.from({length:2000},(_,i)=>'Line '+(from+i)).join('\n');
+ app.sessions[0].preview=lines(0);await app.open({width:390,height:844});
+ const pre=page.locator('#pre');
+ await pre.evaluate(e=>{e.scrollTop=e.scrollHeight/3;e.dispatchEvent(new Event('scroll'))});
+ const before=await pre.evaluate(e=>{const top=e.getBoundingClientRect().top;const l=[...e.querySelectorAll('.ln')].find(n=>n.getBoundingClientRect().bottom>top+1);return {text:l.textContent,y:l.getBoundingClientRect().top}});
+ app.sessions[0].preview=lines(40);await page.evaluate(()=>load());   // 40 new lines at the bottom, 40 gone from the top.
+ await expect(page.locator('#jump')).toBeVisible();
+ const y=await page.evaluate(text=>{const l=[...document.querySelectorAll('#pre .ln')].find(n=>n.textContent===text);return l?l.getBoundingClientRect().top:null},before.text);
+ expect(Math.abs(y-before.y)).toBeLessThan(2);
+ await page.locator('#jump').click();
+ await expect.poll(()=>pre.evaluate(e=>e.scrollTop+e.clientHeight>=e.scrollHeight-40)).toBe(true);
+});

@@ -1,4 +1,4 @@
-const {answerRefs,lastAnswer}=require('../../frontend/refs');
+const {answerRefs,lastAnswer,plainText}=require('../../frontend/refs');
 
 const values=text=>answerRefs(text).map(item=>item.kind+' '+item.value);
 
@@ -28,4 +28,20 @@ test('the answer is what the agent said after the person last wrote',()=>{
   expect(lastAnswer(turns)).toBe('one\n\ntwo');
   expect(lastAnswer([{role:'user',text:'go'}])).toBe('');
   expect(lastAnswer(null)).toBe('');
+});
+
+test('text offered for pasting comes without its Markdown marks; "!" lines are commands for Claude itself',()=>{
+  const text='Отправь клиенту:\n> Привет! **Завтра** в _10:00_ созвон.\n> Ссылка: [тут](https://x.io/a)\n\nИли так:\n'+
+    '```\nДобрый день, всё готово.\nСпасибо!\n```\nЗатем выполни:\n! gh auth login\nи `! npm test`\n```bash\n!git pull\nnpm ci\n```\nif a != b then !!';
+  expect(answerRefs(text)).toEqual([
+    {kind:'text',value:'Добрый день, всё готово.\nСпасибо!'},
+    {kind:'command',value:'git pull',bang:true},
+    {kind:'command',value:'npm ci'},
+    {kind:'text',value:'Привет! Завтра в 10:00 созвон.\nСсылка: тут (https://x.io/a)'},
+    {kind:'command',value:'gh auth login',bang:true},
+    {kind:'command',value:'npm test',bang:true},
+  ]);
+  // A block of commands without a language stays commands; snake_case and a lone asterisk stay as written.
+  expect(values('```\nnpm ci\ngit status\n```')).toEqual(['command npm ci','command git status']);
+  expect(plainText('file_name_here * 2 and *italic* and `code`')).toBe('file_name_here * 2 and italic and code');
 });

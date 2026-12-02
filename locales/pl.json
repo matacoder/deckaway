@@ -1308,6 +1308,7 @@
     "Сохраняю…": "Zapisuję…",
     "Проверяю Tailscale…": "Sprawdzam Tailscale…",
     "Получаю сертификат через Tailscale, первый раз до минуты…": "Pobieram certyfikat przez Tailscale, za pierwszym razem do minuty…",
-    "Здесь пока нет папок": "Nie ma tu jeszcze folderów"
+    "Здесь пока нет папок": "Nie ma tu jeszcze folderów",
+    "Выполнить в Claude": "Uruchom w Claude"
   }
 }

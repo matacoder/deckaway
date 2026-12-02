@@ -15,17 +15,46 @@ function commandOf(line){
   const value=line.trim().replace(/^(\$|!|>)\s*/,"");
   return value&&!value.startsWith("#")?value:"";
 }
+const TEXT_FENCE=/^(text|txt|plain|plaintext|markdown|md|message|email)$/i;
+const looksLikeCommand=line=>{const v=line.trim();return /^[$!]\s*\S/.test(v)||v.startsWith("#")||COMMANDS.test(v+" ")};
+// "!" is Claude Code's own shell mode: such a command can be run in the session itself, its output then part of
+// the conversation. "!=" and "!!" are not commands.
+const bangOf=line=>/^\s*![^!=\s]/.test(line)||/^\s*!\s+\S/.test(line);
+// Text the agent offers for pasting, without the Markdown marks around words: bold, italics, code, links.
+// Pure for tests.
+function plainText(text){
+  return String(text||"").split("\n").map(line=>line
+    .replace(/\*\*(.+?)\*\*|__(.+?)__/g,(_,a,b)=>a??b)
+    .replace(/(^|[^\w*])\*(?!\s)([^*\n]+?)\*(?!\w)/g,"$1$2")
+    .replace(/(^|[^\w])_(?!\s)([^_\n]+?)_(?!\w)/g,"$1$2")
+    .replace(/`([^`\n]+)`/g,"$1")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,"$1 ($2)")).join("\n").trim();
+}
 // What a text names, in order and each once: {kind:"command"|"path", value}. Pure for tests.
 function answerRefs(text,limit=12){
   const found=[],seen=new Set();
-  const add=(kind,value)=>{value=value.trim();if(value&&value.length<=1000&&!seen.has(kind+value)){seen.add(kind+value);found.push({kind,value})}};
+  const add=(kind,value,bang=false)=>{
+    value=value.trim();
+    const max=kind==="text"?4000:1000,known=found.find(item=>item.kind===kind&&item.value===value);
+    if(known){if(bang)known.bang=true;return}
+    if(value&&value.length<=max&&!seen.has(kind+value)){seen.add(kind+value);found.push(bang?{kind,value,bang}:{kind,value})}
+  };
   let rest=String(text||"").replace(/```([^\n`]*)\n([\s\S]*?)```/g,(block,lang,body)=>{
-    if(SHELL_FENCE.test(lang.trim()))for(const line of body.split("\n"))add("command",commandOf(line));
+    lang=lang.trim();
+    const lines=body.split("\n").filter(line=>line.trim());
+    // A block without a language is a command only when every line looks like one; otherwise it is text to paste.
+    if(SHELL_FENCE.test(lang)&&(lang||lines.every(looksLikeCommand)))for(const line of lines)add("command",commandOf(line),bangOf(line));
+    else if(!lang||TEXT_FENCE.test(lang))add("text",/^(markdown|md)$/i.test(lang)?plainText(body):body.replace(/^\n+|\s+$/g,""));
     return "\n";
   });
+  // A quoted block is text offered as it stands; a line that starts with "!" is a command for Claude's shell mode.
+  rest=rest.replace(/(?:^[ \t]*>[^\n]*(?:\n|$))+/gm,block=>{
+    add("text",plainText(block.split("\n").map(line=>line.replace(/^\s*>\s?/,"")).join("\n")));
+    return "\n";
+  }).replace(/^[ \t]*!(?![!=])[ \t]*([^\n]+)$/gm,(line,value)=>{add("command",value.replace(/^`|`$/g,""),true);return ""});
   rest=rest.replace(/`([^`\n]+)`/g,(code,value)=>{
     value=value.trim();
-    if(value.startsWith("!"))add("command",value.slice(1));
+    if(value.startsWith("!"))add("command",value.slice(1),true);
     else if(looksLikePath(value))add("path",value.replace(/[.,;:]$/,""));
     else if(COMMANDS.test(value+" "))add("command",value);
     return " ";
@@ -41,7 +70,7 @@ function answerRefs(text,limit=12){
   return found.slice(0,limit);
 }
 const isFolder=value=>value.endsWith("/")||!HAS_EXT.test(value.split("/").pop());
-const refLabel=item=>item.kind==="command"?item.value:(isFolder(item.value)?item.value.replace(/\/+$/,"").split("/").pop()+"/":item.value.split("/").pop());
+const refLabel=item=>item.kind==="text"?item.value.split("\n")[0].slice(0,40)+(item.value.length>40?"…":""):item.kind==="command"?item.value:(isFolder(item.value)?item.value.replace(/\/+$/,"").split("/").pop()+"/":item.value.split("/").pop());
 // The agent's turns after the person's last message: the answer now on screen.
 function lastAnswer(turns){
   const list=Array.isArray(turns)?turns:[];
@@ -56,7 +85,8 @@ function showRefs(key,turns){
   if(sig===refs.sig&&!box.hidden===Boolean(items.length))return;
   Object.assign(refs,{key,sig,items});
   box.replaceChildren(...items.map(item=>{
-    const chip=el("button","ref-chip",svgIcon(item.kind==="command"?"terminal":isFolder(item.value)?"folder":"file"),el("span","",refLabel(item)));
+    const icon=item.kind==="text"?"copy":item.kind==="command"?"terminal":isFolder(item.value)?"folder":"file";
+    const chip=el("button","ref-chip",svgIcon(icon),el("span","",refLabel(item)));
     chip.type="button";chip.title=item.value;chip.onclick=()=>openRef(item);
     return chip;
   }));
@@ -67,8 +97,10 @@ function openRef(item){
   refs.item=item;
   const s=cur(),windows=s?.runtime==="windows",folder=item.kind==="path"&&isFolder(item.value);
   $("ref_value").textContent=item.value;
-  $("ref_title").textContent=tr(item.kind==="command"?"Команда":folder?"Папка":"Файл");
-  const actions=[btn(tr("Копировать"),"",()=>{copyText(item.value);$("ref_dlg").close()})];
+  $("ref_title").textContent=tr(item.kind==="text"?"Текст":item.kind==="command"?"Команда":folder?"Папка":"Файл");
+  const actions=[btn(tr("Копировать"),item.kind==="text"?"pri":"",()=>{copyText(item.value);$("ref_dlg").close()})];
+  // Claude's shell mode runs it in the session itself, in Windows too; the person sees it as their own message.
+  if(item.kind==="command"&&item.bang&&s?.agent==="claude")actions.push(btn(tr("Выполнить в Claude"),"pri",()=>{$("ref_dlg").close();post("/api/send",{name:s.name,text:"!"+item.value})}));
   if(item.kind==="command"&&!windows)actions.push(btn(tr("Запустить в новом терминале"),"pri",()=>{$("ref_dlg").close();runInTerminal(item.value)}));
   if(item.kind==="path"&&!windows)actions.push(folder?btn(tr("Открыть папку"),"pri",()=>{$("ref_dlg").close();openRefFolder(item.value)})
     :btn(tr(isMarkdown(item.value)?"Открыть":"Скачать"),"pri",()=>{$("ref_dlg").close();isMarkdown(item.value)?openScreenFile(item.value):downloadFile(active,item.value)}));
@@ -145,4 +177,4 @@ async function runInTerminal(command){
   }catch(e){toast(e.message)}
 }
 
-if(typeof module!=="undefined")module.exports={answerRefs,lastAnswer,cutLinks,firstLinkProvider};
+if(typeof module!=="undefined")module.exports={answerRefs,lastAnswer,plainText,cutLinks,firstLinkProvider};

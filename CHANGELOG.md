@@ -2,6 +2,12 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.6
+
+- Screen view: tables an agent draws in box lines are shown as tables that fit a phone, also while they are still being written.
+- Screen view: reading older output is no longer moved by new output; the arrow at the bottom takes you to the newest.
+- Chips under the screen also offer text the agent proposes for pasting (a quote or a text block), copied without Markdown marks, and a `!` command can be run in the Claude session itself.
+
 ## 2.3.5
 
 - Windows sessions on a WSL computer no longer inherit the markers of an agent that started WSL: Claude Code saves its conversation again (summary, context and titles come back), the screen keeps its colours, and links in the terminal open. No-colour settings inherited that way are dropped; the owner's own agent settings stay.

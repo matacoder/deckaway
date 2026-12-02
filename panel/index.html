@@ -228,6 +228,10 @@ iframe[inert]{pointer-events:none}
 #pre .ln{min-height:1.4em}
 #pre.no-wrap{white-space:pre;word-break:normal;overflow-wrap:normal}
 #pre.no-wrap a{word-break:normal}
+#pre .screen-table-wrap{overflow-x:auto;margin:.4em 0;white-space:normal}
+#pre .screen-table{border-collapse:collapse;font:inherit}
+#pre .screen-table th,#pre .screen-table td{border:1px solid var(--bd);padding:3px 7px;text-align:left;vertical-align:top;min-width:4em;word-break:normal;overflow-wrap:normal;hyphens:auto}
+#pre .screen-table th{font-weight:700}
 #pre .hr{height:1px;background:var(--bd);margin:.65em 0}
 #pre .hrl{display:flex;align-items:center;gap:8px;margin:.4em 0;color:var(--mut);font-size:11px}
 #pre .hrl::before{content:"";flex:1;height:1px;background:var(--bd)}
@@ -3152,6 +3156,36 @@ function appendStyledRange(node,runs,from,to){
     offset=end;if(offset>=to)break;
   }
 }
+// Claude Code draws a Markdown table in box lines as wide as its terminal, a cell going on over several lines of
+// its row. A phone would wrap every line into noise; the rows are read back and drawn as a table. A table whose
+// end is not on the screen yet (still being written, the agent's status and input box below it) is drawn as far
+// as it goes. A line split into another number of cells (a "│" inside a cell) leaves the rest as text. Pure for tests.
+const TABLE_TOP=/^\s*[┌╭][─┬]+[┐╮]\s*$/,TABLE_RULE=/^\s*├[─┼]+┤\s*$/,TABLE_END=/^\s*[└╰][─┴]+[┘╯]\s*$/,TABLE_ROW=/^\s*│.*│\s*$/;
+function boxTable(texts,start){
+  if(!TABLE_TOP.test(texts[start]||""))return null;
+  const columns=(texts[start].match(/┬/g)||[]).length+1,rows=[];
+  let cells=null,k=start+1,ruled=start;
+  for(;k<texts.length;k++){
+    const line=texts[k];
+    if(TABLE_ROW.test(line)){
+      const parts=line.trim().slice(1,-1).split("│").map(c=>c.trim());
+      if(parts.length!==columns)return rows.length?{rows,end:ruled}:null;
+      cells=cells?cells.map((c,i)=>parts[i]?(c?c+" "+parts[i]:parts[i]):c):parts;
+      continue;
+    }
+    if(!TABLE_RULE.test(line)&&!TABLE_END.test(line))break;
+    if(cells)rows.push(cells);
+    cells=null;ruled=k;
+    if(TABLE_END.test(line))return rows.length?{rows,end:k}:null;
+  }
+  if(cells)rows.push(cells);
+  return rows.length?{rows,end:k-1}:null;
+}
+function tableNode(rows){
+  const table=el("table","screen-table");
+  rows.forEach((cells,i)=>table.append(el("tr","",...cells.map(c=>el(i?"td":"th","",c)))));
+  return el("div","screen-table-wrap",table);
+}
 const BOX_CHARS=/[─━═╌┄┈╍▔▁]/g;
 const BOX_LINE=/^[\s─━═╌┄┈╍▔▁-]*$/;
 // The same joining on coloured runs: the pieces keep their colours, the lines between them go.
@@ -3241,6 +3275,23 @@ function screenLines(raw,name,reading){
   return joinImageLines(joinUrlLines(shown));
 }
 const atBottom=p=>p.scrollTop+p.clientHeight>=p.scrollHeight-40;
+// Where the reader is: the first line in view, its text, its place among the lines and its distance from the top.
+// Rebuilding moves lines (the 2000-line capture slides as output grows, a table or picture changes height above),
+// and Safari has no scroll anchoring, so the same text is put back where it was.
+function readingAnchor(p){
+  const lines=[...p.children],top=p.scrollTop;
+  for(let i=0;i<lines.length;i++){
+    const node=lines[i];
+    if(node.offsetTop+node.offsetHeight>top&&node.textContent.trim())return {text:node.textContent,index:i,shift:node.offsetTop-top};
+  }
+  return null;
+}
+function keepReading(p,anchor){
+  if(!anchor)return;
+  const lines=[...p.children];let best=null;
+  for(let i=0;i<lines.length;i++)if(lines[i].textContent===anchor.text&&(!best||Math.abs(i-anchor.index)<Math.abs(best.i-anchor.index)))best={i,node:lines[i]};
+  if(best)p.scrollTop=best.node.offsetTop-anchor.shift;
+}
 function updateJump(fresh){
   const p=$("pre"),j=$("jump"),away=!atBottom(p);
   j.classList.toggle("on",away);
@@ -3259,15 +3310,18 @@ function updateScreen(s,force){
   const raw=s.preview_ansi??unwrapUrls(s.preview||"");
   // Rebuilding would drop a selection the user is making to copy text; catch up once it is released.
   const selection=getSelection(),selecting=selection&&!selection.isCollapsed&&p.contains(selection.anchorNode);
-  const changed=p.dataset.raw!==raw&&!selecting;
+  const changed=p.dataset.raw!==raw&&!selecting,anchor=changed&&!stick?readingAnchor(p):null;
   if(changed){
     const strips=keptStrips(p);
     p.dataset.raw=raw;p.replaceChildren();
     const lines=screenLines(raw,s.name,!stick);screenImages=[];
     // A session known only from another computer's list has no preview yet: show nothing, not "empty".
     if(!lines.length&&(s.preview!==undefined||s.preview_ansi!==undefined))p.append(el("div","preview-empty",tr("В tmux пока нет текста. Терминал открывается в меню ⋯.")));
-    for(const runs of lines){
-      const line=runs.map(r=>r.text).join("").trimEnd();
+    const texts=lines.map(runs=>runs.map(r=>r.text).join("").trimEnd());
+    for(let k=0;k<lines.length;k++){
+      const table=boxTable(texts,k);
+      if(table){p.append(tableNode(table.rows));k=table.end;continue}
+      const runs=lines[k],line=texts[k];
       // TUI rules (Claude's input box etc.) would wrap into a stack of lines on a phone: draw them as one rule
       const boxN=(line.match(BOX_CHARS)||[]).length;
       if(line.length>=8&&boxN&&BOX_LINE.test(line)){if(!(p.lastChild&&p.lastChild.className==="hr"))p.append(el("div","hr"));continue}
@@ -3297,10 +3351,11 @@ function updateScreen(s,force){
   }
   if(changed)screenEarlier(p,s.name);
   if(stick)p.scrollTop=p.scrollHeight;
+  else if(changed)keepReading(p,anchor);
   updateJump(changed&&!stick);
 }
 
-if(typeof module!=="undefined")module.exports={wrappedUrls,unwrapUrls,joinUrlLines};
+if(typeof module!=="undefined")module.exports={wrappedUrls,unwrapUrls,joinUrlLines,boxTable};
 // The panel's look, per browser: dark (the default), one of the other themes, or whatever the system uses. The
 // page's head sets the same attribute before the styles load, so a light page never flashes dark. Bundled before
 // app.js. `light` marks a theme drawn on a light page: agent output is recoloured for it (screenRgb).
@@ -4035,17 +4090,46 @@ function commandOf(line){
   const value=line.trim().replace(/^(\$|!|>)\s*/,"");
   return value&&!value.startsWith("#")?value:"";
 }
+const TEXT_FENCE=/^(text|txt|plain|plaintext|markdown|md|message|email)$/i;
+const looksLikeCommand=line=>{const v=line.trim();return /^[$!]\s*\S/.test(v)||v.startsWith("#")||COMMANDS.test(v+" ")};
+// "!" is Claude Code's own shell mode: such a command can be run in the session itself, its output then part of
+// the conversation. "!=" and "!!" are not commands.
+const bangOf=line=>/^\s*![^!=\s]/.test(line)||/^\s*!\s+\S/.test(line);
+// Text the agent offers for pasting, without the Markdown marks around words: bold, italics, code, links.
+// Pure for tests.
+function plainText(text){
+  return String(text||"").split("\n").map(line=>line
+    .replace(/\*\*(.+?)\*\*|__(.+?)__/g,(_,a,b)=>a??b)
+    .replace(/(^|[^\w*])\*(?!\s)([^*\n]+?)\*(?!\w)/g,"$1$2")
+    .replace(/(^|[^\w])_(?!\s)([^_\n]+?)_(?!\w)/g,"$1$2")
+    .replace(/`([^`\n]+)`/g,"$1")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,"$1 ($2)")).join("\n").trim();
+}
 // What a text names, in order and each once: {kind:"command"|"path", value}. Pure for tests.
 function answerRefs(text,limit=12){
   const found=[],seen=new Set();
-  const add=(kind,value)=>{value=value.trim();if(value&&value.length<=1000&&!seen.has(kind+value)){seen.add(kind+value);found.push({kind,value})}};
+  const add=(kind,value,bang=false)=>{
+    value=value.trim();
+    const max=kind==="text"?4000:1000,known=found.find(item=>item.kind===kind&&item.value===value);
+    if(known){if(bang)known.bang=true;return}
+    if(value&&value.length<=max&&!seen.has(kind+value)){seen.add(kind+value);found.push(bang?{kind,value,bang}:{kind,value})}
+  };
   let rest=String(text||"").replace(/```([^\n`]*)\n([\s\S]*?)```/g,(block,lang,body)=>{
-    if(SHELL_FENCE.test(lang.trim()))for(const line of body.split("\n"))add("command",commandOf(line));
+    lang=lang.trim();
+    const lines=body.split("\n").filter(line=>line.trim());
+    // A block without a language is a command only when every line looks like one; otherwise it is text to paste.
+    if(SHELL_FENCE.test(lang)&&(lang||lines.every(looksLikeCommand)))for(const line of lines)add("command",commandOf(line),bangOf(line));
+    else if(!lang||TEXT_FENCE.test(lang))add("text",/^(markdown|md)$/i.test(lang)?plainText(body):body.replace(/^\n+|\s+$/g,""));
     return "\n";
   });
+  // A quoted block is text offered as it stands; a line that starts with "!" is a command for Claude's shell mode.
+  rest=rest.replace(/(?:^[ \t]*>[^\n]*(?:\n|$))+/gm,block=>{
+    add("text",plainText(block.split("\n").map(line=>line.replace(/^\s*>\s?/,"")).join("\n")));
+    return "\n";
+  }).replace(/^[ \t]*!(?![!=])[ \t]*([^\n]+)$/gm,(line,value)=>{add("command",value.replace(/^`|`$/g,""),true);return ""});
   rest=rest.replace(/`([^`\n]+)`/g,(code,value)=>{
     value=value.trim();
-    if(value.startsWith("!"))add("command",value.slice(1));
+    if(value.startsWith("!"))add("command",value.slice(1),true);
     else if(looksLikePath(value))add("path",value.replace(/[.,;:]$/,""));
     else if(COMMANDS.test(value+" "))add("command",value);
     return " ";
@@ -4061,7 +4145,7 @@ function answerRefs(text,limit=12){
   return found.slice(0,limit);
 }
 const isFolder=value=>value.endsWith("/")||!HAS_EXT.test(value.split("/").pop());
-const refLabel=item=>item.kind==="command"?item.value:(isFolder(item.value)?item.value.replace(/\/+$/,"").split("/").pop()+"/":item.value.split("/").pop());
+const refLabel=item=>item.kind==="text"?item.value.split("\n")[0].slice(0,40)+(item.value.length>40?"…":""):item.kind==="command"?item.value:(isFolder(item.value)?item.value.replace(/\/+$/,"").split("/").pop()+"/":item.value.split("/").pop());
 // The agent's turns after the person's last message: the answer now on screen.
 function lastAnswer(turns){
   const list=Array.isArray(turns)?turns:[];
@@ -4076,7 +4160,8 @@ function showRefs(key,turns){
   if(sig===refs.sig&&!box.hidden===Boolean(items.length))return;
   Object.assign(refs,{key,sig,items});
   box.replaceChildren(...items.map(item=>{
-    const chip=el("button","ref-chip",svgIcon(item.kind==="command"?"terminal":isFolder(item.value)?"folder":"file"),el("span","",refLabel(item)));
+    const icon=item.kind==="text"?"copy":item.kind==="command"?"terminal":isFolder(item.value)?"folder":"file";
+    const chip=el("button","ref-chip",svgIcon(icon),el("span","",refLabel(item)));
     chip.type="button";chip.title=item.value;chip.onclick=()=>openRef(item);
     return chip;
   }));
@@ -4087,8 +4172,10 @@ function openRef(item){
   refs.item=item;
   const s=cur(),windows=s?.runtime==="windows",folder=item.kind==="path"&&isFolder(item.value);
   $("ref_value").textContent=item.value;
-  $("ref_title").textContent=tr(item.kind==="command"?"Команда":folder?"Папка":"Файл");
-  const actions=[btn(tr("Копировать"),"",()=>{copyText(item.value);$("ref_dlg").close()})];
+  $("ref_title").textContent=tr(item.kind==="text"?"Текст":item.kind==="command"?"Команда":folder?"Папка":"Файл");
+  const actions=[btn(tr("Копировать"),item.kind==="text"?"pri":"",()=>{copyText(item.value);$("ref_dlg").close()})];
+  // Claude's shell mode runs it in the session itself, in Windows too; the person sees it as their own message.
+  if(item.kind==="command"&&item.bang&&s?.agent==="claude")actions.push(btn(tr("Выполнить в Claude"),"pri",()=>{$("ref_dlg").close();post("/api/send",{name:s.name,text:"!"+item.value})}));
   if(item.kind==="command"&&!windows)actions.push(btn(tr("Запустить в новом терминале"),"pri",()=>{$("ref_dlg").close();runInTerminal(item.value)}));
   if(item.kind==="path"&&!windows)actions.push(folder?btn(tr("Открыть папку"),"pri",()=>{$("ref_dlg").close();openRefFolder(item.value)})
     :btn(tr(isMarkdown(item.value)?"Открыть":"Скачать"),"pri",()=>{$("ref_dlg").close();isMarkdown(item.value)?openScreenFile(item.value):downloadFile(active,item.value)}));
@@ -4165,7 +4252,7 @@ async function runInTerminal(command){
   }catch(e){toast(e.message)}
 }
 
-if(typeof module!=="undefined")module.exports={answerRefs,lastAnswer,cutLinks,firstLinkProvider};
+if(typeof module!=="undefined")module.exports={answerRefs,lastAnswer,plainText,cutLinks,firstLinkProvider};
 // The next step Claude Code suggests in its empty input box (dim text after the prompt mark, gone once
 // anything is typed) as a button that sends it. Bundled before app.js.
 const suggestion={name:"",text:""};
