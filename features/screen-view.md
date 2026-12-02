@@ -20,6 +20,11 @@ The Screen view is the default on phones. Measured on real captures (Claude Code
 - A `!` command (line, inline code or shell fence) can be run in the Claude session itself: Claude Code's
   shell mode, also in Windows. Checked on a real Claude Code: a pasted `!cmd` enters shell mode.
 
+## Done (2.3.7)
+- Live screen (item 1 below, without the near listener and without adaptive polling for older computers:
+  they keep the list). Measured on a working Claude Code: a frame every ~0.11 s, ~2.8 KB per frame, against
+  224 KB every 2.5 s before.
+
 ## Next, in order
 1. **Live screen.** `/api/screen_stream` (SSE) per watched session: `tmux -C attach -f read-only,ignore-size`
    only as a dirty signal (never resizes the pane), 40–60 ms coalescing with a deadline, one

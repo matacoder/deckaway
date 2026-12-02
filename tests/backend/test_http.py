@@ -4,11 +4,14 @@ import http.client
 import json
 import os
 import socket
+import subprocess
 import threading
 from urllib.parse import urlencode
 from unittest.mock import Mock, patch
 
 from support import PanelCase, require_crypto
+
+REAL_RUN, REAL_POPEN = subprocess.run, subprocess.Popen  # before the panel case blocks them
 
 
 class HTTPTests(PanelCase):
@@ -54,6 +57,39 @@ class HTTPTests(PanelCase):
         self.panel.board_payload.assert_called_with('ru', False)
         status, _, _ = self.request('GET', '/api/board')
         self.assertNotEqual(status, 200)
+
+    def test_the_live_screen_streams_a_real_session_to_a_signed_in_page_only(self):
+        import shutil
+        import time
+        import uuid
+        if not shutil.which("tmux"):
+            self.skipTest("tmux is not installed")
+        self.enterContext(patch.object(subprocess, "run", REAL_RUN))
+        self.enterContext(patch.object(subprocess, "Popen", REAL_POPEN))
+        command = ["tmux", "-L", "deck-http-" + uuid.uuid4().hex[:8]]
+        self.enterContext(patch.object(self.panel, "TMUX_COMMAND", command))
+        subprocess.run([*command, "-f", "/dev/null", "new-session", "-d", "-s", "cc-live", "-x", "100", "-y", "20",
+                        "echo first; read line; echo \"got $line\"; sleep 30"], check=True)
+        self.addCleanup(subprocess.run, [*command, "kill-server"], capture_output=True)
+        self.assertNotEqual(self.request("GET", "/api/screen_stream?name=live")[0], 200)
+        cookie = self.login()
+        self.assertEqual(self.request("GET", "/api/screen_stream?name=nope", headers={"Cookie": cookie})[0], 404)
+        link = socket.create_connection(self.server.server_address, timeout=5)
+        self.addCleanup(link.close)
+        link.sendall(f"GET /api/screen_stream?name=live HTTP/1.1\r\nHost: x\r\nCookie: {cookie}\r\n\r\n".encode())
+        got, deadline = b"", time.monotonic() + 5
+        while b"first" not in got and time.monotonic() < deadline:
+            got += link.recv(65536)
+        self.assertTrue(got.startswith(b"HTTP/1.1 200"))
+        self.assertIn(b"text/event-stream", got)
+        self.assertIn(b"event: full", got)
+        subprocess.run([*command, "send-keys", "-t", "=cc-live:", "hello", "Enter"], check=True)
+        started = time.monotonic()
+        while b"got hello" not in got and time.monotonic() < deadline + 5:
+            got += link.recv(65536)
+        self.assertIn(b"event: patch", got)
+        self.assertIn(b"got hello", got)
+        self.assertLess(time.monotonic() - started, 1.5)  # the control client's signal, not a slow poll
 
     def test_panel_gzip_is_negotiated_and_matches_the_localized_identity_copy(self):
         import gzip

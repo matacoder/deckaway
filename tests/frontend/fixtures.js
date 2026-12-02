@@ -71,7 +71,7 @@ const test = base.extend({
       lmstudio:{available:true,profiles:[],discovery:{phase:"idle",results:[]}},lmActions:[],newSessions:[],updates: [], updateError: null, kimiConfig: {configured: false, model: "k3"}, kimiSaves: [],
       telegramConfig:{available:true,configured:false,paired:false,enabled:true},telegramSaves:[],
       board: {}, boardRequests: [], quiets: [],
-      sessionRequests: [], sessionGate: null, sessionCaptured: false, authExpired: false,
+      sessionRequests: [], screenStream: null, streamRequests: [], sessionGate: null, sessionCaptured: false, authExpired: false,
       async open({ active = 'tmux', mode = 'screen', width, height } = {}) {
         if (width) await page.setViewportSize({ width, height: height || 844 });
         await page.addInitScript(({ active, mode }) => {
@@ -224,6 +224,10 @@ const test = base.extend({
           app.quiets.push(name);app.board[name] = { ...(app.board[name] || {}), quiet };
           return json({ ok: true, name, quiet });
         }
+        case '/api/screen_stream':
+          app.streamRequests.push(url.searchParams.get('name'));
+          if (app.screenStream === null) return json({ error: 'session not found' }, 404);
+          return route.fulfill({ contentType: 'text/event-stream', body: app.screenStream });
         case '/api/board': app.boardRequests.push(url.search);return json({ sessions: app.sessions.map(({ preview, preview_ansi, ...s }) => ({ ...s, ...(app.board[s.name] || {}) })), digests: false });
         default: return route.fulfill({ status: 404, body: 'Not found' });
       }

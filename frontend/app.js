@@ -443,7 +443,7 @@ function show(){
   if(s&&m==="term"){const f=frameFor(active);f.classList.add("on");f.inert=isLocal(s)&&!s.running;if(!isMobile()&&!isTouch()&&!f.inert&&!typingOutside())setTimeout(()=>{try{if(typingOutside())return;f.contentWindow.focus();if(!f.dataset.crossOrigin&&f.contentWindow.term)f.contentWindow.term.focus()}catch(e){}},30)}
   if(s&&m==="screen")updateScreen(s,true);
   $("b_mode").setAttribute("aria-pressed",String(!!s&&m==="term"));
-  fitKeyRow();syncProject();searchSession();
+  fitKeyRow();syncProject();searchSession();watchLive();
 }
 function reconnectTerminal(){
   if(!active)return;
@@ -519,7 +519,7 @@ async function loadSessions(){
   const requested=active;
   try{
     const revision=previewCache.get(requested)?.preview_revision;
-    const preview=requested?"?preview="+encodeURIComponent(requested)+(revision?"&preview_revision="+encodeURIComponent(revision):""):"";
+    const preview=requested&&!liveCarries(requested)?"?preview="+encodeURIComponent(requested)+(revision?"&preview_revision="+encodeURIComponent(revision):""):"";
     const{sessions:list,host}=await api("/api/sessions"+preview);
     if(!Array.isArray(list))throw new OfflineError(tr("Панель вернула неожиданный ответ"));
     const hostChanged=host&&JSON.stringify(host)!==JSON.stringify(currentHost);

@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.7
+
+- Screen view is live: the computer sends the open session's screen as it changes (about ten times a second while an agent works) instead of the page asking every 2.5 s, and only the lines that changed. The agent's window is never resized for it. A computer on an earlier version keeps the old way.
+
 ## 2.3.6
 
 - Screen view: tables an agent draws in box lines are shown as tables that fit a phone, also while they are still being written.

@@ -4287,6 +4287,8 @@ class Handler(BaseHTTPRequestHandler):
             preview_name = parse_qs(parsed.query).get("preview", [None])[0]
             revision = parse_qs(parsed.query).get("preview_revision", [None])[0]
             return self.send_json(200, {"sessions": list_sessions(preview_name, revision), "host": host_capabilities()})
+        if parsed.path == "/api/screen_stream":
+            return self.screen_stream(parse_qs(parsed.query).get("name", [""])[0])
         if parsed.path == "/api/board":
             # Through a gateway the page's language cookie stays behind, so the page names it.
             query = parse_qs(parsed.query)
@@ -4536,6 +4538,26 @@ class Handler(BaseHTTPRequestHandler):
             response_headers=response_headers,
         )
 
+    def screen_stream(self, name):
+        if not session_exists(name):
+            return self.send_json(404, {"error": "session not found"})
+        from integrations import screen_stream
+        screen_stream.serve(self, TMUX_COMMAND, f"={PREFIX}{name}:", TMUX_PROCESS, control=not NATIVE_WINDOWS)
+
+    def proxy_screen_stream(self, identity, path):
+        """A computer's live screen, passed through as it comes (never through the request slots)."""
+        from integrations import screen_stream
+        self.close_connection = True
+        backend, origin, cookie = remote_decks.terminal_socket(identity, self.language())
+        try:
+            request = (f'GET {path} HTTP/1.1\r\nHost: {urlsplit(origin).netloc}\r\nOrigin: {origin}\r\n'
+                       f'Cookie: {cookie}\r\nAccept: text/event-stream\r\nConnection: close\r\n\r\n').encode('latin-1')
+            refused = screen_stream.relay(self.connection, backend, request)
+        finally:
+            backend.close()
+        if refused:
+            return self.send_json(refused[0] if 400 <= refused[0] < 600 else 502, {'error': 'screen stream unavailable'})
+
     def proxy_deck(self):
         match = re.match(r'^/deck/([0-9a-f]{24})(/.*)$', self.path)
         if not match:
@@ -4551,6 +4573,8 @@ class Handler(BaseHTTPRequestHandler):
                 if self.command != 'GET' or not path.startswith('/t/'):
                     raise ValueError('Only terminal WebSocket upgrades are supported')
                 return self.proxy_remote_terminal(identity, path)
+            if self.command == 'GET' and urlsplit(path).path == '/api/screen_stream':
+                return self.proxy_screen_stream(identity, path)
             if self.command == 'GET' and path.startswith('/t') and network_settings.get().get('isolate_terminals'):
                 # Never render a remote terminal page on the gateway origin while isolation is on.
                 return self.redirect(f'/deck/{identity}/c/{terminal_capability(identity)}{path}')

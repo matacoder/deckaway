@@ -6,6 +6,7 @@ async function computer(app,page,{reachable=true,initiallyEnabled=true}={}){
  await page.route('**/api/decks',r=>r.fulfill({json:{decks:[{id:DECK,name:'Mac',url:'http://100.64.0.2:8790'}],discovery:{phase:'idle',results:[]}}}));
  await page.route('**/deck/'+DECK+'/api/**',r=>{
   const path=new URL(r.request().url()).pathname;
+  if(path.endsWith('/screen_stream'))return r.fulfill({status:404,body:'Not found'});
   if(path.endsWith('/near'))return r.fulfill({json:{near:enabled,address:enabled?ORIGIN:''}});
   if(path.endsWith('/near_save')){const data=r.request().postDataJSON();saves.push(data);enabled=data.enabled;return r.fulfill({json:{ok:true}})}
   if(path.endsWith('/near_link')){links.push(r.request().postDataJSON());return r.fulfill({json:{url:LINK}})}

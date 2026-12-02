@@ -28,7 +28,7 @@ test('local folder actions use the current session and never execute a path as a
 test('direct computer link requests one-use access for the selected computer',async({app,page})=>{
  const id='b'.repeat(24),requests=[];
  await page.route('**/api/decks',r=>r.fulfill({json:{decks:[{id,name:'Other computer',url:'http://100.64.0.2:8790'}],discovery:{phase:'idle',results:[]}}}));
- await page.route('**/deck/'+id+'/api/**',r=>r.fulfill({json:{sessions:app.sessions,machines:[],prompts:[],profiles:[],windows:{available:false}}}));
+ await page.route('**/deck/'+id+'/api/**',r=>r.request().url().includes('/api/screen_stream')?r.fulfill({status:404,json:{error:'not found'}}):r.fulfill({json:{sessions:app.sessions,machines:[],prompts:[],profiles:[],windows:{available:false}}}));
  await page.route('**/api/decks_direct',r=>{requests.push(r.request().postDataJSON());return r.fulfill({json:{url:'http://100.64.0.2:8790/direct#one-use-test'}})});
  await page.addInitScript(()=>{window.directOpened=[];window.open=()=>({opener:window,location:{replace:url=>window.directOpened.push(url)},close(){}})});
  await app.open({width:1280});await page.locator('#deck_select').selectOption(id);await expect(page.locator('#deck_direct')).toBeVisible();await page.locator('#deck_direct').click();

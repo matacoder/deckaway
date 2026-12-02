@@ -73,6 +73,7 @@ test('a remote session uses the Docker settings of its execution computer',async
   await page.route('https://panel.test/api/containers',route=>route.fulfill({json:catalog('')}));
   await page.route('https://panel.test'+routePrefix+'/api/**',route=>{
     const path=new URL(route.request().url()).pathname.slice(routePrefix.length);
+    if(path==='/api/screen_stream')return route.fulfill({status:404,json:{error:'not found'}});
     if(path==='/api/containers')return route.fulfill({json:catalog(RED,[{id:RED,name:'Remote Docker',host:true,available:false}])});
     if(path==='/api/sessions')return route.fulfill({json:{sessions:app.sessions}});
     if(path==='/api/lmstudio')return route.fulfill({json:app.lmstudio});

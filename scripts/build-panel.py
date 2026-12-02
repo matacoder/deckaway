@@ -51,6 +51,7 @@ SCRIPTS = (
     "providers.js",
     "here.js",
     "remember.js",
+    "live.js",
     "richpaste.js",
     "copytext.js",
     "voice-audio.js",
