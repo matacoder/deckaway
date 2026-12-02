@@ -1307,6 +1307,7 @@
     "Включить": "Attiva",
     "Сохраняю…": "Salvataggio…",
     "Проверяю Tailscale…": "Controllo Tailscale…",
-    "Получаю сертификат через Tailscale, первый раз до минуты…": "Ottengo un certificato tramite Tailscale, la prima volta fino a un minuto…"
+    "Получаю сертификат через Tailscale, первый раз до минуты…": "Ottengo un certificato tramite Tailscale, la prima volta fino a un minuto…",
+    "Здесь пока нет папок": "Ancora nessuna cartella qui"
   }
 }

@@ -1166,18 +1166,24 @@ def resolve_path(d, name):
     if not isinstance(project, str) or not PROJ_RE.fullmatch(project) or ".." in project or project.endswith(".worktrees"):
         raise ValueError("неверное имя проекта")
     path = os.path.join(project_directory.get(), project)
-    git = (d.get("git") or "").strip()
-    if git and not os.path.exists(path):
-        if not GIT_RE.match(git):
-            raise ValueError("неверный git URL")
-        r = subprocess.run(["git", "clone", "--", git, path], capture_output=True, text=True, timeout=300,
-                           env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, input="")
-        if r.returncode:
-            raise ValueError("git clone: " + r.stderr.strip()[-500:])
+    clone_into(d.get("git"), path)
     os.makedirs(path, exist_ok=True)
     if d.get("worktree"):
         path = add_worktree(path, project, name, (d.get("branch") or name).strip())
     return path
+
+
+def clone_into(git, path):
+    """A repository picked in the new-session form is cloned into its folder unless that folder is already there."""
+    git = (git or "").strip() if isinstance(git, str) else ""
+    if not git or os.path.exists(path):
+        return
+    if not GIT_RE.match(git):
+        raise ValueError("неверный git URL")
+    r = subprocess.run(["git", "clone", "--", git, path], capture_output=True, text=True, timeout=300,
+                       env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, input="")
+    if r.returncode:
+        raise ValueError("git clone: " + r.stderr.strip()[-500:])
 
 
 def create_session(name, path, agent, skip, sid=None, command=None, source=None):
@@ -1262,8 +1268,12 @@ def new_windows_session(d, name, agent, sid=None):
         raise ValueError('This model source is not compatible with the selected Windows agent')
     local_leader_skill(agent, 'windows')
     service = windows_service()
-    path = (resolve_path(d, name) if NATIVE_WINDOWS and not d.get('windows_path')
-            else service.folder(d.get('windows_path')))
+    if NATIVE_WINDOWS and not d.get('windows_path'):
+        path = resolve_path(d, name)
+    else:
+        # WSL's git clones into the Windows folder (/mnt/<drive>/...) before it is made empty.
+        clone_into(d.get('git'), service.folder(d.get('windows_path'), create=False))
+        path = service.folder(d.get('windows_path'))
     skip = bool(d.get('skip')) and agent not in ('shell', 'pi')
     sid = sid or (str(uuid.uuid4()) if agent in ('claude', 'pi') else None)
     guard = _local_switch_lock if selected and selected.get('kind') == 'lmstudio' else nullcontext()
@@ -2068,7 +2078,9 @@ def run_in_session(name, command):
     """(Re)create a utility session in $HOME and run a command in it."""
     if session_exists(name):
         kill_terminal_session(name)
-    create_session(name, os.path.expanduser("~"), "shell", False, command=command)
+    # The typed line goes away once it runs: a Windows command is a screenful of base64 that would bury the output.
+    create_session(name, os.path.expanduser("~"), "shell", False,
+                   command=command if NATIVE_WINDOWS else "clear; " + command)
 
 
 def action_agent_install(d):

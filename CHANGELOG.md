@@ -2,6 +2,11 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.4
+
+- New session in Windows: the projects folder list is shown even when the folder is empty, and GitHub repositories are offered as in Linux; a picked repository is cloned into the Windows projects folder.
+- Installing an agent in Windows shows what it does instead of a screen of encoded command, and downloads without PowerShell 5.1's slow progress bar.
+
 ## 2.3.3
 
 - Direct terminal: turning the switch on answers at once instead of waiting for the first certificate (which could outlast the gateway and leave the row showing "Off"). The row says what the computer is doing — saving, checking Tailscale, getting the certificate — and updates by itself until the address or an error appears.

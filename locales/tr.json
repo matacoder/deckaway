@@ -1307,6 +1307,7 @@
     "Включить": "Aç",
     "Сохраняю…": "Kaydediliyor…",
     "Проверяю Tailscale…": "Tailscale denetleniyor…",
-    "Получаю сертификат через Tailscale, первый раз до минуты…": "Tailscale üzerinden sertifika alınıyor, ilk seferde bir dakikaya kadar…"
+    "Получаю сертификат через Tailscale, первый раз до минуты…": "Tailscale üzerinden sertifika alınıyor, ilk seferde bir dakikaya kadar…",
+    "Здесь пока нет папок": "Burada henüz klasör yok"
   }
 }

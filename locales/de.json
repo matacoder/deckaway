@@ -1307,6 +1307,7 @@
     "Включить": "Einschalten",
     "Сохраняю…": "Wird gespeichert…",
     "Проверяю Tailscale…": "Tailscale wird geprüft…",
-    "Получаю сертификат через Tailscale, первый раз до минуты…": "Zertifikat wird über Tailscale abgerufen, beim ersten Mal bis zu einer Minute…"
+    "Получаю сертификат через Tailscale, первый раз до минуты…": "Zertifikat wird über Tailscale abgerufen, beim ersten Mal bis zu einer Minute…",
+    "Здесь пока нет папок": "Hier gibt es noch keine Ordner"
   }
 }

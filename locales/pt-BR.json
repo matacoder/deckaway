@@ -1307,6 +1307,7 @@
     "Включить": "Ligar",
     "Сохраняю…": "Salvando…",
     "Проверяю Tailscale…": "Verificando o Tailscale…",
-    "Получаю сертификат через Tailscale, первый раз до минуты…": "Obtendo um certificado pelo Tailscale; na primeira vez, até um minuto…"
+    "Получаю сертификат через Tailscale, первый раз до минуты…": "Obtendo um certificado pelo Tailscale; na primeira vez, até um minuto…",
+    "Здесь пока нет папок": "Ainda não há pastas aqui"
   }
 }

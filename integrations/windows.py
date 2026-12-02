@@ -263,6 +263,10 @@ def install_script(agent, folder):
     body, label = INSTALLERS[agent]
     done = f"Write-Host ''; Write-Host '✅ {label} установлен/обновлён в Windows. Сессию можно закрыть.'"
     return '; '.join([
+        # PowerShell 5.1 draws download progress so slowly that a download takes minutes, and in tmux the bar
+        # is not even seen: the pane would show nothing but the typed command.
+        "$ProgressPreference = 'SilentlyContinue'",
+        f"Write-Host 'Устанавливаю {label} в Windows, это может занять пару минут…'",
         FRESH_PATH,
         'Set-Location -LiteralPath ' + quote(folder),
         "$ErrorActionPreference = 'Stop'",
@@ -489,13 +493,14 @@ class Windows:
         if response.get('ready') is not True:
             raise ValueError('The Windows local worker relay locator could not be stored')
 
-    def folder(self, text):
+    def folder(self, text, create=True):
         """A folder for a new session on any mounted Windows drive, made if missing."""
         status = self.status()
         if not status.get('ready'):
             raise ValueError(f"PowerShell is unavailable: {status.get('error') or 'Windows is unavailable'}")
         path = valid_folder(to_linux(text))
-        os.makedirs(path, exist_ok=True)
+        if create:
+            os.makedirs(path, exist_ok=True)
         return path
 
     def projects_dir(self, saved=None, create=True):

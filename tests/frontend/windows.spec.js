@@ -43,7 +43,7 @@ test('a new session can run its agent in Windows, in dev folder with recent proj
   await page.locator('#n_runtime [data-runtime="wsl"]').click();
   await expect(page.locator('#n_proj')).toBeVisible();
   await page.locator('#n_runtime [data-runtime="windows"]').click();
-  // Git, GitHub and the WSL project input stay hidden; Windows gets its own folder field and recent projects list.
+  // The git field and the WSL project input stay hidden; Windows gets its own folder field and recent projects list.
   await expect(page.locator('#n_proj')).toBeHidden();
   await expect(page.locator('#n_adv')).toBeHidden();
   await expect(page.locator('#n_folders')).toBeVisible();
@@ -124,4 +124,26 @@ test('unavailable Windows explains the failure without an endless folder skeleto
  await app.open();await page.evaluate(()=>openNew());
  await expect(page.locator('#n_win_hint')).toContainText('PowerShell unavailable');
  await expect(page.locator('#n_folders')).toBeHidden();
+});
+
+test('a Windows session shows an empty projects folder and clones a GitHub repository into it', async ({ app, page }) => {
+  await windowsComputer(page, READY, []);
+  await page.route('https://panel.test/api/github/status', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ connected: true, login: 'me' }) }));
+  await page.route('https://panel.test/api/github/repos*', route => route.fulfill({ contentType: 'application/json',
+    body: JSON.stringify({ repos: [{ full_name: 'me/deckaway', description: '', private: false, pushed_at: '2026-12-01T00:00:00Z' }] }) }));
+  const sent = [];
+  await page.route('https://panel.test/api/new', route => { sent.push(route.request().postDataJSON()); return route.fulfill({ contentType: 'application/json', body: JSON.stringify({ name: 'deckaway' }) }) });
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openNew());
+  await expect(page.locator('#n_runtime [data-runtime="windows"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#n_folders')).toBeVisible();
+  await expect(page.locator('#n_folders_list')).toContainText('Здесь пока нет папок');
+  if (process.env.SHOT_DIR) await page.screenshot({ path: process.env.SHOT_DIR + '/windows-new-session.png', fullPage: true });
+  await expect(page.locator('#gh')).toBeVisible();
+  await page.locator('#gh_list .repo').first().click();
+  await expect(page.locator('#n_winpath')).toHaveValue('C:\\Users\\me\\dev\\deckaway');
+  await expect(page.locator('#n_name')).toHaveValue('deckaway');
+  await page.locator('#n_go').click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ runtime: 'windows', windows_path: 'C:\\Users\\me\\dev\\deckaway', git: 'https://github.com/me/deckaway.git' });
 });

@@ -34,7 +34,8 @@ function renderProjectFolders(){
   const store=win?windowsFolders:projectFolders;
   const pending=store.deck!==(win?(selectedDeck||""):selectedDeck);
   if(pending){store.list=[];store.root="";store.error=""}
-  box.hidden=!pending&&!store.list.length&&!store.error;
+  // An empty Windows projects folder is still shown: a missing block reads as a missing feature.
+  box.hidden=!win&&!pending&&!store.list.length&&!store.error;
   if(box.hidden)return;
   const list=$("n_folders_list");
   box.setAttribute("aria-busy",String(pending));
@@ -61,7 +62,7 @@ function renderProjectFolders(){
     row.onclick=()=>win?pickWindowsFolder(f):pickProjectFolder(f.name);
     return row;
   }));
-  if(!found.length)list.append(el("div","hint",tr("Ничего не найдено")));
+  if(!found.length)list.append(el("div","hint",tr(store.list.length?"Ничего не найдено":"Здесь пока нет папок")));
 }
 function pickProjectFolder(name){
   $("n_proj").value=name;
@@ -73,6 +74,7 @@ function pickProjectFolder(name){
 function pickWindowsFolder(folder){
   const fullPath=folder.path||windowsFolder(folder.name);
   $("n_winpath").value=fullPath;
+  if($("n_git").value){$("n_git").value="";renderAdvanced();if($("gh_list"))renderRepos()}
   if(!$("n_name").value||$("n_name").dataset.auto){$("n_name").value=folder.name.replace(/[^A-Za-z0-9_-]/g,"-").slice(0,32);$("n_name").dataset.auto="1"}
   renderProjectFolders();renderNewRuntime();
 }

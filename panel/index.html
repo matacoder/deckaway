@@ -279,7 +279,7 @@ body.is-codex .question-key{display:inline-flex!important;align-items:center;jus
 /* A session in Windows: its folder is a Windows one; git, GitHub, models and containers belong to WSL. */
 #n_win_row{display:none;margin-top:10px}
 .windows-run #n_win_row{display:block}
-.windows-run #n_proj_box,.windows-run #gh,.windows-run #n_adv,.windows-run #n_containers_row{display:none!important}
+.windows-run #n_proj_box,.windows-run #n_adv,.windows-run #n_containers_row{display:none!important}
 .win-agents-list{display:flex;flex-direction:column;gap:8px;margin-top:8px}
 .win-agent-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border:1px solid var(--border);border-radius:var(--r-sm);background:var(--bg2)}
 .win-agent-meta{display:flex;align-items:center;gap:8px;min-width:0}
@@ -5017,7 +5017,8 @@ function renderProjectFolders(){
   const store=win?windowsFolders:projectFolders;
   const pending=store.deck!==(win?(selectedDeck||""):selectedDeck);
   if(pending){store.list=[];store.root="";store.error=""}
-  box.hidden=!pending&&!store.list.length&&!store.error;
+  // An empty Windows projects folder is still shown: a missing block reads as a missing feature.
+  box.hidden=!win&&!pending&&!store.list.length&&!store.error;
   if(box.hidden)return;
   const list=$("n_folders_list");
   box.setAttribute("aria-busy",String(pending));
@@ -5044,7 +5045,7 @@ function renderProjectFolders(){
     row.onclick=()=>win?pickWindowsFolder(f):pickProjectFolder(f.name);
     return row;
   }));
-  if(!found.length)list.append(el("div","hint",tr("Ничего не найдено")));
+  if(!found.length)list.append(el("div","hint",tr(store.list.length?"Ничего не найдено":"Здесь пока нет папок")));
 }
 function pickProjectFolder(name){
   $("n_proj").value=name;
@@ -5056,6 +5057,7 @@ function pickProjectFolder(name){
 function pickWindowsFolder(folder){
   const fullPath=folder.path||windowsFolder(folder.name);
   $("n_winpath").value=fullPath;
+  if($("n_git").value){$("n_git").value="";renderAdvanced();if($("gh_list"))renderRepos()}
   if(!$("n_name").value||$("n_name").dataset.auto){$("n_name").value=folder.name.replace(/[^A-Za-z0-9_-]/g,"-").slice(0,32);$("n_name").dataset.auto="1"}
   renderProjectFolders();renderNewRuntime();
 }
@@ -9938,6 +9940,8 @@ function renderRepos(){
 function pickRepo(r){
   const repo=r.full_name.split("/")[1];
   $("n_git").value="https://github.com/"+r.full_name+".git";$("n_proj").value=repo;renderAdvanced();
+  // A Windows session clones into the Windows projects folder (the computer's WSL git does it).
+  if($("dlg").classList.contains("windows-run")&&windowsFolder(repo)){$("n_winpath").value=windowsFolder(repo);renderProjectFolders()}
   if(!$("n_name").value||$("n_name").dataset.auto){$("n_name").value=repo.replace(/[^A-Za-z0-9_-]/g,"-").slice(0,32);$("n_name").dataset.auto="1"}
   renderRepos();
 }

@@ -65,6 +65,7 @@ class WindowsTests(unittest.TestCase):
 
     def test_windows_install_and_login_scripts_cover_claude_codex_and_antigravity(self):
         agy_install = windows.install_script('antigravity', 'C:\\Users\\me')
+        self.assertTrue(agy_install.startswith("$ProgressPreference = 'SilentlyContinue'; Write-Host 'Устанавливаю Antigravity CLI"))
         self.assertIn('https://antigravity.google/cli/install.ps1', agy_install)
         self.assertIn('agy\\bin\\agy.exe', agy_install)
         self.assertIn('https://claude.ai/install.ps1', windows.install_script('claude', 'C:\\Users\\me'))
@@ -239,13 +240,40 @@ class PanelWindowsTests(PanelCase):
         with patch.object(self.panel.uuid, 'uuid4', return_value=SID):
             self.assertEqual(self.panel.action_new({'name': 'win', 'agent': 'claude', 'runtime': 'windows',
                                                     'windows_path': 'C:\\Users\\me\\win11', 'skip': True}), {'name': 'win'})
-        service.folder.assert_called_once_with('C:\\Users\\me\\win11')
+        service.folder.assert_called_with('C:\\Users\\me\\win11')
         self.panel.create_session.assert_called_once_with('win', '/mnt/c/Users/me/win11', 'claude', True, SID,
                                                           f'start claude /mnt/c/Users/me/win11 {SID} False True')
         self.panel.tmux.assert_called_with('set-option', '-t', '=cc-win:', '@cc_runtime', 'windows')
         for wrong in ({'agent': 'kimi'}, {'agent': 'claude', 'source': {'kind': 'kimi'}}):
             with self.assertRaises(ValueError):
                 self.panel.action_new({'name': 'win2', 'runtime': 'windows', 'windows_path': 'C:\\x', **wrong})
+
+    def test_a_repository_picked_for_windows_is_cloned_into_its_windows_folder_once(self):
+        service = self.windows()
+        service.folder.side_effect = lambda path, create=True: '/mnt/c/Users/me/dev/app'
+        self.panel.create_session = Mock()
+        self.panel.tmux = Mock(return_value='')
+        self.panel.session_exists = Mock(return_value=False)
+        git = 'https://github.com/me/app.git'
+        with patch.object(self.panel.subprocess, 'run', return_value=Mock(returncode=0, stderr='')) as run, \
+             patch.object(self.panel.os.path, 'exists', return_value=False):
+            self.panel.action_new({'name': 'app', 'agent': 'claude', 'runtime': 'windows', 'git': git,
+                                   'windows_path': 'C:\\Users\\me\\dev\\app'})
+        service.folder.assert_any_call('C:\\Users\\me\\dev\\app', create=False)
+        self.assertEqual(run.call_args.args[0], ['git', 'clone', '--', git, '/mnt/c/Users/me/dev/app'])
+        with patch.object(self.panel.subprocess, 'run') as run, patch.object(self.panel.os.path, 'exists', return_value=True):
+            self.panel.action_new({'name': 'app2', 'agent': 'claude', 'runtime': 'windows', 'git': git,
+                                   'windows_path': 'C:\\Users\\me\\dev\\app'})
+        run.assert_not_called()  # The folder is there already.
+        with self.assertRaisesRegex(ValueError, 'git URL'), patch.object(self.panel.os.path, 'exists', return_value=False):
+            self.panel.action_new({'name': 'app3', 'agent': 'claude', 'runtime': 'windows', 'git': 'file:///etc',
+                                   'windows_path': 'C:\\Users\\me\\dev\\app'})
+
+    def test_an_installer_session_clears_its_typed_line(self):
+        self.panel.create_session = Mock()
+        self.panel.session_exists = Mock(return_value=False)
+        self.panel.run_in_session('install-win-antigravity', 'powershell.exe -EncodedCommand AAAA')
+        self.assertEqual(self.panel.create_session.call_args.kwargs['command'], 'clear; powershell.exe -EncodedCommand AAAA')
 
     def test_powershell_in_the_pane_means_the_windows_agent_runs(self):
         self.assertTrue(self.panel.is_running('claude', 'powershell.exe', 'windows'))

@@ -1201,6 +1201,8 @@ function renderRepos(){
 function pickRepo(r){
   const repo=r.full_name.split("/")[1];
   $("n_git").value="https://github.com/"+r.full_name+".git";$("n_proj").value=repo;renderAdvanced();
+  // A Windows session clones into the Windows projects folder (the computer's WSL git does it).
+  if($("dlg").classList.contains("windows-run")&&windowsFolder(repo)){$("n_winpath").value=windowsFolder(repo);renderProjectFolders()}
   if(!$("n_name").value||$("n_name").dataset.auto){$("n_name").value=repo.replace(/[^A-Za-z0-9_-]/g,"-").slice(0,32);$("n_name").dataset.auto="1"}
   renderRepos();
 }
