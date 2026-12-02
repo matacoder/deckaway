@@ -547,6 +547,10 @@ dialog:focus,dialog:focus-visible{outline:none}
 .settings-hub{display:grid;grid-template-columns:216px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:min(820px,90dvh);max-height:90dvh}
 .hub-heading{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;padding:12px 14px 12px 22px;border-bottom:1px solid var(--bd)}
 .hub-heading h3{margin:0;font-size:17px}
+.hub-title{display:flex;align-items:center;gap:10px;min-width:0}
+#hub_deck{width:auto;max-width:min(320px,50vw);min-height:36px;margin:0;font-size:16px}
+/* The server tab is not about the computer picked above: set apart from the others. */
+.hub-nav button.hub-server{color:var(--acc-text);border:1px solid var(--acc-soft)}
 .hub-heading button{display:grid;place-items:center;width:var(--tap);height:var(--tap);border-radius:var(--r);color:var(--mut)}
 @media (hover:hover){.hub-heading button:hover{background:var(--side2);color:var(--fg2)}}
 .hub-heading button svg{width:var(--icon-lg);height:var(--icon-lg)}
@@ -568,6 +572,7 @@ dialog:focus,dialog:focus-visible{outline:none}
 .hub-section-head p{grid-column:1/-1;margin:0;color:var(--mut);font-size:12.5px;line-height:1.5}
 .hub-section-head .pri{grid-row:1;grid-column:2;padding:8px 14px;border-radius:var(--r-btn);font-size:12.5px;background:var(--acc-soft);color:var(--acc-text)}
 .hub-section-title{margin:16px 0 4px}
+.hub-section-title.local-new{margin-top:22px;padding-top:14px;border-top:1px solid var(--bd)}
 .card-icon{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:var(--r);background:var(--side2);color:var(--fg2)}
 .card-icon .ui-icon,.card-icon svg{width:var(--icon-lg);height:var(--icon-lg)}
 .card-icon .ag{font-size:18px}.card-icon .telegram-glyph{display:grid;color:var(--telegram)}

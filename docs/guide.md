@@ -96,7 +96,7 @@ The **?** next to the search field in the session bar shows the same picture ins
 - **Containers on another computer:** keep agents on a weak machine and run their `docker` and `docker compose` on a strong one; no SSH, no keys.
 - **Open directly:** on the computer you are sitting at, one button opens its own panel straight over Tailscale, signed in, without the trip through the gateway.
 - Works in an ordinary local network next to Tailscale, when you switch that on.
-- Terminals straight from the computer they run on: with "Direct terminal" on for a computer (Settings → Computers, on by default), its terminal opens from its own Tailscale HTTPS name whenever the browser reaches it, instead of through a gateway far away. Needs MagicDNS and HTTPS Certificates in the Tailscale admin console; on Linux also `sudo tailscale set --operator=$USER` for the panel's user.
+- Terminals straight from the computer they run on: with "Direct terminal" on for a computer (Settings → Server, on by default), its terminal opens from its own Tailscale HTTPS name whenever the browser reaches it, instead of through a gateway far away. Needs MagicDNS and HTTPS Certificates in the Tailscale admin console; on Linux also `sudo tailscale set --operator=$USER` for the panel's user.
 
 **Everyday comfort**
 
@@ -193,7 +193,7 @@ Each agent keeps the version it was started with. Once a day an agent that has r
 the same conversation after three quiet hours, so it picks up the installed version. An agent idle for three days
 is stopped and its session marked *asleep*: tap **Wake** under the message field, or just send a message, to
 continue the conversation. Sessions with an open question, a held message or typed text are never touched.
-Settings → Computers sets the days (0 = never) and turns the daily restart off.
+Settings → Agents sets the days (0 = never) and turns the daily restart off.
 
 ## Quick prompts and sending later
 
@@ -261,7 +261,7 @@ not at a plain `http://100.x.y.z:8790`.
 Agents can run on one computer while their containers run on another: for example a small server
 that is always on, and a strong desktop that builds images and runs test stacks.
 
-1. Connect the computers in **Settings → Computers** (each runs its own DeckAway).
+1. Connect the computers in **Settings → Server** (each runs its own DeckAway).
 2. In the **Containers** card, switch on the computers that may run containers. A Docker that is installed
    but closed is opened by the panel, then and whenever a command arrives (Docker Desktop, OrbStack, Colima,
    rootless Docker); "Docker not found" means it has to be installed or started by hand.

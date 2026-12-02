@@ -2,6 +2,12 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.12
+
+- Settings: the heading has a computer list when computers are connected; choosing one switches the page and keeps settings open on the same tab, now for that computer.
+- Settings: the former "Computers" tab is now "Server", first and set apart: what the server keeps for every computer (connected computers, network, local network, direct terminals, containers). Agents' background processes and sleep/daily restart are per computer and moved to "Agents".
+- Local models: an error says which model and which step it is about ("Installing Qwen3.8 Flash-Next Heretic · 256K: …"). A failed install is shown by the install button, not under the model already installed. When the GPU is busy, the error names the model server found on that computer. Installing a new model is set apart under its own heading.
+
 ## 2.3.11
 
 - New agent skill `deck-models`: which local models the owner has, on which computer and whether they answer now, a direct question to one, and the list itself (`~/.deckaway/models.json`, keys only by environment variable name). Works without the panel; models DeckAway manages are listed from `deck-local`.

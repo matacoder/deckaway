@@ -2,14 +2,14 @@ const {test,expect}=require('./fixtures');
 
 for(const width of [320,1280])test(`all settings tabs work by click and keyboard at ${width}px @smoke`,async({app,page})=>{
  await app.open({width,height:900});await page.locator('#b_settings').click();
- for(const section of ['agents','notifications','models','computers','backups','general']){
+ for(const section of ['computers','agents','notifications','models','backups','general']){
   await page.locator('#tab_'+section).click();await expect(page.locator('#hub_'+section)).toBeVisible();
   await expect(page.locator('.hub-nav [aria-selected="true"]')).toHaveCount(1);
   await expect(page.locator('#tab_'+section)).toHaveAttribute('aria-selected','true');
   expect(await page.locator('#settings_dlg').evaluate(e=>e.scrollWidth-e.clientWidth)).toBeLessThanOrEqual(1);
  }
- await page.locator('#tab_general').focus();await page.keyboard.press('Home');await expect(page.locator('#tab_agents')).toBeFocused();
- await page.keyboard.press('ArrowRight');await expect(page.locator('#tab_notifications')).toBeFocused();
+ await page.locator('#tab_general').focus();await page.keyboard.press('Home');await expect(page.locator('#tab_computers')).toBeFocused();
+ await page.keyboard.press('ArrowRight');await expect(page.locator('#tab_agents')).toBeFocused();
  await page.keyboard.press('End');await expect(page.locator('#tab_general')).toBeFocused();
  await page.locator('#settings_dlg .hub-heading button').click();await expect(page.locator('#settings_dlg')).toBeHidden();
 });

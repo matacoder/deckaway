@@ -42,7 +42,8 @@ test('Apple Silicon setup shows unified memory and uses the matching GGUF and Me
   const pressureError='macOS reports high memory pressure. Close other apps and try again';
   app.localInference.state.job={action:'install',state:'error',phase:'preflight',error:pressureError};
   await page.evaluate(()=>refreshLocalSetup());
-  await expect(page.locator('#local_progress_label')).toHaveText(pressureError);
+  await expect(page.locator('#local_install_error')).toHaveText('Installing Qwen3.5 9B Q4_K_M · 32K: '+pressureError);
+  await expect(page.locator('#local_progress_label')).toBeHidden();
   expect(await page.locator('.hub-content').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
 });
 
@@ -259,4 +260,22 @@ test('a Strata recipe names its engine and the heretic patch phase',async({app,p
   await page.evaluate(()=>refreshLocalSetup());
   await expect(page.locator('#local_progress_label')).toHaveText('Applying the heretic patch…');
   if(process.env.SHOT_DIR)await page.screenshot({path:process.env.SHOT_DIR+'/flash-next-recipe.png'});
+});
+
+test('a failed install names the chosen recipe by the install button, not the installed model',async({app,page})=>{
+  app.language='en';
+  const release={id:'r'.repeat(32),name:'Qwen3.8 27B Heretic',model:'qwen3.8-27b'};
+  app.localInference={...app.localInference,recipes:[recipe],state:{...app.localInference.state,releases:[release],active:release.id,running:false,
+    job:{action:'install',state:'error',phase:'preflight',done:0,total:0,name:'Qwen3.8 Flash-Next Heretic · 256K',
+      error:'The Windows GPU needs 21,000 MiB free. Stop other GPU workloads or use the model already running'}}};
+  app.localInventory={supported:true,reason:'',gpus:[gpu],candidates:[],free_disk_bytes:3e11,
+    existing_servers:[{url:'http://127.0.0.1:1234',models:['qwen'],authentication_required:false}]};
+  await app.open({width:390,height:844});
+  await page.evaluate(()=>openSettings('models'));
+  await page.locator('#local_scan').click();
+  await expect(page.locator('#local_install_error')).toContainText('Installing Qwen3.8 Flash-Next Heretic · 256K: ');
+  await expect(page.locator('#local_install_error')).toContainText('held by the server at http://127.0.0.1:1234');
+  await expect(page.locator('#local_progress_label')).toBeHidden();
+  await page.locator('#local_install_error').scrollIntoViewIfNeeded();
+  if(process.env.SHOT_DIR)await page.screenshot({path:process.env.SHOT_DIR+'/local-install-error.png'});
 });

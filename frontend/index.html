@@ -299,12 +299,12 @@ __PANEL_STYLE__</style></head><body>
 <dialog id="rename_dlg"><form class="dlg" onsubmit="event.preventDefault();saveSessionTitle()"><div class="dlg-body"><h3>Переименовать сессию</h3><label for="session_title">Название</label><input type="text" id="session_title" required maxlength="100"></div><div class="acts"><button type="button" onclick="$('rename_dlg').close()">Отмена</button><button class="pri" id="rename_save">Сохранить</button></div></form></dialog>
 <dialog id="move_dlg"><form class="dlg" onsubmit="event.preventDefault();moveSession(this.closest('dialog').dataset.session,'windows',$('move_path').value.trim())"><div class="dlg-body"><h3>Перенести в Windows</h3><p class="hint">Агент начнёт новый разговор в Windows, в PowerShell. История не переносится: он получит краткое резюме этой сессии. Эта сессия останется как есть.</p><label for="move_path">Папка в Windows</label><input type="text" id="move_path" required autocapitalize="off" autocorrect="off" spellcheck="false"></div><div class="acts"><button type="button" onclick="$('move_dlg').close()">Отмена</button><button class="pri">Перенести</button></div></form></dialog>
 <dialog id="settings_dlg"><div class="dlg settings-hub">
-  <div class="hub-heading"><h3 tabindex="-1" autofocus id="hub_title">Настройки</h3><button type="button" onclick="closeSettings()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div>
+  <div class="hub-heading"><div class="hub-title"><h3 tabindex="-1" autofocus id="hub_title">Настройки</h3><select id="hub_deck" aria-label="Компьютер для настроек" hidden onchange="settingsDeck(this.value)"></select></div><button type="button" onclick="closeSettings()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div>
   <nav class="hub-nav" aria-label="Разделы настроек" role="tablist">
+    <button type="button" role="tab" class="hub-server" id="tab_computers" aria-controls="hub_computers" data-section="computers" onclick="settingsSection('computers')"><svg class="ui-icon"><use href="#i-monitor"/></svg><span>Сервер</span></button>
     <button type="button" role="tab" id="tab_agents" aria-controls="hub_agents" data-section="agents" onclick="settingsSection('agents')"><svg class="ui-icon"><use href="#i-terminal"/></svg><span>Агенты</span></button>
     <button type="button" role="tab" id="tab_notifications" aria-controls="hub_notifications" data-section="notifications" onclick="settingsSection('notifications')"><svg class="ui-icon"><use href="#i-bell"/></svg><span>Уведомления</span></button>
     <button type="button" role="tab" id="tab_models" aria-controls="hub_models" data-section="models" onclick="settingsSection('models')"><svg class="ui-icon"><use href="#i-cpu"/></svg><span>Локальные модели</span></button>
-    <button type="button" role="tab" id="tab_computers" aria-controls="hub_computers" data-section="computers" onclick="settingsSection('computers')"><svg class="ui-icon"><use href="#i-monitor"/></svg><span>Компьютеры</span></button>
     <button type="button" role="tab" id="tab_backups" aria-controls="hub_backups" data-section="backups" onclick="settingsSection('backups')"><svg class="ui-icon"><use href="#i-lock"/></svg><span>Бэкапы</span></button>
     <button type="button" role="tab" id="tab_general" aria-controls="hub_general" data-section="general" onclick="settingsSection('general')"><svg class="ui-icon"><use href="#i-gear"/></svg><span>Общие</span></button>
   </nav>
@@ -313,6 +313,17 @@ __PANEL_STYLE__</style></head><body>
       <header class="hub-section-head"><h3>Агенты</h3><p>Программы, которые работают в сессиях, и аккаунты для них.</p></header>
       <div id="setup_card"></div>
       <div id="agent_cards"></div>
+      <div class="hub-card" data-card="leftovers">
+        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-monitor"/></svg></span><div class="card-main"><h4>Фоновые процессы агентов</h4><p id="leftover_status" class="card-status" role="status"></p></div></div>
+        <p class="hint">Что агенты оставили работать на этом компьютере: серверы, эмуляторы, тесты. Процессы закрытых сессий больше никому не нужны. Закрытие сессии в панели останавливает и то, что она запустила.</p>
+        <div id="leftover_list"></div>
+      </div>
+      <div class="hub-card" data-card="upkeep">
+        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-restart"/></svg></span><div class="card-main"><h4>Сон и перезапуск агентов</h4><p id="upkeep_status" class="card-status" role="status"></p></div></div>
+        <p class="hint">Каждый агент работает на той версии, с которой запущен. Раз в сутки агент перезапускается с тем же разговором, когда три часа ничего не делает, и получает установленную версию. Агент, который простоял без работы дольше заданного, останавливается: сессия остаётся, кнопка «Разбудить» или любое сообщение продолжают разговор. Сессии с открытым вопросом, отложенным сообщением или набранным текстом не трогаются.</p>
+        <label class="integration-toggle"><span>Перезапускать агентов раз в сутки</span><input type="checkbox" role="switch" id="upkeep_daily" onchange="saveUpkeep()"></label>
+        <label for="upkeep_days">Останавливать после дней без работы (0 — никогда)</label><input id="upkeep_days" type="number" min="0" max="90" step="1" inputmode="numeric" onchange="saveUpkeep()">
+      </div>
       <form id="kimi_dlg" class="hub-card editor" hidden onsubmit="event.preventDefault();saveKimi()">
         <h4>Ключ и модель Kimi</h4>
         <p id="kimi_state" class="card-status" role="status"></p>
@@ -402,6 +413,7 @@ __PANEL_STYLE__</style></head><body>
               <button type="button" id="local_harnesses" onclick="localModelAction('harnesses')">Установить недостающих агентов</button>
             </div>
           </div>
+          <p class="hub-section-title local-new">Установить модель</p>
           <p id="local_platform_hint" class="hint"></p>
           <form onsubmit="event.preventDefault();scanLocalModels()">
             <label for="local_root">Дополнительная папка с моделями</label>
@@ -419,6 +431,7 @@ __PANEL_STYLE__</style></head><body>
             <p class="hint">DeckAway проверяет контрольную сумму выбранного файла перед использованием.</p></div>
             <p id="local_files" class="hint" hidden></p>
             <label class="integration-toggle"><span>Установить Claude Code и Pi, если их нет</span><input type="checkbox" id="local_install_agents" checked onchange="localSetupInput('install_agents')"></label>
+            <p id="local_install_error" class="card-status bad" role="alert" hidden></p>
             <div class="acts"><button type="button" id="local_install" class="pri" onclick="installLocalModel()">Установить модель</button></div>
           </div>
         </div>
@@ -451,18 +464,7 @@ __PANEL_STYLE__</style></head><body>
         <p id="lm_progress" class="hint" role="status"></p><div id="lm_results"></div></div>
     </section>
     <section id="hub_computers" role="tabpanel" aria-labelledby="tab_computers" hidden>
-      <header class="hub-section-head"><h3>Компьютеры</h3><p>Другие компьютеры с DeckAway: их сессии видны в списке, а уведомления и бэкапы работают для всех.</p></header>
-      <div class="hub-card" data-card="leftovers">
-        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-monitor"/></svg></span><div class="card-main"><h4>Фоновые процессы агентов</h4><p id="leftover_status" class="card-status" role="status"></p></div></div>
-        <p class="hint">Что агенты оставили работать на этом компьютере: серверы, эмуляторы, тесты. Процессы закрытых сессий больше никому не нужны. Закрытие сессии в панели останавливает и то, что она запустила.</p>
-        <div id="leftover_list"></div>
-      </div>
-      <div class="hub-card" data-card="upkeep">
-        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-restart"/></svg></span><div class="card-main"><h4>Сон и перезапуск агентов</h4><p id="upkeep_status" class="card-status" role="status"></p></div></div>
-        <p class="hint">Каждый агент работает на той версии, с которой запущен. Раз в сутки агент перезапускается с тем же разговором, когда три часа ничего не делает, и получает установленную версию. Агент, который простоял без работы дольше заданного, останавливается: сессия остаётся, кнопка «Разбудить» или любое сообщение продолжают разговор. Сессии с открытым вопросом, отложенным сообщением или набранным текстом не трогаются.</p>
-        <label class="integration-toggle"><span>Перезапускать агентов раз в сутки</span><input type="checkbox" role="switch" id="upkeep_daily" onchange="saveUpkeep()"></label>
-        <label for="upkeep_days">Останавливать после дней без работы (0 — никогда)</label><input id="upkeep_days" type="number" min="0" max="90" step="1" inputmode="numeric" onchange="saveUpkeep()">
-      </div>
+      <header class="hub-section-head"><h3>Сервер</h3><p>Общее для всех компьютеров: какие подключены, сеть, контейнеры. Остальные вкладки — для компьютера, выбранного вверху.</p></header>
       <div class="hub-card" data-card="decks">
         <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-monitor"/></svg></span><div class="card-main"><h4>Другие компьютеры</h4><p id="deck_summary" class="card-status"></p></div></div>
         <div id="fleet_bar" class="fleet-bar"></div><div id="deck_connections"></div>

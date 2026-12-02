@@ -1314,6 +1314,16 @@
     "Распаковка Strata…": "Extracting Strata…",
     "Применение патча heretic…": "Aplicando o patch heretic…",
     "Уже на компьютере: {0} из {1} файлов модели, их проверят по контрольной сумме. Скачается: {2} ГиБ.": "Já neste computador: {0} de {1} arquivos do modelo; serão verificados pelo checksum. A baixar: {2} GiB.",
-    "Файлов этой модели на компьютере не найдено, скачается {0} ГиБ. Если они уже есть, укажите их папку выше и проверьте снова.": "Nenhum arquivo deste modelo encontrado no computador; {0} GiB serão baixados. Se você já os tem, informe a pasta acima e verifique de novo."
+    "Файлов этой модели на компьютере не найдено, скачается {0} ГиБ. Если они уже есть, укажите их папку выше и проверьте снова.": "Nenhum arquivo deste modelo encontrado no computador; {0} GiB serão baixados. Se você já os tem, informe a pasta acima e verifique de novo.",
+    "Сервер": "Servidor",
+    "Общее для всех компьютеров: какие подключены, сеть, контейнеры. Остальные вкладки — для компьютера, выбранного вверху.": "Comum a todos os computadores: quais estão conectados, rede, contêineres. As outras abas são do computador escolhido acima.",
+    "Компьютер для настроек": "Computador para as configurações",
+    "Настройки · Сервер": "Configurações · Servidor",
+    "Запуск {0}": "Início de {0}",
+    "Остановка {0}": "Parada de {0}",
+    "Откат {0}": "Reversão de {0}",
+    "Установка {0}": "Instalação de {0}",
+    "Удаление": "Remoção",
+    "Видеопамять может держать сервер {0}: выгрузите модель в нём.": "A memória de vídeo pode estar ocupada pelo servidor {0}: descarregue o modelo nele."
   }
 }

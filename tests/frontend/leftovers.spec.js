@@ -7,7 +7,7 @@ test('background processes of agents are listed and stopped from the computers s
     { pid: 7200, session: 'padel', closed: false, command: 'sh -c run.sh', age: 600, rss: 2048, count: 3 },
   ];
   await app.open({ width: 390, height: 844 });
-  await page.evaluate(() => openSettings('computers'));
+  await page.evaluate(() => openSettings('agents'));
   const card = page.locator('[data-card="leftovers"]');
   await expect(card.locator('#leftover_status')).toHaveText('Процессов: 3 · память: 7,7 ГБ');
   await expect(card.locator('.hub-row strong')).toHaveText(['Закрытая сессия', 'Закрытая сессия', 'padel']);

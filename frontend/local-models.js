@@ -53,6 +53,7 @@ function localSetupInput(field){
   const draft=localSetupDrafts.get(selectedDeck)||{};
   const input=$("local_"+field);
   if(field==="recipe")delete draft.candidate;
+  if(localSetup.errorAction==="install")localSetup.error="";  // it was about the choice now changed
   draft[field==="install_agents"?"harnesses":field]=input.type==="checkbox"?input.checked:input.value;
   localSetupDrafts.set(selectedDeck,draft);
   renderLocalSetup();
@@ -84,6 +85,18 @@ function localDeviceName(device){
 }
 function localText(id,text){
   if($(id).textContent!==text)$(id).textContent=text;
+}
+const LOCAL_ERROR_STEPS={start:"Запуск {0}",stop:"Остановка {0}",rollback:"Откат {0}",install:"Установка {0}",remove:"Удаление"};
+function localErrorText({error,errorAction,data,inventory,jobName},active){
+  const recipe=(data?.recipes||[]).find(r=>r.id===$("local_recipe").value);
+  const name=jobName||(errorAction==="install"?recipe?.name:active?.name);
+  const step=LOCAL_ERROR_STEPS[errorAction];
+  let text=step&&name?tr(step,[name])+": "+error:error;
+  // A busy card is usually a model server the scan has already found on this computer.
+  const servers=(inventory?.existing_servers||[]).map(s=>s.url);
+  if(/видеопамят|video memory|MiB free/i.test(error)&&servers.length)
+    text=text.replace(/[.!。]?\s*$/,".")+" "+tr("Видеопамять может держать сервер {0}: выгрузите модель в нём.",[servers.join(", ")]);
+  return text;
 }
 function renderExistingLocalServers(servers){
   const box=$("local_existing_servers");
@@ -231,8 +244,10 @@ function renderLocalSetup(){
   live.className="card-status "+(state.running?"ok":active?"warn":"idle");
   localText("local_running",active?tr(state.running?"{0} запущена":"{0} остановлена",[active.name]):data?tr("Модель не установлена"):"");
   $("local_setup").hidden=!data;
-  $("local_error").hidden=!error;
-  localText("local_error",error||"");
+  // An error says which model and which step it is about, and stands next to the control that failed.
+  const installing=localSetup.errorAction==="install",message=error?localErrorText(localSetup,active):"";
+  $("local_error").hidden=!message||installing;localText("local_error",installing?"":message);
+  $("local_install_error").hidden=!message||!installing;localText("local_install_error",installing?message:"");
   renderLocalSearch();
   renderRemoteModels();
   if(!data)return;
@@ -291,9 +306,14 @@ function renderLocalSetup(){
     else progress.removeAttribute("value");
   }
   const phase=macos?{inventory:"Проверка Metal и кэшей…",preflight:"Проверка Metal…"}[job.phase]:null;
-  const label=job.state==="error"?tr(job.error||"Не удалось выполнить операцию с моделью"):
+  const failed=job.state==="error"?tr(job.error||"Не удалось выполнить операцию с моделью"):"";
+  let label=failed?localErrorText({...localSetup,error:failed,errorAction:job.action,jobName:job.name},active):
     job.state==="done"?tr("Операция с моделью завершена"):
     job.state==="running"?tr(phase||LOCAL_JOB_PHASES[job.phase]||"Выполняется операция с моделью…"):"";
+  // A failed install is shown by the install button (when it is on screen), not under the installed model.
+  if(failed&&job.action==="install"&&!$("local_options").hidden&&$("local_install_error").hidden){
+    $("local_install_error").hidden=false;localText("local_install_error",label);label="";
+  }
   $("local_progress_label").hidden=!label;
   const percent=job.state==="running"&&job.total>0?" · "+new Intl.NumberFormat(I18N.language,{style:"percent"}).format(job.done/job.total):"";
   localText("local_progress_label",label+percent);
@@ -363,7 +383,7 @@ async function refreshLocalSetup(forceRemote=false){
   try{
     const data=await api("/api/local_inference");
     if(current!==localSetup||revision!==current.revision)return;
-    current.error="";current.unavailable=false;
+    current.error="";current.errorAction="";current.unavailable=false;
     updateLocalSetup(data);
     if(!current.inventory&&localSetupVisible())await scanLocalModels();
     if(!current.searchScanned&&data.search?.docker?.reason==="unchecked"&&localSetupVisible()){
@@ -386,7 +406,7 @@ async function localModelAction(action,payload={}){
   const current=localSetup;
   const searching=action.startsWith("search_");
   current.pending=action;current.revision=(current.revision||0)+1;
-  if(searching)current.searchError="";else current.error="";
+  if(searching)current.searchError="";else{current.error="";current.errorAction=action}
   if(action==="install"||action==="harnesses")current.harnessError="";
   renderLocalSetup();
   try{

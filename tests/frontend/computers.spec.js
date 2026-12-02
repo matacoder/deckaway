@@ -37,7 +37,30 @@ test('public address saves and local-network and upkeep switches reflect server 
  await app.open();await page.locator('#b_settings').click();await page.locator('#tab_computers').click();
  await page.locator('#network_name').fill('New name');await page.locator('#network_public_url').fill('https://deck.example.com');await page.locator('#network_save').click();
  await expect.poll(()=>saved.length).toBe(1);expect(saved[0]).toMatchObject({name:'New name',public_url:'https://deck.example.com'});
+ await page.locator('#tab_agents').click();
  await page.locator('#upkeep_daily').uncheck();await expect.poll(()=>upkeep.daily_restart).toBe(false);
  await page.locator('#upkeep_days').fill('7');await page.locator('#upkeep_days').press('Tab');await expect.poll(()=>upkeep.sleep_days).toBe(7);
+ await page.locator('#tab_computers').click();
  await page.locator('#lan_machines input').check();await page.locator('#confirm_ok').click();await expect.poll(()=>enabled).toBe(true);
+});
+
+test('the server tab comes first and the heading switches the computer the other tabs show',async({app,page})=>{
+ const {state}=await computerRoutes(page);state.decks=[{id:ID,name:'RED',url:'http://100.64.0.9:8790',username:'demo'}];
+ const asked=[];
+ await page.route('**/api/upkeep',r=>{const red=r.request().url().includes('/deck/'+ID+'/');asked.push(red?'red':'here');
+  return r.fulfill({json:red?{daily_restart:false,sleep_days:9}:{daily_restart:true,sleep_days:3}})});
+ await app.open();await page.locator('#b_settings').click();
+ await expect(page.locator('.hub-nav [role=tab]').first()).toHaveId('tab_computers');
+ await expect(page.locator('#tab_computers')).toHaveText('Сервер');
+ await page.locator('#tab_computers').click();
+ await expect(page.locator('#hub_deck')).toBeHidden();await expect(page.locator('#hub_title')).toHaveText('Настройки · Сервер');
+ if(process.env.SHOT_DIR)await page.screenshot({path:process.env.SHOT_DIR+'/settings-server.png'});
+ await page.locator('#tab_agents').click();
+ await expect(page.locator('#hub_deck')).toBeVisible();await expect(page.locator('#hub_deck option')).toHaveCount(2);
+ await expect(page.locator('#upkeep_days')).toHaveValue('3');
+ await page.locator('#hub_deck').selectOption(ID);
+ await expect(page.locator('#settings_dlg')).toBeVisible();await expect(page.locator('#tab_agents')).toHaveAttribute('aria-selected','true');
+ await expect(page.locator('#upkeep_days')).toHaveValue('9');await expect(page.locator('#deck_select')).toHaveValue(ID);
+ await expect(page.locator('#hub_deck')).toHaveValue(ID);expect(asked[0]).toBe('here');expect(asked.at(-1)).toBe('red');
+ if(process.env.SHOT_DIR)await page.screenshot({path:process.env.SHOT_DIR+'/settings-computer.png'});
 });

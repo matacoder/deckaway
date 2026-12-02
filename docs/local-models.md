@@ -100,7 +100,7 @@ and removal of an inactive copy. The original cached GGUF remained unchanged.
 For example, to run Claude Code or Pi on a Mac with inference on RED:
 
 1. Update DeckAway on both computers. Start a managed model on RED, then add
-   RED under **Settings → Computers** on the Mac.
+   RED under **Settings → Server** on the Mac.
 2. With the Mac selected, open **Settings → Local models**. Under **Models
    on connected computers**, choose **Use model** beside RED's running model.
 3. Open a new Claude Code or Pi session on the Mac and select the source

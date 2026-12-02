@@ -1,7 +1,7 @@
 // Settings: six sections, one card pattern (icon, title, coloured status, meta, one primary action, a
 // "more" menu), editors that open in place of the card they edit, a getting-started card and dots on
 // sections that need attention. Bundled before app.js; nothing here touches the page at load time.
-const HUB_SECTIONS=["agents","notifications","models","computers","backups","general"];
+const HUB_SECTIONS=["computers","agents","notifications","models","backups","general"];
 // Old names still arrive from links and older code paths.
 const HUB_ALIASES={connections:"notifications",network:"computers",app:"general"};
 // integReady: limits and local models have answered once; until then what was shown last stands in.
@@ -80,7 +80,9 @@ function settingsSection(section){
   const open=$("settings_dlg").open;
   if(section==="backups"&&open)loadBackups();
   if(section==="notifications"&&open)loadPush();
-  if(section==="computers"&&open){loadFleet(true);loadLeftovers();loadUpkeep()}
+  if(section==="computers"&&open)loadFleet(true);
+  if(section==="agents"&&open){loadLeftovers();loadUpkeep()}
+  hubDeckRow();
   if(section==="models"&&open){refreshLMModels();refreshLocalSetup(changed)}else clearTimeout(localPollTimer);
   for(const b of document.querySelectorAll(".hub-nav button")){
     const on=b.dataset.section===section;
@@ -107,17 +109,34 @@ async function openSettings(section="agents"){
   // Already open (an editor button, a link between sections): switching is enough, a reload would
   // overwrite fields being edited elsewhere.
   if($("settings_dlg").open){renderHub();return}
-  $("hub_title").textContent=deckDirectory.decks.length?tr("Настройки · {0}",[currentDeckName()]):tr("Настройки");
   // A pair of context limits left half-typed last time was never saved: show the ones in use.
   if(!$("settings_dlg").open){applyContextLimits();fillThemes();$("settings_dlg").showModal()}updateHubNavFade();
   renderHub();
   if(hubSection==="models")refreshLocalSetup(true);
   // Push and backup state feed the getting-started card and the section dots.
-  await Promise.allSettled([loadDeckSettings(),loadPush(),loadBackups(),ensureWindows(true),...(hubSection==="computers"?[loadLeftovers(),loadUpkeep()]:[]),(async()=>{const data=await api("/api/project_directory");syncField($("project_directory"),data.directory)})(),refreshLMModels(),loadIntegrations(),checkGithubFoot(),(async()=>{const data=await api("/api/locales");$("ui_language").replaceChildren(...data.languages.map(x=>{const o=el("option","",x.name);o.value=x.code;return o}));$("ui_language").value=I18N.language})()]);
+  await Promise.allSettled([loadDeckSettings(),loadPush(),loadBackups(),ensureWindows(true),...(hubSection==="agents"?[loadLeftovers(),loadUpkeep()]:[]),(async()=>{const data=await api("/api/project_directory");syncField($("project_directory"),data.directory)})(),refreshLMModels(),loadIntegrations(),checkGithubFoot(),(async()=>{const data=await api("/api/locales");$("ui_language").replaceChildren(...data.languages.map(x=>{const o=el("option","",x.name);o.value=x.code;return o}));$("ui_language").value=I18N.language})()]);
   if(!$("settings_dlg").open)return;  // Closed while loading (e.g. an agent sign-in started).
-  syncWindowsDirectoryField();
+  syncWindowsDirectoryField();hubDeckRow();
   renderHub();
   clearInterval(lmTimer);lmTimer=setInterval(()=>{if(!document.hidden&&$("settings_dlg").open){if(lmData.discovery?.phase==="running")loadLM(false);if(hubSection==="models"&&Date.now()-lmModelsChecked>30000)refreshLMModels()}},2000);
+}
+// The server tab is the gateway's own; every other tab belongs to the computer picked in the heading.
+function hubDeckRow(){
+  const select=$("hub_deck"),many=deckDirectory.decks.length>0;
+  select.hidden=!many||hubSection==="computers";
+  $("hub_title").textContent=many&&hubSection==="computers"?tr("Настройки · Сервер"):tr("Настройки");
+  // The same names as the page's own switcher (it already marks the computer this browser runs on).
+  if(!select.hidden&&document.activeElement!==select){
+    select.replaceChildren(...[...$("deck_select").options].map(o=>o.cloneNode(true)));select.value=selectedDeck;
+  }
+}
+// Switching the computer from settings keeps them open on the same tab, now for that computer.
+async function settingsDeck(identity){
+  if(HUB_EDITORS.some(id=>hubEditorDirty($(id)))&&!await confirmAction(tr("Изменения не сохранены. Закрыть без сохранения?"),{confirm:tr("Закрыть без сохранения"),danger:true})){hubDeckRow();return}
+  const section=hubSection;
+  switchDeck(identity);
+  if(selectedDeck!==identity){$("hub_deck").value=selectedDeck;return}
+  openSettings(section);
 }
 const HUB_EDITORS=["kimi_dlg","provider_dlg","integrations_dlg","lm_editor","deck_editor","backup_join_card"];
 // The open editor of the section on screen; one left open in another section is not what Escape means.

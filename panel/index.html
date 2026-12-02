@@ -561,6 +561,10 @@ dialog:focus,dialog:focus-visible{outline:none}
 .settings-hub{display:grid;grid-template-columns:216px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:min(820px,90dvh);max-height:90dvh}
 .hub-heading{grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;padding:12px 14px 12px 22px;border-bottom:1px solid var(--bd)}
 .hub-heading h3{margin:0;font-size:17px}
+.hub-title{display:flex;align-items:center;gap:10px;min-width:0}
+#hub_deck{width:auto;max-width:min(320px,50vw);min-height:36px;margin:0;font-size:16px}
+/* The server tab is not about the computer picked above: set apart from the others. */
+.hub-nav button.hub-server{color:var(--acc-text);border:1px solid var(--acc-soft)}
 .hub-heading button{display:grid;place-items:center;width:var(--tap);height:var(--tap);border-radius:var(--r);color:var(--mut)}
 @media (hover:hover){.hub-heading button:hover{background:var(--side2);color:var(--fg2)}}
 .hub-heading button svg{width:var(--icon-lg);height:var(--icon-lg)}
@@ -582,6 +586,7 @@ dialog:focus,dialog:focus-visible{outline:none}
 .hub-section-head p{grid-column:1/-1;margin:0;color:var(--mut);font-size:12.5px;line-height:1.5}
 .hub-section-head .pri{grid-row:1;grid-column:2;padding:8px 14px;border-radius:var(--r-btn);font-size:12.5px;background:var(--acc-soft);color:var(--acc-text)}
 .hub-section-title{margin:16px 0 4px}
+.hub-section-title.local-new{margin-top:22px;padding-top:14px;border-top:1px solid var(--bd)}
 .card-icon{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:var(--r);background:var(--side2);color:var(--fg2)}
 .card-icon .ui-icon,.card-icon svg{width:var(--icon-lg);height:var(--icon-lg)}
 .card-icon .ag{font-size:18px}.card-icon .telegram-glyph{display:grid;color:var(--telegram)}
@@ -1661,12 +1666,12 @@ body.board-dragging .tile-grip{cursor:grabbing}
 <dialog id="rename_dlg"><form class="dlg" onsubmit="event.preventDefault();saveSessionTitle()"><div class="dlg-body"><h3>Переименовать сессию</h3><label for="session_title">Название</label><input type="text" id="session_title" required maxlength="100"></div><div class="acts"><button type="button" onclick="$('rename_dlg').close()">Отмена</button><button class="pri" id="rename_save">Сохранить</button></div></form></dialog>
 <dialog id="move_dlg"><form class="dlg" onsubmit="event.preventDefault();moveSession(this.closest('dialog').dataset.session,'windows',$('move_path').value.trim())"><div class="dlg-body"><h3>Перенести в Windows</h3><p class="hint">Агент начнёт новый разговор в Windows, в PowerShell. История не переносится: он получит краткое резюме этой сессии. Эта сессия останется как есть.</p><label for="move_path">Папка в Windows</label><input type="text" id="move_path" required autocapitalize="off" autocorrect="off" spellcheck="false"></div><div class="acts"><button type="button" onclick="$('move_dlg').close()">Отмена</button><button class="pri">Перенести</button></div></form></dialog>
 <dialog id="settings_dlg"><div class="dlg settings-hub">
-  <div class="hub-heading"><h3 tabindex="-1" autofocus id="hub_title">Настройки</h3><button type="button" onclick="closeSettings()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div>
+  <div class="hub-heading"><div class="hub-title"><h3 tabindex="-1" autofocus id="hub_title">Настройки</h3><select id="hub_deck" aria-label="Компьютер для настроек" hidden onchange="settingsDeck(this.value)"></select></div><button type="button" onclick="closeSettings()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div>
   <nav class="hub-nav" aria-label="Разделы настроек" role="tablist">
+    <button type="button" role="tab" class="hub-server" id="tab_computers" aria-controls="hub_computers" data-section="computers" onclick="settingsSection('computers')"><svg class="ui-icon"><use href="#i-monitor"/></svg><span>Сервер</span></button>
     <button type="button" role="tab" id="tab_agents" aria-controls="hub_agents" data-section="agents" onclick="settingsSection('agents')"><svg class="ui-icon"><use href="#i-terminal"/></svg><span>Агенты</span></button>
     <button type="button" role="tab" id="tab_notifications" aria-controls="hub_notifications" data-section="notifications" onclick="settingsSection('notifications')"><svg class="ui-icon"><use href="#i-bell"/></svg><span>Уведомления</span></button>
     <button type="button" role="tab" id="tab_models" aria-controls="hub_models" data-section="models" onclick="settingsSection('models')"><svg class="ui-icon"><use href="#i-cpu"/></svg><span>Локальные модели</span></button>
-    <button type="button" role="tab" id="tab_computers" aria-controls="hub_computers" data-section="computers" onclick="settingsSection('computers')"><svg class="ui-icon"><use href="#i-monitor"/></svg><span>Компьютеры</span></button>
     <button type="button" role="tab" id="tab_backups" aria-controls="hub_backups" data-section="backups" onclick="settingsSection('backups')"><svg class="ui-icon"><use href="#i-lock"/></svg><span>Бэкапы</span></button>
     <button type="button" role="tab" id="tab_general" aria-controls="hub_general" data-section="general" onclick="settingsSection('general')"><svg class="ui-icon"><use href="#i-gear"/></svg><span>Общие</span></button>
   </nav>
@@ -1675,6 +1680,17 @@ body.board-dragging .tile-grip{cursor:grabbing}
       <header class="hub-section-head"><h3>Агенты</h3><p>Программы, которые работают в сессиях, и аккаунты для них.</p></header>
       <div id="setup_card"></div>
       <div id="agent_cards"></div>
+      <div class="hub-card" data-card="leftovers">
+        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-monitor"/></svg></span><div class="card-main"><h4>Фоновые процессы агентов</h4><p id="leftover_status" class="card-status" role="status"></p></div></div>
+        <p class="hint">Что агенты оставили работать на этом компьютере: серверы, эмуляторы, тесты. Процессы закрытых сессий больше никому не нужны. Закрытие сессии в панели останавливает и то, что она запустила.</p>
+        <div id="leftover_list"></div>
+      </div>
+      <div class="hub-card" data-card="upkeep">
+        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-restart"/></svg></span><div class="card-main"><h4>Сон и перезапуск агентов</h4><p id="upkeep_status" class="card-status" role="status"></p></div></div>
+        <p class="hint">Каждый агент работает на той версии, с которой запущен. Раз в сутки агент перезапускается с тем же разговором, когда три часа ничего не делает, и получает установленную версию. Агент, который простоял без работы дольше заданного, останавливается: сессия остаётся, кнопка «Разбудить» или любое сообщение продолжают разговор. Сессии с открытым вопросом, отложенным сообщением или набранным текстом не трогаются.</p>
+        <label class="integration-toggle"><span>Перезапускать агентов раз в сутки</span><input type="checkbox" role="switch" id="upkeep_daily" onchange="saveUpkeep()"></label>
+        <label for="upkeep_days">Останавливать после дней без работы (0 — никогда)</label><input id="upkeep_days" type="number" min="0" max="90" step="1" inputmode="numeric" onchange="saveUpkeep()">
+      </div>
       <form id="kimi_dlg" class="hub-card editor" hidden onsubmit="event.preventDefault();saveKimi()">
         <h4>Ключ и модель Kimi</h4>
         <p id="kimi_state" class="card-status" role="status"></p>
@@ -1764,6 +1780,7 @@ body.board-dragging .tile-grip{cursor:grabbing}
               <button type="button" id="local_harnesses" onclick="localModelAction('harnesses')">Установить недостающих агентов</button>
             </div>
           </div>
+          <p class="hub-section-title local-new">Установить модель</p>
           <p id="local_platform_hint" class="hint"></p>
           <form onsubmit="event.preventDefault();scanLocalModels()">
             <label for="local_root">Дополнительная папка с моделями</label>
@@ -1781,6 +1798,7 @@ body.board-dragging .tile-grip{cursor:grabbing}
             <p class="hint">DeckAway проверяет контрольную сумму выбранного файла перед использованием.</p></div>
             <p id="local_files" class="hint" hidden></p>
             <label class="integration-toggle"><span>Установить Claude Code и Pi, если их нет</span><input type="checkbox" id="local_install_agents" checked onchange="localSetupInput('install_agents')"></label>
+            <p id="local_install_error" class="card-status bad" role="alert" hidden></p>
             <div class="acts"><button type="button" id="local_install" class="pri" onclick="installLocalModel()">Установить модель</button></div>
           </div>
         </div>
@@ -1813,18 +1831,7 @@ body.board-dragging .tile-grip{cursor:grabbing}
         <p id="lm_progress" class="hint" role="status"></p><div id="lm_results"></div></div>
     </section>
     <section id="hub_computers" role="tabpanel" aria-labelledby="tab_computers" hidden>
-      <header class="hub-section-head"><h3>Компьютеры</h3><p>Другие компьютеры с DeckAway: их сессии видны в списке, а уведомления и бэкапы работают для всех.</p></header>
-      <div class="hub-card" data-card="leftovers">
-        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-monitor"/></svg></span><div class="card-main"><h4>Фоновые процессы агентов</h4><p id="leftover_status" class="card-status" role="status"></p></div></div>
-        <p class="hint">Что агенты оставили работать на этом компьютере: серверы, эмуляторы, тесты. Процессы закрытых сессий больше никому не нужны. Закрытие сессии в панели останавливает и то, что она запустила.</p>
-        <div id="leftover_list"></div>
-      </div>
-      <div class="hub-card" data-card="upkeep">
-        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-restart"/></svg></span><div class="card-main"><h4>Сон и перезапуск агентов</h4><p id="upkeep_status" class="card-status" role="status"></p></div></div>
-        <p class="hint">Каждый агент работает на той версии, с которой запущен. Раз в сутки агент перезапускается с тем же разговором, когда три часа ничего не делает, и получает установленную версию. Агент, который простоял без работы дольше заданного, останавливается: сессия остаётся, кнопка «Разбудить» или любое сообщение продолжают разговор. Сессии с открытым вопросом, отложенным сообщением или набранным текстом не трогаются.</p>
-        <label class="integration-toggle"><span>Перезапускать агентов раз в сутки</span><input type="checkbox" role="switch" id="upkeep_daily" onchange="saveUpkeep()"></label>
-        <label for="upkeep_days">Останавливать после дней без работы (0 — никогда)</label><input id="upkeep_days" type="number" min="0" max="90" step="1" inputmode="numeric" onchange="saveUpkeep()">
-      </div>
+      <header class="hub-section-head"><h3>Сервер</h3><p>Общее для всех компьютеров: какие подключены, сеть, контейнеры. Остальные вкладки — для компьютера, выбранного вверху.</p></header>
       <div class="hub-card" data-card="decks">
         <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-monitor"/></svg></span><div class="card-main"><h4>Другие компьютеры</h4><p id="deck_summary" class="card-status"></p></div></div>
         <div id="fleet_bar" class="fleet-bar"></div><div id="deck_connections"></div>
@@ -6326,7 +6333,7 @@ if(typeof module!=="undefined")module.exports={tileKey,tileState,boardTiles,boar
 // Settings: six sections, one card pattern (icon, title, coloured status, meta, one primary action, a
 // "more" menu), editors that open in place of the card they edit, a getting-started card and dots on
 // sections that need attention. Bundled before app.js; nothing here touches the page at load time.
-const HUB_SECTIONS=["agents","notifications","models","computers","backups","general"];
+const HUB_SECTIONS=["computers","agents","notifications","models","backups","general"];
 // Old names still arrive from links and older code paths.
 const HUB_ALIASES={connections:"notifications",network:"computers",app:"general"};
 // integReady: limits and local models have answered once; until then what was shown last stands in.
@@ -6405,7 +6412,9 @@ function settingsSection(section){
   const open=$("settings_dlg").open;
   if(section==="backups"&&open)loadBackups();
   if(section==="notifications"&&open)loadPush();
-  if(section==="computers"&&open){loadFleet(true);loadLeftovers();loadUpkeep()}
+  if(section==="computers"&&open)loadFleet(true);
+  if(section==="agents"&&open){loadLeftovers();loadUpkeep()}
+  hubDeckRow();
   if(section==="models"&&open){refreshLMModels();refreshLocalSetup(changed)}else clearTimeout(localPollTimer);
   for(const b of document.querySelectorAll(".hub-nav button")){
     const on=b.dataset.section===section;
@@ -6432,17 +6441,34 @@ async function openSettings(section="agents"){
   // Already open (an editor button, a link between sections): switching is enough, a reload would
   // overwrite fields being edited elsewhere.
   if($("settings_dlg").open){renderHub();return}
-  $("hub_title").textContent=deckDirectory.decks.length?tr("Настройки · {0}",[currentDeckName()]):tr("Настройки");
   // A pair of context limits left half-typed last time was never saved: show the ones in use.
   if(!$("settings_dlg").open){applyContextLimits();fillThemes();$("settings_dlg").showModal()}updateHubNavFade();
   renderHub();
   if(hubSection==="models")refreshLocalSetup(true);
   // Push and backup state feed the getting-started card and the section dots.
-  await Promise.allSettled([loadDeckSettings(),loadPush(),loadBackups(),ensureWindows(true),...(hubSection==="computers"?[loadLeftovers(),loadUpkeep()]:[]),(async()=>{const data=await api("/api/project_directory");syncField($("project_directory"),data.directory)})(),refreshLMModels(),loadIntegrations(),checkGithubFoot(),(async()=>{const data=await api("/api/locales");$("ui_language").replaceChildren(...data.languages.map(x=>{const o=el("option","",x.name);o.value=x.code;return o}));$("ui_language").value=I18N.language})()]);
+  await Promise.allSettled([loadDeckSettings(),loadPush(),loadBackups(),ensureWindows(true),...(hubSection==="agents"?[loadLeftovers(),loadUpkeep()]:[]),(async()=>{const data=await api("/api/project_directory");syncField($("project_directory"),data.directory)})(),refreshLMModels(),loadIntegrations(),checkGithubFoot(),(async()=>{const data=await api("/api/locales");$("ui_language").replaceChildren(...data.languages.map(x=>{const o=el("option","",x.name);o.value=x.code;return o}));$("ui_language").value=I18N.language})()]);
   if(!$("settings_dlg").open)return;  // Closed while loading (e.g. an agent sign-in started).
-  syncWindowsDirectoryField();
+  syncWindowsDirectoryField();hubDeckRow();
   renderHub();
   clearInterval(lmTimer);lmTimer=setInterval(()=>{if(!document.hidden&&$("settings_dlg").open){if(lmData.discovery?.phase==="running")loadLM(false);if(hubSection==="models"&&Date.now()-lmModelsChecked>30000)refreshLMModels()}},2000);
+}
+// The server tab is the gateway's own; every other tab belongs to the computer picked in the heading.
+function hubDeckRow(){
+  const select=$("hub_deck"),many=deckDirectory.decks.length>0;
+  select.hidden=!many||hubSection==="computers";
+  $("hub_title").textContent=many&&hubSection==="computers"?tr("Настройки · Сервер"):tr("Настройки");
+  // The same names as the page's own switcher (it already marks the computer this browser runs on).
+  if(!select.hidden&&document.activeElement!==select){
+    select.replaceChildren(...[...$("deck_select").options].map(o=>o.cloneNode(true)));select.value=selectedDeck;
+  }
+}
+// Switching the computer from settings keeps them open on the same tab, now for that computer.
+async function settingsDeck(identity){
+  if(HUB_EDITORS.some(id=>hubEditorDirty($(id)))&&!await confirmAction(tr("Изменения не сохранены. Закрыть без сохранения?"),{confirm:tr("Закрыть без сохранения"),danger:true})){hubDeckRow();return}
+  const section=hubSection;
+  switchDeck(identity);
+  if(selectedDeck!==identity){$("hub_deck").value=selectedDeck;return}
+  openSettings(section);
 }
 const HUB_EDITORS=["kimi_dlg","provider_dlg","integrations_dlg","lm_editor","deck_editor","backup_join_card"];
 // The open editor of the section on screen; one left open in another section is not what Escape means.
@@ -7047,6 +7073,7 @@ function localSetupInput(field){
   const draft=localSetupDrafts.get(selectedDeck)||{};
   const input=$("local_"+field);
   if(field==="recipe")delete draft.candidate;
+  if(localSetup.errorAction==="install")localSetup.error="";  // it was about the choice now changed
   draft[field==="install_agents"?"harnesses":field]=input.type==="checkbox"?input.checked:input.value;
   localSetupDrafts.set(selectedDeck,draft);
   renderLocalSetup();
@@ -7078,6 +7105,18 @@ function localDeviceName(device){
 }
 function localText(id,text){
   if($(id).textContent!==text)$(id).textContent=text;
+}
+const LOCAL_ERROR_STEPS={start:"Запуск {0}",stop:"Остановка {0}",rollback:"Откат {0}",install:"Установка {0}",remove:"Удаление"};
+function localErrorText({error,errorAction,data,inventory,jobName},active){
+  const recipe=(data?.recipes||[]).find(r=>r.id===$("local_recipe").value);
+  const name=jobName||(errorAction==="install"?recipe?.name:active?.name);
+  const step=LOCAL_ERROR_STEPS[errorAction];
+  let text=step&&name?tr(step,[name])+": "+error:error;
+  // A busy card is usually a model server the scan has already found on this computer.
+  const servers=(inventory?.existing_servers||[]).map(s=>s.url);
+  if(/видеопамят|video memory|MiB free/i.test(error)&&servers.length)
+    text=text.replace(/[.!。]?\s*$/,".")+" "+tr("Видеопамять может держать сервер {0}: выгрузите модель в нём.",[servers.join(", ")]);
+  return text;
 }
 function renderExistingLocalServers(servers){
   const box=$("local_existing_servers");
@@ -7225,8 +7264,10 @@ function renderLocalSetup(){
   live.className="card-status "+(state.running?"ok":active?"warn":"idle");
   localText("local_running",active?tr(state.running?"{0} запущена":"{0} остановлена",[active.name]):data?tr("Модель не установлена"):"");
   $("local_setup").hidden=!data;
-  $("local_error").hidden=!error;
-  localText("local_error",error||"");
+  // An error says which model and which step it is about, and stands next to the control that failed.
+  const installing=localSetup.errorAction==="install",message=error?localErrorText(localSetup,active):"";
+  $("local_error").hidden=!message||installing;localText("local_error",installing?"":message);
+  $("local_install_error").hidden=!message||!installing;localText("local_install_error",installing?message:"");
   renderLocalSearch();
   renderRemoteModels();
   if(!data)return;
@@ -7285,9 +7326,14 @@ function renderLocalSetup(){
     else progress.removeAttribute("value");
   }
   const phase=macos?{inventory:"Проверка Metal и кэшей…",preflight:"Проверка Metal…"}[job.phase]:null;
-  const label=job.state==="error"?tr(job.error||"Не удалось выполнить операцию с моделью"):
+  const failed=job.state==="error"?tr(job.error||"Не удалось выполнить операцию с моделью"):"";
+  let label=failed?localErrorText({...localSetup,error:failed,errorAction:job.action,jobName:job.name},active):
     job.state==="done"?tr("Операция с моделью завершена"):
     job.state==="running"?tr(phase||LOCAL_JOB_PHASES[job.phase]||"Выполняется операция с моделью…"):"";
+  // A failed install is shown by the install button (when it is on screen), not under the installed model.
+  if(failed&&job.action==="install"&&!$("local_options").hidden&&$("local_install_error").hidden){
+    $("local_install_error").hidden=false;localText("local_install_error",label);label="";
+  }
   $("local_progress_label").hidden=!label;
   const percent=job.state==="running"&&job.total>0?" · "+new Intl.NumberFormat(I18N.language,{style:"percent"}).format(job.done/job.total):"";
   localText("local_progress_label",label+percent);
@@ -7357,7 +7403,7 @@ async function refreshLocalSetup(forceRemote=false){
   try{
     const data=await api("/api/local_inference");
     if(current!==localSetup||revision!==current.revision)return;
-    current.error="";current.unavailable=false;
+    current.error="";current.errorAction="";current.unavailable=false;
     updateLocalSetup(data);
     if(!current.inventory&&localSetupVisible())await scanLocalModels();
     if(!current.searchScanned&&data.search?.docker?.reason==="unchecked"&&localSetupVisible()){
@@ -7380,7 +7426,7 @@ async function localModelAction(action,payload={}){
   const current=localSetup;
   const searching=action.startsWith("search_");
   current.pending=action;current.revision=(current.revision||0)+1;
-  if(searching)current.searchError="";else current.error="";
+  if(searching)current.searchError="";else{current.error="";current.errorAction=action}
   if(action==="install"||action==="harnesses")current.harnessError="";
   renderLocalSetup();
   try{

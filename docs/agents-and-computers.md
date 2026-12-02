@@ -76,7 +76,7 @@ is spent. A browser cannot make this shortcut silently from the gateway's own ht
 https may not call plain-http addresses — which is why it is a separate tab.
 
 **Local network.** Tailscale is not required between computers of one home or office network. In
-**Settings → Computers → Local network** switch on the computers that should also answer at their ordinary
+**Settings → Server → Local network** switch on the computers that should also answer at their ordinary
 local address (`192.168.x`, `10.x`, `172.16–31.x`); the gateway can switch it for every connected computer.
 It is off by default, and each switch asks first: the connection there is plain HTTP, so the panel password
 and the contents of sessions cross that network unencrypted. Turn it on only in a network you trust. A

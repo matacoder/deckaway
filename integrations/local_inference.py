@@ -376,28 +376,28 @@ class LocalInference:
         recipe = self._recipe(recipe_id)
         if not isinstance(gpu_id, str) or not isinstance(candidate_id, str):
             raise InferenceError('Invalid managed model selection')
-        return self._begin('install', self._install, recipe, gpu_id, candidate_id, roots)
+        return self._begin('install', self._install, recipe, gpu_id, candidate_id, roots, name=recipe['name'])
 
     def start(self):
         with self.lock:
             release = self.state['releases'].get(self.state['active'])
             if not release:
                 raise InferenceError('Install a managed local model first')
-            return self._begin('start', self._start, release)
+            return self._begin('start', self._start, release, name=release.get('name', ''))
 
     def stop(self):
         with self.lock:
             release = self.state['releases'].get(self.state['active'])
             if not release:
                 raise InferenceError('There is no managed local model to stop')
-            return self._begin('stop', self._stop, release)
+            return self._begin('stop', self._stop, release, name=release.get('name', ''))
 
     def rollback(self):
         with self.lock:
             release = self.state['releases'].get(self.state['previous'])
             if not release:
                 raise InferenceError('There is no previous managed local model')
-            return self._begin('rollback', self._switch, release)
+            return self._begin('rollback', self._switch, release, name=release.get('name', ''))
 
     def remove(self, identifier, lose_rollback=False):
         if (not isinstance(identifier, str) or not RELEASE_ID.fullmatch(identifier)
@@ -482,13 +482,14 @@ class LocalInference:
                 return self.status()
             return self._begin('restore', self._restore)
 
-    def _begin(self, action, operation, *args):
+    def _begin(self, action, operation, *args, name=''):
         with self.lock:
             if self.state_error:
                 raise InferenceError('The saved managed model state could not be read')
             if self.job and self.job['state'] == 'running':
                 raise InferenceError('A managed model operation is already running')
-            self.job = {'action': action, 'state': 'running', 'phase': action, 'done': 0, 'total': 0}
+            # The page says which model a failure was about: the one chosen to install is not the one installed.
+            self.job = {'action': action, 'state': 'running', 'phase': action, 'done': 0, 'total': 0, 'name': name}
             self.thread = threading.Thread(target=self._work, args=(operation, args),
                                            name='agent-deck-local-inference', daemon=True)
             self.thread.start()
