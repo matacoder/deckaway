@@ -2,6 +2,12 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.13
+
+- Screen view: Claude's spinner no longer shakes the text beside it (its symbols are not in monospace fonts and were drawn at changing widths); each now takes one character cell.
+- Screen view after the window was resized: the agent's screen redrawn at each size (Claude Code's header once per resize) is shown once, and a rule from the wider window no longer glues itself to the next line ("─────> Try …").
+- Screen view: the live screen replaces only the lines that changed, so a picture on screen no longer blinks while the agent works, and long screens redraw faster.
+
 ## 2.3.12
 
 - Settings: the heading has a computer list when computers are connected; choosing one switches the page and keeps settings open on the same tab, now for that computer.

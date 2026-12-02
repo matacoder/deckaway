@@ -226,6 +226,7 @@ iframe[inert]{pointer-events:none}
 #pre_wrap{flex:1;min-height:0;position:relative;display:flex}
 #pre{flex:1;min-height:0;min-width:0;overflow:auto;padding:10px 12px;font:12px/1.4 var(--mono);color:var(--fg);white-space:pre-wrap;word-break:break-word;-webkit-overflow-scrolling:touch}
 #pre .ln{min-height:1.4em}
+#pre .cell{display:inline-block;width:1ch;text-align:center;overflow:hidden;vertical-align:bottom}
 #pre.no-wrap{white-space:pre;word-break:normal;overflow-wrap:normal}
 #pre.no-wrap a{word-break:normal}
 #pre .screen-table-wrap{overflow-x:auto;margin:.4em 0;white-space:normal}
@@ -3144,8 +3145,20 @@ function ansiLines(text,depth=SCREEN_LINES){
   while(lines.length&&!lines[lines.length-1].some(r=>r.text.trim()))lines.pop();
   return lines.slice(-depth);
 }
+// Spinner and bullet symbols are missing from most monospace fonts: a fallback font draws each at its own width,
+// and the text after an animated spinner would move on every frame. Each takes exactly one cell.
+const CELL_GLYPHS=/[\u23e9-\u23fa\u2600-\u26ff\u2720-\u274b\u2800-\u28ff]/g;
+function cellText(span,text){
+  let at=0;
+  for(const m of text.matchAll(CELL_GLYPHS)){
+    if(m.index>at)span.append(text.slice(at,m.index));
+    span.append(el("span","cell",m[0]));at=m.index+1;
+  }
+  if(at<text.length)span.append(text.slice(at));
+}
 function styledText(text,s){
-  const span=el("span","",text);
+  const span=el("span","");
+  if(CELL_GLYPHS.test(text)){CELL_GLYPHS.lastIndex=0;cellText(span,text)}else span.textContent=text;
   if(s.inverse){span.style.color=s.bg||"var(--bg)";span.style.backgroundColor=s.fg||"var(--fg)"}
   else{if(s.fg)span.style.color=s.fg;if(s.bg)span.style.backgroundColor=s.bg}
   if(s.bold)span.style.fontWeight="700";
@@ -3196,6 +3209,33 @@ function tableNode(rows){
 }
 const BOX_CHARS=/[─━═╌┄┈╍▔▁]/g;
 const BOX_LINE=/^[\s─━═╌┄┈╍▔▁-]*$/;
+// A rule drawn as wide as the terminal before it was narrowed: tmux keeps it wrapped, and joining wrapped lines
+// glues it to the next line ("─────> Try …"), its rest left on a line of its own.
+const RULE_JOINED=/^[─━═╌┄┈╍▔▁]{8,}(?=[^─━═╌┄┈╍▔▁\s])/;
+function dropRuns(runs,count){
+  const out=[];
+  for(const run of runs){
+    if(count>=run.text.length){count-=run.text.length;continue}
+    out.push({...run,text:run.text.slice(count)});count=0;
+  }
+  return out;
+}
+// An agent redraws its screen when the window is resized and tmux keeps every earlier copy (Claude Code's header
+// once per resize). A block repeated right after itself (spacing aside) is drawn once: the last copy. Pure for tests.
+function repeatedBlocks(texts){
+  const norm=texts.map(t=>t.replace(/\s+/g,"")),skip=new Set();
+  for(let i=0;i<norm.length;){
+    let found=0;
+    if(norm[i])for(let k=Math.min(40,Math.floor((norm.length-i)/2));k>=3;k--){
+      if(norm[i]!==norm[i+k])continue;
+      let same=true,filled=0;
+      for(let j=0;j<k&&same;j++){same=norm[i+j]===norm[i+k+j];if(norm[i+j])filled++}
+      if(same&&filled>=2){found=k;break}
+    }
+    if(found){for(let j=0;j<found;j++)skip.add(i+j);i+=found}else i++;
+  }
+  return skip;
+}
 // The same joining on coloured runs: the pieces keep their colours, the lines between them go.
 function trimRuns(runs,edge){
   const out=runs.map(r=>({...r}));
@@ -3306,6 +3346,23 @@ function updateJump(fresh){
   if(!away)j.classList.remove("fresh");else if(fresh)j.classList.add("fresh");
 }
 function jumpToLatest(){const p=$("pre");p.scrollTo({top:p.scrollHeight,behavior:"smooth"});$("jump").classList.remove("on","fresh")}
+// The live screen changes many times a second: only lines that differ are replaced, so a picture or a line
+// being read is not taken out and put back (a picture would blink). Lines that scrolled off the top go first.
+function screenReconcile(p,out){
+  let cur=p.firstChild;
+  const same=(a,b)=>a===b||(a.nodeType===1&&!a.classList.contains("img-strip")&&a.isEqualNode(b));
+  if(out.length&&cur&&!same(cur,out[0])){
+    let skip=cur.nextSibling,n=0;
+    while(skip&&n<400&&!same(skip,out[0])){skip=skip.nextSibling;n++}
+    if(skip)while(cur!==skip){const next=cur.nextSibling;cur.remove();cur=next}
+  }
+  for(const node of out){
+    if(cur&&same(cur,node)){cur=cur.nextSibling;continue}
+    if(cur&&cur!==node&&!cur.classList?.contains("img-strip")){p.replaceChild(node,cur);cur=node.nextSibling;continue}
+    p.insertBefore(node,cur);
+  }
+  while(cur){const next=cur.nextSibling;cur.remove();cur=next}
+}
 function updateScreen(s,force){
   renderSuggestion(s);
   const p=$("pre"),stick=force||atBottom(p);
@@ -3320,20 +3377,26 @@ function updateScreen(s,force){
   const selection=getSelection(),selecting=selection&&!selection.isCollapsed&&p.contains(selection.anchorNode);
   const changed=p.dataset.raw!==raw&&!selecting,anchor=changed&&!stick?readingAnchor(p):null;
   if(changed){
-    const strips=keptStrips(p);
-    p.dataset.raw=raw;p.replaceChildren();
+    const strips=keptStrips(p),out=[];
+    p.dataset.raw=raw;
     const lines=screenLines(raw,s.name,!stick);screenImages=[];
     // A session known only from another computer's list has no preview yet: show nothing, not "empty".
-    if(!lines.length&&(s.preview!==undefined||s.preview_ansi!==undefined))p.append(el("div","preview-empty",tr("В tmux пока нет текста. Терминал открывается в меню ⋯.")));
-    const texts=lines.map(runs=>runs.map(r=>r.text).join("").trimEnd());
+    if(!lines.length&&(s.preview!==undefined||s.preview_ansi!==undefined))out.push(el("div","preview-empty",tr("В tmux пока нет текста. Терминал открывается в меню ⋯.")));
+    const texts=lines.map(runs=>runs.map(r=>r.text).join("").trimEnd()),repeated=repeatedBlocks(texts);
     for(let k=0;k<lines.length;k++){
+      if(repeated.has(k))continue;
       const table=boxTable(texts,k);
-      if(table){p.append(tableNode(table.rows));k=table.end;continue}
-      const runs=lines[k],line=texts[k];
+      if(table){out.push(tableNode(table.rows));k=table.end;continue}
+      let runs=lines[k],line=texts[k];
+      const glued=line.match(RULE_JOINED);
+      if(glued){
+        if(out.at(-1)?.className!=="hr")out.push(el("div","hr"));
+        runs=dropRuns(runs,glued[0].length);line=line.slice(glued[0].length);
+      }
       // TUI rules (Claude's input box etc.) would wrap into a stack of lines on a phone: draw them as one rule
       const boxN=(line.match(BOX_CHARS)||[]).length;
-      if(line.length>=8&&boxN&&BOX_LINE.test(line)){if(!(p.lastChild&&p.lastChild.className==="hr"))p.append(el("div","hr"));continue}
-      if(line.length>=20&&boxN/line.length>=0.8){p.append(el("div","hrl",line.replace(BOX_CHARS,"").trim()));continue}
+      if((line.length>=8||out.at(-1)?.className==="hr")&&boxN&&BOX_LINE.test(line)){if(out.at(-1)?.className!=="hr")out.push(el("div","hr"));continue}
+      if(line.length>=20&&boxN/line.length>=0.8){out.push(el("div","hrl",line.replace(BOX_CHARS,"").trim()));continue}
       const d=el("div","ln");let i=0;
       const linked=hyperlinkRanges(runs,line.length),inLink=(from,to)=>linked.some(r=>from<r.end&&to>r.index);
       const urls=[...line.matchAll(URL_RE)].map(m=>({index:m.index,url:cleanUrl(m[0])})).filter(u=>!inLink(u.index,u.index+u.url.length));
@@ -3350,12 +3413,13 @@ function updateScreen(s,force){
         }else if(m.file){d.append(fileLink(s.name,m.file,runs,m.index,m.index+m.file.length,m.folder));i=m.index+m.file.length}
         else{d.append(imageLink(s.name,m.path,runs,m.index,m.index+m.path.length));i=m.index+m.path.length}
       }
-      appendStyledRange(d,runs,i,line.length);p.append(d);
+      appendStyledRange(d,runs,i,line.length);out.push(d);
       if(images.length){
         for(const m of images)if(!screenImages.includes(m.path))screenImages.push(m.path);
-        p.append(imageStrip(s.name,images.map(m=>m.path),strips));
+        out.push(imageStrip(s.name,images.map(m=>m.path),strips));
       }
     }
+    screenReconcile(p,out);
   }
   if(changed)screenEarlier(p,s.name);
   if(stick)p.scrollTop=p.scrollHeight;
@@ -3363,7 +3427,7 @@ function updateScreen(s,force){
   updateJump(changed&&!stick);
 }
 
-if(typeof module!=="undefined")module.exports={wrappedUrls,unwrapUrls,joinUrlLines,boxTable};
+if(typeof module!=="undefined")module.exports={wrappedUrls,unwrapUrls,joinUrlLines,boxTable,repeatedBlocks,dropRuns};
 // The panel's look, per browser: dark (the default), one of the other themes, or whatever the system uses. The
 // page's head sets the same attribute before the styles load, so a light page never flashes dark. Bundled before
 // app.js. `light` marks a theme drawn on a light page: agent output is recoloured for it (screenRgb).
