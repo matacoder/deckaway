@@ -4,7 +4,9 @@ The patch is a GGUF whose tensors are named `<tensor>_<ggml type>` and hold the 
 (the `.key` file's text). A shard tensor is replaced only when the patch has the same name, type and shape, so
 its size is unchanged and only those bytes are rewritten: metadata and every other tensor stay byte for byte.
 This is what huihui-ai's `patch-unsloth-*-dec.py` computes, without `gguf`, `numpy` or rewriting the files.
-Run as a script (also by a Python that has only this file on stdin): `python -I - MODEL_DIR PATCH KEY START END`.
+Run as a script (also by a Python that has only this file on stdin):
+`python -I - MODEL_DIR PATCH KEY START END [FILE,FILE...]`; files outside that list are only counted, never written
+(they may be hard links to the owner's own copies).
 """
 import json
 import os
@@ -101,8 +103,9 @@ def copy_patched(source, target, length, key, source_at, target_at):
         done += len(piece)
 
 
-def apply(model_dir, patch_path, key, start_layer=0, end_layer=999):
-    """Patch every `*.gguf` in `model_dir`; returns {file name: tensors patched}."""
+def apply(model_dir, patch_path, key, start_layer=0, end_layer=999, writable=None):
+    """Patch the `*.gguf` in `model_dir` (only those named in `writable`, when given); returns
+    {file name: tensors to patch}, counted for every file."""
     if not key:
         raise ValueError("the patch key is empty")
     patch_start, patch_tensors = header(patch_path)
@@ -119,7 +122,7 @@ def apply(model_dir, patch_path, key, start_layer=0, end_layer=999):
                 entry = patch_tensors.get(f"{tensor}_{kind}")
                 if entry and entry[0] == kind and entry[1] == shape and kind in BLOCKS:
                     plan.append((offset, entry[2], nbytes(kind, shape)))
-            if plan:
+            if plan and (writable is None or name in writable):
                 with open(path, "r+b") as shard:
                     for offset, source, length in plan:
                         copy_patched(patch, shard, length, key, patch_start + source, data_start + offset)
@@ -130,10 +133,11 @@ def apply(model_dir, patch_path, key, start_layer=0, end_layer=999):
 
 
 def main(argv):
-    model_dir, patch_path, key_path, start, end = argv
+    model_dir, patch_path, key_path, start, end = argv[:5]
+    writable = set(argv[5].split(",")) if len(argv) > 5 else None
     with open(key_path, encoding="utf-8") as stream:
         key = stream.read().strip().encode("utf-8")
-    print(json.dumps({"patched": apply(model_dir, patch_path, key, int(start), int(end))}))
+    print(json.dumps({"patched": apply(model_dir, patch_path, key, int(start), int(end), writable)}))
 
 
 if __name__ == "__main__":

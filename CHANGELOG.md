@@ -2,6 +2,12 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.10
+
+- Flash-Next heretic on Windows reuses model files already on the computer (`%USERPROFILE%\models`, LM Studio, Hugging Face cache, or a folder you add): a file with the pinned checksum is linked instead of downloaded, or copied when it will be patched. Your own copies are never changed.
+- Settings → Local models: for a model in several files, the single "Model file" list is replaced by a line saying how many of its files are already on the computer and how much will be downloaded.
+- The Windows model scan skips `venv`, `node_modules`, `site-packages` and `__pycache__`, which used up its limit before the model files were reached.
+
 ## 2.3.9
 
 - Fixed: with tmux 3.5 or newer, a message to a session open in the Screen view was refused with "client is read-only" (since 2.3.7). The live screen no longer attaches read-only; it still never resizes the agent's window.

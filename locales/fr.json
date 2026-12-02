@@ -1312,6 +1312,8 @@
     "Выполнить в Claude": "Exécuter dans Claude",
     "Рецепт v{0} · {1} {2} · {3} ГиБ · контекст {4}": "Recipe v{0} · {1} {2} · {3} GiB · context {4}",
     "Распаковка Strata…": "Extracting Strata…",
-    "Применение патча heretic…": "Application du correctif heretic…"
+    "Применение патча heretic…": "Application du correctif heretic…",
+    "Уже на компьютере: {0} из {1} файлов модели, их проверят по контрольной сумме. Скачается: {2} ГиБ.": "Déjà sur cet ordinateur : {0} fichiers du modèle sur {1} ; ils sont vérifiés par somme de contrôle. À télécharger : {2} Gio.",
+    "Файлов этой модели на компьютере не найдено, скачается {0} ГиБ. Если они уже есть, укажите их папку выше и проверьте снова.": "Aucun fichier de ce modèle sur cet ordinateur ; {0} Gio seront téléchargés. Si vous les avez, indiquez leur dossier ci-dessus et relancez la recherche."
   }
 }

@@ -15,7 +15,8 @@ _SERVERS = {f'http://127.0.0.1:{port}' for port in (8090, 1234, 8888)}
 WINDOWS_INVENTORY_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$privateNames = @('.aws','.claude','.codex','.config','.git','.gnupg','.ssh','cc-panel','System Volume Information','$Recycle.Bin')
+$privateNames = @('.aws','.claude','.codex','.config','.git','.gnupg','.ssh','cc-panel','System Volume Information','$Recycle.Bin',
+                  'venv','node_modules','site-packages','__pycache__')  # the last ones: thousands of files, never models
 
 function Get-ModelPath([string]$Value) {
     if ($Value -notmatch '^[a-z]:[\\/]' -or $Value.Substring(2) -match '[:\x00-\x1f]') { return }

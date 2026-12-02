@@ -415,8 +415,9 @@ __PANEL_STYLE__</style></head><body>
             <p id="local_recipe_meta" class="card-meta"></p>
             <p><a id="local_recipe_source" target="_blank" rel="noopener noreferrer">Источник рецепта</a></p>
             <label for="local_gpu">Видеокарта</label><select id="local_gpu" onchange="localSetupInput('gpu')"></select>
-            <label for="local_candidate">Файл модели</label><select id="local_candidate" onchange="localSetupInput('candidate')"></select>
-            <p class="hint">DeckAway проверяет контрольную сумму выбранного файла перед использованием.</p>
+            <div id="local_candidate_box"><label for="local_candidate">Файл модели</label><select id="local_candidate" onchange="localSetupInput('candidate')"></select>
+            <p class="hint">DeckAway проверяет контрольную сумму выбранного файла перед использованием.</p></div>
+            <p id="local_files" class="hint" hidden></p>
             <label class="integration-toggle"><span>Установить Claude Code и Pi, если их нет</span><input type="checkbox" id="local_install_agents" checked onchange="localSetupInput('install_agents')"></label>
             <div class="acts"><button type="button" id="local_install" class="pri" onclick="installLocalModel()">Установить модель</button></div>
           </div>

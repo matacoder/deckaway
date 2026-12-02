@@ -42,6 +42,16 @@ try {
 """
 
 
+def reusable(recipe, candidates):
+    """Paths of model files found on the computer that may be this recipe's: the same name and size.
+    Windows checks each by SHA-256 before using it."""
+    model = recipe['model']
+    wanted = [*model.get('files', []), *([model['patch']['file']] if model.get('patch') else [])]
+    return {item['name']: [found['path'] for found in candidates
+                           if found.get('size') == item['size'] and str(found.get('name', '')).lower() == item['name'].lower()][:4]
+            for item in wanted}
+
+
 def native_windows():
     return os.name == 'nt'
 
@@ -792,7 +802,7 @@ class WindowsLocalInference(LocalInference):
         candidate = next((item for item in scanned['candidates'] if item['id'] == candidate_id), None)
         if candidate_id and not candidate:
             raise InferenceError('The Windows cached model changed or disappeared. Scan again to select it')
-        return gpu, candidate
+        return gpu, candidate, scanned['candidates']
 
     def _poll_stage(self, release, finished):
         while not finished.wait(2):
@@ -809,7 +819,7 @@ class WindowsLocalInference(LocalInference):
             with self.lock:
                 outgoing = self.state['releases'].get(self.state['active'])
             self._check_unused(outgoing)
-        card, candidate = self._select(recipe, gpu_id, candidate_id, roots)
+        card, candidate, found = self._select(recipe, gpu_id, candidate_id, roots)
         gpu = card['id']
         if (card['free_mib'] < MIN_FREE_MIB and
                 (not outgoing or outgoing['gpu_id'] != gpu or not self._native('inspect', outgoing).get('owned'))):
@@ -829,7 +839,8 @@ class WindowsLocalInference(LocalInference):
                 strata = recipe.get('engine') == 'strata'
                 staged = self._native('stage', release, timeout=12 * 3600 if strata else 8 * 3600, recipe=recipe,
                                       gpu=gpu, candidate=candidate['path'] if candidate else '', reserved=reserved,
-                                      key=secrets.token_hex(32), **({'patcher': PATCHER} if strata else {}))
+                                      key=secrets.token_hex(32),
+                                      **({'patcher': PATCHER, 'reuse': reusable(recipe, found)} if strata else {}))
             finally:
                 finished.set()
                 progress.join()

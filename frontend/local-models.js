@@ -66,6 +66,14 @@ function localModelOptions(select,options,chosen){
   if(options.some(([value])=>value===chosen))select.value=chosen;
   else if(options.length)select.selectedIndex=0;
 }
+// A model in several files (and a patch) is not one cached file to pick: the install takes every file found with
+// the same name and size, checks it by its pinned checksum and downloads the rest. Pure for tests.
+function localModelFiles(recipe,candidates){
+  const model=recipe?.model||{},wanted=[...(model.files||[]),...(model.patch?[model.patch.file]:[])];
+  const have=item=>(candidates||[]).some(c=>c.size===item.size&&String(c.name||"").toLowerCase()===item.name.toLowerCase());
+  const found=wanted.filter(have);
+  return {total:wanted.length,found:found.length,download:wanted.filter(item=>!have(item)).reduce((sum,item)=>sum+item.size,0)};
+}
 function localSize(bytes){
   return new Intl.NumberFormat(I18N.language,{maximumFractionDigits:1}).format(bytes/1024**3);
 }
@@ -263,6 +271,10 @@ function renderLocalSetup(){
     localModelOptions($("local_gpu"),gpus.map(g=>[g.id,localDeviceName(g)]),draft.gpu);
     const candidates=inventory.candidates.filter(c=>c.size===recipe?.model.size);
     localModelOptions($("local_candidate"),[...candidates.map(c=>[c.id,c.path]),["",tr("Скачать файл модели")]],draft.candidate);
+    const parts=recipe?.model.files?localModelFiles(recipe,inventory.candidates):null;
+    $("local_candidate_box").hidden=Boolean(parts);$("local_files").hidden=!parts;
+    if(parts)localText("local_files",parts.found?tr("Уже на компьютере: {0} из {1} файлов модели, их проверят по контрольной сумме. Скачается: {2} ГиБ.",[parts.found,parts.total,localSize(parts.download)]):
+      tr("Файлов этой модели на компьютере не найдено, скачается {0} ГиБ. Если они уже есть, укажите их папку выше и проверьте снова.",[localSize(parts.download)]));
     const meta=!recipe?"":recipe.runtime.name?tr("Рецепт v{0} · {1} {2} · {3} ГиБ · контекст {4}",[recipe.version,recipe.runtime.name,recipe.runtime.version,localSize(recipe.model.size),recipe.parameters.context]):
       tr("Рецепт v{0} · llama.cpp {1} · {2} ГиБ · контекст {3}",[recipe.version,recipe.runtime.version,localSize(recipe.model.size),recipe.parameters.context]);
     const slots=macos&&recipe?tr("Слотов: {0} · KV {1}",[recipe.parameters.parallel,recipe.parameters.kv_cache]):"";
@@ -421,3 +433,5 @@ async function openLocalJob(name){
   await load();
   if(current===localSetup)select(name);
 }
+
+if(typeof module!=="undefined")module.exports={localModelFiles};

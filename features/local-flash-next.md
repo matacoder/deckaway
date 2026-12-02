@@ -14,7 +14,10 @@ Measured there: agent 4/4, sec-agent 18/18, long 7/7 up to 245K in 98 s, 42-50 t
   with an Anthropic message and a tool call (thinking disabled), rollback, removal.
 - Requirements checked before downloading: 24 GB NVIDIA, 120 GiB RAM, free disk.
 
+- Files already on the computer are reused by name, size and pinned SHA-256: hard links for what is not patched
+  (shards 1 and 4, the patch), copies for shards 2 and 3; download only for what is missing or different.
+  Checked in PowerShell 7 on Linux with synthetic files; Windows PowerShell 5.1 not yet.
+
 ## Not verified yet (needs the 3090 computer)
 - A full install and first start through DeckAway (`strata launch --no-tui` from a hidden process, engine download,
   first-start time under 40 minutes, `/v1/messages` answer and tool call).
-- Reusing model files already on the computer (a 4-shard folder is not offered as a cache yet: download only).

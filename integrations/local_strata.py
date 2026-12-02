@@ -63,22 +63,74 @@ function Stop-Strata([string]$Folder, [string]$Gpu) {
     if ((Strata-Processes $Folder).Count) { throw 'DECKAWAY:The Strata model did not stop' }
 }
 
+function Expected-Patches($Data, $File) {
+    $expected = $Data.recipe.model.patch.expected
+    if ($expected.PSObject.Properties[$File.name]) { return [int]$expected.($File.name) }
+    return 0
+}
+
+function Test-Pinned([string]$Path, $Artifact) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::Open($Path, 'Open', 'Read', 'Read')
+    try {
+        if ($stream.Length -ne [long]$Artifact.size) { return $false }
+        $buffer = New-Object byte[] (4 * 1024 * 1024)
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        $done = 0L
+        $last = 0
+        while (($count = $stream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+            $done += $count
+            $null = $sha.TransformBlock($buffer, 0, $count, $buffer, 0)
+            if ($timer.ElapsedMilliseconds - $last -ge 500) { $last = $timer.ElapsedMilliseconds; Write-NativeProgress 'verify' $done $Artifact.size }
+        }
+        $null = $sha.TransformFinalBlock($buffer, 0, 0)
+        return ([BitConverter]::ToString($sha.Hash)).Replace('-', '') -ieq $Artifact.sha256
+    } finally { $stream.Dispose(); $sha.Dispose() }
+}
+
+function Get-ModelFile($Artifact, [string]$Destination, $Paths, [bool]$Patched) {
+    # A file the owner already has is used only when its SHA-256 is the pinned one. A file that will be patched is
+    # copied; any other is hard-linked when it is on the same volume, so it takes no space and is never written.
+    foreach ($source in @($Paths)) {
+        if ($source -isnot [string] -or -not [IO.Path]::IsPathRooted($source)) { continue }
+        try {
+            Assert-Ordinary $source
+            if (-not [IO.File]::Exists($source) -or ([IO.FileInfo]$source).Length -ne [long]$Artifact.size) { continue }
+            if (-not $Patched -and [IO.Path]::GetPathRoot($source) -ieq [IO.Path]::GetPathRoot($Destination)) {
+                $linked = $false
+                try { $null = New-Item -ItemType HardLink -Path $Destination -Value $source -ErrorAction Stop; $linked = $true } catch {}
+                if ($linked) {
+                    if (Test-Pinned $Destination $Artifact) { return 'linked' }
+                    [IO.File]::Delete($Destination)
+                    continue
+                }
+            }
+            $stream = [IO.File]::Open($source, 'Open', 'Read', 'Read')
+            try { Copy-Verified $stream $Destination $Artifact 'verify' } finally { $stream.Dispose() }
+            return 'copied'
+        } catch {
+            if ([IO.File]::Exists($Destination)) { [IO.File]::Delete($Destination) }
+        }
+    }
+    Save-Download $Artifact $Destination
+    return 'downloaded'
+}
+
 function Invoke-Patcher([string]$Python, $Data, [string]$Models, [string]$Patches) {
     $patch = $Data.recipe.model.patch
+    $writable = @($Data.recipe.model.files | Where-Object { (Expected-Patches $Data $_) -gt 0 } | ForEach-Object { $_.name }) -join ','
     $OutputEncoding = New-Object Text.UTF8Encoding $false
     # Windows PowerShell 5.1 turns a native program's stderr into a terminating error under 'Stop'.
     $saved = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     try {
         $lines = @($Data.patcher | & $Python -I -X utf8 - $Models (Join-Path $Patches 'patch.gguf') (Join-Path $Patches 'patch.key') `
-                   ([string]$patch.start_layer) ([string]$patch.end_layer) 2>$null)
+                   ([string]$patch.start_layer) ([string]$patch.end_layer) $writable 2>$null)
     } finally { $ErrorActionPreference = $saved }
     if ($LASTEXITCODE -ne 0 -or -not $lines.Count) { throw 'DECKAWAY:The heretic patch could not be applied to the model files' }
     $done = ($lines[-1] | ConvertFrom-Json).patched
     foreach ($file in $Data.recipe.model.files) {
-        $expected = 0
-        if ($patch.expected.PSObject.Properties[$file.name]) { $expected = [int]$patch.expected.($file.name) }
-        if ([int]$done.($file.name) -ne $expected) {
+        if ([int]$done.($file.name) -ne (Expected-Patches $Data $file)) {
             throw 'DECKAWAY:The heretic patch did not change the expected tensors. The model files were not used'
         }
     }
@@ -95,6 +147,14 @@ function Stage-StrataModel($Data, [string]$Folder, [string]$Stage) {
         $patch = $Data.recipe.model.patch
         $needed = [long]$Data.recipe.model.size + [long]$patch.file.size
         foreach ($part in $Data.recipe.runtime.artifacts) { $needed += 3 * [long]$part.size }
+        $volume = [IO.Path]::GetPathRoot($Stage)
+        foreach ($file in @($Data.recipe.model.files) + @($patch.file)) {
+            # What will be hard-linked from the owner's copy on this volume takes no space.
+            $local = @(@($Data.reuse.($file.name)) | Where-Object { $_ -is [string] -and [IO.Path]::GetPathRoot($_) -ieq $volume })
+            if ((Expected-Patches $Data $file) -eq 0 -and $local.Count) {
+                $needed -= [long]$file.size
+            }
+        }
         if ((New-Object IO.DriveInfo([IO.Path]::GetPathRoot($Stage))).AvailableFreeSpace -lt $needed) {
             throw 'DECKAWAY:The Windows inference volume does not have enough free space (the model needs about 120 GB)'
         }
@@ -116,8 +176,10 @@ function Stage-StrataModel($Data, [string]$Folder, [string]$Stage) {
         $patches = Join-Path $Stage 'patch'
         $null = [IO.Directory]::CreateDirectory($models)
         $null = [IO.Directory]::CreateDirectory($patches)
-        foreach ($file in $Data.recipe.model.files) { Save-Download $file (Join-Path $models (Safe-ZipPath $file.name)) }
-        Save-Download $patch.file (Join-Path $patches 'patch.gguf')
+        foreach ($file in $Data.recipe.model.files) {
+            $null = Get-ModelFile $file (Join-Path $models (Safe-ZipPath $file.name)) $Data.reuse.($file.name) ((Expected-Patches $Data $file) -gt 0)
+        }
+        $null = Get-ModelFile $patch.file (Join-Path $patches 'patch.gguf') $Data.reuse.($patch.file.name) $false
         Save-Download $patch.key (Join-Path $patches 'patch.key')
         Write-NativeProgress 'patch'
         Invoke-Patcher $python $Data $models $patches

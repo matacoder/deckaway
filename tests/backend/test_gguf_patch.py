@@ -118,6 +118,14 @@ class PatchTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(json.loads(done.stdout.splitlines()[-1])["patched"]["m-00002-of-00002.gguf"], 2)
 
+    def test_files_outside_the_writable_list_are_counted_but_never_written(self):
+        models, _, _ = self.build()
+        second = models / "m-00002-of-00002.gguf"
+        before = second.read_bytes()
+        done = gguf_patch.apply(models, self.dir / "patch.gguf", self.key, 0, 48, writable={"m-00001-of-00002.gguf"})
+        self.assertEqual(done["m-00002-of-00002.gguf"], 2)  # a hard link to the owner's copy is never patched
+        self.assertEqual(second.read_bytes(), before)
+
     def test_a_file_that_is_not_gguf_is_refused(self):
         bad = self.dir / "x.gguf"
         bad.write_bytes(b"NOPE" + os.urandom(64))

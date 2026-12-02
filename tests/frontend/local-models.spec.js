@@ -239,15 +239,22 @@ test('an unavailable paired model can be disconnected without acting on its comp
 test('a Strata recipe names its engine and the heretic patch phase',async({app,page})=>{
   app.language='en';
   const flash={id:'qwen38-flash-next-heretic-256k-v1',name:'Qwen3.8 Flash-Next Heretic · 256K',version:1,engine:'strata',
-    min_vram_mib:24000,min_ram_mib:122880,source:'https://example.test/flash',model:{size:111334654778},
+    min_vram_mib:24000,min_ram_mib:122880,source:'https://example.test/flash',model:{size:111334654778,
+      files:[{name:'Q-00001-of-00004.gguf',size:10946618},{name:'Q-00002-of-00004.gguf',size:49720539552},
+             {name:'Q-00003-of-00004.gguf',size:32803030176},{name:'Q-00004-of-00004.gguf',size:28800138432}],
+      patch:{file:{name:'patch-all.gguf',size:3561572544}}},
     runtime:{name:'Strata',version:'0.2.24'},parameters:{context:262144,parallel:1}};
   app.localInference.recipes=[recipe,flash];
-  app.localInventory={supported:true,reason:'',gpus:[gpu],candidates:[candidate],free_disk_bytes:3e11};
+  const owned=flash.model.files.slice(0,3).map((f,i)=>({id:'own'+i,path:'C:\\Users\\me\\models\\'+f.name,name:f.name,size:f.size,source:'models'}));
+  app.localInventory={supported:true,reason:'',gpus:[gpu],candidates:[candidate,...owned],free_disk_bytes:3e11};
   await app.open({width:390,height:844});
   await page.evaluate(()=>openSettings('models'));
   await page.locator('#local_recipe').selectOption(flash.id);
+  await expect(page.locator('#local_candidate')).toBeHidden();
+  await expect(page.locator('#local_files')).toHaveText('Already on this computer: 3 of 5 model files; they are checked by checksum. To download: 30.1 GiB.');
+  await page.locator('#local_files').scrollIntoViewIfNeeded();
+  if(process.env.SHOT_DIR)await page.screenshot({path:process.env.SHOT_DIR+'/flash-next-files.png'});
   await expect(page.locator('#local_recipe_meta')).toHaveText('Recipe v1 · Strata 0.2.24 · 103.7 GiB · context 262144');
-  await expect(page.locator('#local_candidate option')).toHaveCount(1);  // a single cached file is never the 4-shard model
   app.localInference.state.job={action:'install',state:'running',phase:'patch',done:0,total:0};
   await page.evaluate(()=>refreshLocalSetup());
   await expect(page.locator('#local_progress_label')).toHaveText('Applying the heretic patch…');

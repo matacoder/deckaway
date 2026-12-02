@@ -112,7 +112,12 @@ class ManagerTests(unittest.TestCase):
         recipe = local.get_recipe('qwen38-flash-next-heretic-256k-v1', 'windows')
         key = 'b' * 64
         own = Mock(side_effect=[{'port': 8701}, {'owned': False}, {'running': True, 'key': key}])
-        with patch.object(self.service, 'scan', return_value=self.scan), patch.object(
+        shard, other = recipe['model']['files'][1], recipe['model']['files'][0]
+        found = [{'id': 'a', 'path': 'C:\\Users\\me\\models\\UD-Q4_K_XL\\' + shard['name'], 'name': shard['name'], 'size': shard['size']},
+                 {'id': 'b', 'path': 'C:\\other\\' + shard['name'], 'name': shard['name'], 'size': shard['size'] - 1},
+                 {'id': 'c', 'path': 'C:\\hf\\blobs\\abc', 'name': other['name'], 'size': other['size']}]
+        scan = dict(self.scan, candidates=found)
+        with patch.object(self.service, 'scan', return_value=scan), patch.object(
             local, 'unshadowed', return_value=True
         ), patch.object(self.service, '_native', own), patch.object(
             local, 'model_request', return_value={'data': [{'id': recipe['model']['alias']}]}
@@ -123,6 +128,10 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual(stage.kwargs['recipe']['engine'], 'strata')
         self.assertIn('def apply(model_dir, patch_path, key', stage.kwargs['patcher'])
         self.assertEqual(stage.kwargs['timeout'], 12 * 3600)
+        reuse = stage.kwargs['reuse']
+        self.assertEqual(reuse[shard['name']], [found[0]['path']])  # same name and size only
+        self.assertEqual(reuse[other['name']], ['C:\\hf\\blobs\\abc'])  # a cache blob, named by its snapshot entry
+        self.assertEqual(reuse[recipe['model']['patch']['file']['name']], [])
         self.assertEqual(start.kwargs['label'], 'flash-next-huihui-abliterated-v2')
         self.assertEqual(start.kwargs['minutes'], 40)
         self.assertGreater(start.kwargs['timeout'], 40 * 60)
