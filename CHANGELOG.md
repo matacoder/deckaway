@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.5
+
+- Windows sessions on a WSL computer no longer inherit the markers of an agent that started WSL: Claude Code saves its conversation again (summary, context and titles come back), the screen keeps its colours, and links in the terminal open. No-colour settings inherited that way are dropped; the owner's own agent settings stay.
+
 ## 2.3.4
 
 - New session in Windows: the projects folder list is shown even when the folder is empty, and GitHub repositories are offered as in Linux; a picked repository is cloned into the Windows projects folder.

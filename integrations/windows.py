@@ -224,6 +224,18 @@ def quote(text):
     return "'" + text.replace("'", "''") + "'"
 
 
+# A Windows program started through WSL gets the environment of whatever started WSL. When that was an agent's
+# own shell (a Windows Claude Code installing or restarting DeckAway), every session would inherit its markers:
+# Claude Code then keeps no conversation (no summary, no context) and nested-agent and no-colour settings
+# leave the screen plain. Only those are removed; the owner's own settings stay.
+CLEAN_ENV = ("foreach ($name in 'CLAUDECODE','CLAUDE_CODE_ENTRYPOINT','CLAUDE_CODE_CHILD_SESSION','NO_COLOR') "
+             "{ Remove-Item -LiteralPath \"Env:$name\" -ErrorAction SilentlyContinue }; "
+             "if ($env:FORCE_COLOR -in '0','false') { Remove-Item Env:FORCE_COLOR }; "
+             "if ($env:TERM -eq 'dumb') { Remove-Item Env:TERM }; "
+             # Node's hyperlink check says no on Windows outside Windows Terminal; tmux and the page show OSC 8.
+             "$env:FORCE_HYPERLINK = '1'; $env:COLORTERM = 'truecolor'")
+
+
 def script(agent, folder, sid=None, resume=False, skip=False):
     """What PowerShell runs: the agent in the folder, or PowerShell itself for a terminal."""
     if agent not in AGENTS:
@@ -231,7 +243,7 @@ def script(agent, folder, sid=None, resume=False, skip=False):
     if agent == 'pi':
         raise ValueError('Select a local model for Pi')
     program, flag = AGENTS[agent]
-    lines = [FRESH_PATH, 'Set-Location -LiteralPath ' + quote(folder)]
+    lines = [FRESH_PATH, CLEAN_ENV, 'Set-Location -LiteralPath ' + quote(folder)]
     if program is None:
         return '; '.join(lines)
     if sid is not None and not SID.match(str(sid)):

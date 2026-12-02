@@ -35,6 +35,16 @@ class WindowsTests(unittest.TestCase):
             with self.assertRaises(ValueError, msg=bad):
                 to_linux(bad)
 
+    def test_inherited_agent_markers_and_no_colour_settings_are_dropped_before_any_session(self):
+        for agent in ('claude', 'codex', 'antigravity', 'shell'):
+            with self.subTest(agent=agent):
+                new = script(agent, 'C:\\Users\\me', SID if agent == 'claude' else None)
+                self.assertLess(new.index(windows.CLEAN_ENV), new.index('Set-Location'))
+        for name in ('CLAUDE_CODE_CHILD_SESSION', 'CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'NO_COLOR'):
+            self.assertIn(f"'{name}'", windows.CLEAN_ENV)
+        self.assertIn("$env:FORCE_HYPERLINK = '1'", windows.CLEAN_ENV)
+        self.assertNotIn('CLAUDE_CODE_USE', windows.CLEAN_ENV)  # The owner's own Claude settings stay.
+
     def test_the_agent_starts_in_the_folder_with_its_own_flags(self):
         new = script('claude', 'C:\\Users\\me\\it\'s', SID)
         self.assertIn("Set-Location -LiteralPath 'C:\\Users\\me\\it''s'", new)
