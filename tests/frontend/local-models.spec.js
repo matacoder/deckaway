@@ -235,3 +235,21 @@ test('an unavailable paired model can be disconnected without acting on its comp
   await expect(page.getByRole('button',{name:'Disconnect model: Qwen · RED'})).toHaveCount(0);
   expect(actions).toEqual([{id:paired.id}]);
 });
+
+test('a Strata recipe names its engine and the heretic patch phase',async({app,page})=>{
+  app.language='en';
+  const flash={id:'qwen38-flash-next-heretic-256k-v1',name:'Qwen3.8 Flash-Next Heretic · 256K',version:1,engine:'strata',
+    min_vram_mib:24000,min_ram_mib:122880,source:'https://example.test/flash',model:{size:111334654778},
+    runtime:{name:'Strata',version:'0.2.24'},parameters:{context:262144,parallel:1}};
+  app.localInference.recipes=[recipe,flash];
+  app.localInventory={supported:true,reason:'',gpus:[gpu],candidates:[candidate],free_disk_bytes:3e11};
+  await app.open({width:390,height:844});
+  await page.evaluate(()=>openSettings('models'));
+  await page.locator('#local_recipe').selectOption(flash.id);
+  await expect(page.locator('#local_recipe_meta')).toHaveText('Recipe v1 · Strata 0.2.24 · 103.7 GiB · context 262144');
+  await expect(page.locator('#local_candidate option')).toHaveCount(1);  // a single cached file is never the 4-shard model
+  app.localInference.state.job={action:'install',state:'running',phase:'patch',done:0,total:0};
+  await page.evaluate(()=>refreshLocalSetup());
+  await expect(page.locator('#local_progress_label')).toHaveText('Applying the heretic patch…');
+  if(process.env.SHOT_DIR)await page.screenshot({path:process.env.SHOT_DIR+'/flash-next-recipe.png'});
+});

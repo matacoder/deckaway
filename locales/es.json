@@ -1309,6 +1309,9 @@
     "Проверяю Tailscale…": "Comprobando Tailscale…",
     "Получаю сертификат через Tailscale, первый раз до минуты…": "Obteniendo un certificado mediante Tailscale; la primera vez, hasta un minuto…",
     "Здесь пока нет папок": "Aún no hay carpetas aquí",
-    "Выполнить в Claude": "Ejecutar en Claude"
+    "Выполнить в Claude": "Ejecutar en Claude",
+    "Рецепт v{0} · {1} {2} · {3} ГиБ · контекст {4}": "Recipe v{0} · {1} {2} · {3} GiB · context {4}",
+    "Распаковка Strata…": "Extracting Strata…",
+    "Применение патча heretic…": "Aplicando el parche heretic…"
   }
 }

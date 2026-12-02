@@ -1309,6 +1309,9 @@
     "Проверяю Tailscale…": "Memeriksa Tailscale…",
     "Получаю сертификат через Tailscale, первый раз до минуты…": "Mengambil sertifikat lewat Tailscale, pertama kali hingga satu menit…",
     "Здесь пока нет папок": "Belum ada folder di sini",
-    "Выполнить в Claude": "Jalankan di Claude"
+    "Выполнить в Claude": "Jalankan di Claude",
+    "Рецепт v{0} · {1} {2} · {3} ГиБ · контекст {4}": "Recipe v{0} · {1} {2} · {3} GiB · context {4}",
+    "Распаковка Strata…": "Extracting Strata…",
+    "Применение патча heretic…": "Menerapkan patch heretic…"
   }
 }

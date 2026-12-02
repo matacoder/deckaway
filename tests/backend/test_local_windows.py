@@ -108,6 +108,37 @@ class ManagerTests(unittest.TestCase):
         self.assertNotIn(key, self.service.path.read_text())
         self.assertFalse((self.root / 'releases').exists())
 
+    def test_strata_recipe_sends_the_patcher_and_waits_for_its_first_start(self):
+        recipe = local.get_recipe('qwen38-flash-next-heretic-256k-v1', 'windows')
+        key = 'b' * 64
+        own = Mock(side_effect=[{'port': 8701}, {'owned': False}, {'running': True, 'key': key}])
+        with patch.object(self.service, 'scan', return_value=self.scan), patch.object(
+            local, 'unshadowed', return_value=True
+        ), patch.object(self.service, '_native', own), patch.object(
+            local, 'model_request', return_value={'data': [{'id': recipe['model']['alias']}]}
+        ):
+            self.service.install(recipe['id'], self.gpu)
+            status = self.finish()
+        stage, start = own.call_args_list[0], own.call_args_list[2]
+        self.assertEqual(stage.kwargs['recipe']['engine'], 'strata')
+        self.assertIn('def apply(model_dir, patch_path, key', stage.kwargs['patcher'])
+        self.assertEqual(stage.kwargs['timeout'], 12 * 3600)
+        self.assertEqual(start.kwargs['label'], 'flash-next-huihui-abliterated-v2')
+        self.assertEqual(start.kwargs['minutes'], 40)
+        self.assertGreater(start.kwargs['timeout'], 40 * 60)
+        self.register.assert_called_once_with(status['active'], recipe['name'], 'http://127.0.0.1:8701',
+                                               recipe['model']['alias'], key, 262144)
+
+    def test_the_windows_script_carries_strata_and_never_puts_its_key_on_a_command_line(self):
+        script = local._SCRIPT
+        self.assertNotIn('__STRATA__', script)
+        self.assertLess(script.index('function Run-StrataOperation'), script.index('if ($DeckAwayPayload) {'))
+        start = script[script.index('function Start-Strata'):script.index('function Run-StrataOperation')]
+        self.assertIn("'--api-key-env', 'DECKAWAY_MODEL_KEY'", start)
+        self.assertIn("'--access', 'local'", start)
+        self.assertNotIn("'--api-key'", start)
+        self.assertTrue(script.isascii())
+
     def test_wsl_shadow_is_refused_before_keyed_probe_and_registration(self):
         with patch.object(self.service, 'scan', return_value=self.scan), patch.object(
             local, 'unshadowed', side_effect=[True, True, False]

@@ -1,0 +1,183 @@
+"""Windows PowerShell for recipes served by Strata instead of llama.cpp (`engine: strata`).
+
+Strata's Terminal (pinned archive with its own Python) runs `strata launch` on the release's model folder. Every
+program it starts, including the engine and draft model it fetches from its signed feed, lives under the release
+folder (`STRATA_DATA_DIR`), so a process is ours exactly when its executable is there. The key reaches Strata
+through an environment variable it is told the name of, never on a command line.
+Appended to `local_windows._SCRIPT` before its dispatch; uses that script's helpers.
+"""
+from pathlib import Path
+
+PATCHER = (Path(__file__).with_name("gguf_patch.py")).read_text(encoding="ascii")
+
+SCRIPT = r"""
+function Release-Engine([string]$Folder) {
+    $manifest = Read-NativeJson (Join-Path $Folder 'release.json')
+    if ($manifest -and $manifest.engine -eq 'strata') { return 'strata' }
+    return 'llama'
+}
+
+function Strata-Processes([string]$Folder) {
+    $prefix = $Folder.TrimEnd('\') + '\'
+    return @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+        $path = $null
+        try { $path = $_.Path } catch {}
+        $path -and $path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) })
+}
+
+function Strata-Listener([string]$Folder, [int]$Port) {
+    $entries = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
+    if ($entries.Count -ne 1 -or $entries[0].LocalAddress -ne '127.0.0.1') { return }
+    $owner = [int]$entries[0].OwningProcess
+    return Strata-Processes $Folder | Where-Object { $_.Id -eq $owner } | Select-Object -First 1
+}
+
+function Strata-Python([string]$Folder) {
+    $python = Join-Path $Folder 'runtime\python\python.exe'
+    $entry = Join-Path $Folder 'runtime\strata.py'
+    foreach ($path in @($python, $entry)) {
+        Assert-Ordinary $path
+        if (-not [IO.File]::Exists($path)) { throw 'DECKAWAY:The staged Strata runtime is missing' }
+    }
+    return @($python, $entry)
+}
+
+function Strata-Environment([string]$Folder, [string]$Key) {
+    $data = Join-Path $Folder 'strata'
+    $null = [IO.Directory]::CreateDirectory($data)
+    return @{STRATA_DATA_DIR=$data; DECKAWAY_MODEL_KEY=$Key; PYTHONUTF8='1'}
+}
+
+function Stop-Strata([string]$Folder, [string]$Gpu) {
+    $processes = Strata-Processes $Folder
+    if (-not $processes.Count) { return }
+    try {
+        $python, $entry = Strata-Python $Folder
+        # Strata's own stop lets the engine release the GPU and its pinned memory cleanly.
+        $stopper = Start-Native $python @('-E', '-s', '-X', 'utf8', $entry, 'launch', '--stop') $Folder $Gpu (Strata-Environment $Folder '')
+        if (-not $stopper.WaitForExit(60000)) { Stop-OwnedProcess $stopper }
+    } catch {}
+    foreach ($process in Strata-Processes $Folder) {
+        try { Stop-OwnedProcess $process } catch [InvalidOperationException], [ComponentModel.Win32Exception] {}
+    }
+    if ((Strata-Processes $Folder).Count) { throw 'DECKAWAY:The Strata model did not stop' }
+}
+
+function Invoke-Patcher([string]$Python, $Data, [string]$Models, [string]$Patches) {
+    $patch = $Data.recipe.model.patch
+    $OutputEncoding = New-Object Text.UTF8Encoding $false
+    # Windows PowerShell 5.1 turns a native program's stderr into a terminating error under 'Stop'.
+    $saved = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $lines = @($Data.patcher | & $Python -I -X utf8 - $Models (Join-Path $Patches 'patch.gguf') (Join-Path $Patches 'patch.key') `
+                   ([string]$patch.start_layer) ([string]$patch.end_layer) 2>$null)
+    } finally { $ErrorActionPreference = $saved }
+    if ($LASTEXITCODE -ne 0 -or -not $lines.Count) { throw 'DECKAWAY:The heretic patch could not be applied to the model files' }
+    $done = ($lines[-1] | ConvertFrom-Json).patched
+    foreach ($file in $Data.recipe.model.files) {
+        $expected = 0
+        if ($patch.expected.PSObject.Properties[$file.name]) { $expected = [int]$patch.expected.($file.name) }
+        if ([int]$done.($file.name) -ne $expected) {
+            throw 'DECKAWAY:The heretic patch did not change the expected tensors. The model files were not used'
+        }
+    }
+}
+
+function Stage-StrataModel($Data, [string]$Folder, [string]$Stage) {
+    New-PrivateFolder $Stage
+    $script:ProgressPath = Join-Path $Stage 'progress.json'
+    try {
+        $memory = [long](Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory
+        if ($memory -lt [long]$Data.recipe.min_ram_mib * 1MB) {
+            throw 'DECKAWAY:This model needs a Windows computer with 128 GB of RAM'
+        }
+        $patch = $Data.recipe.model.patch
+        $needed = [long]$Data.recipe.model.size + [long]$patch.file.size
+        foreach ($part in $Data.recipe.runtime.artifacts) { $needed += 3 * [long]$part.size }
+        if ((New-Object IO.DriveInfo([IO.Path]::GetPathRoot($Stage))).AvailableFreeSpace -lt $needed) {
+            throw 'DECKAWAY:The Windows inference volume does not have enough free space (the model needs about 120 GB)'
+        }
+        $archives = @()
+        foreach ($part in $Data.recipe.runtime.artifacts) {
+            $path = Join-Path $Stage ('runtime-' + $archives.Count + '.zip')
+            Save-Download $part $path
+            $archives += $path
+        }
+        Write-NativeProgress 'unpack'
+        Expand-PinnedZip $archives (Join-Path $Stage 'runtime')
+        foreach ($archive in $archives) { [IO.File]::Delete($archive) }
+        $python, $entry = Strata-Python $Stage
+        Write-NativeProgress 'preflight'
+        $check = Start-Native $python @('-E', '-s', '-c', 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)') $Stage $Data.gpu
+        if (-not $check.WaitForExit(30000)) { Stop-OwnedProcess $check; throw 'DECKAWAY:The Strata runtime check timed out' }
+        if ($check.ExitCode -ne 0) { throw 'DECKAWAY:The Strata runtime could not start. Install the x64 Microsoft Visual C++ Redistributable' }
+        $models = Join-Path $Stage 'model'
+        $patches = Join-Path $Stage 'patch'
+        $null = [IO.Directory]::CreateDirectory($models)
+        $null = [IO.Directory]::CreateDirectory($patches)
+        foreach ($file in $Data.recipe.model.files) { Save-Download $file (Join-Path $models (Safe-ZipPath $file.name)) }
+        Save-Download $patch.file (Join-Path $patches 'patch.gguf')
+        Save-Download $patch.key (Join-Path $patches 'patch.key')
+        Write-NativeProgress 'patch'
+        Invoke-Patcher $python $Data $models $patches
+        Remove-Item -LiteralPath $patches -Force -Recurse
+        $port = Windows-Port $Data.reserved
+        $manifest = @{engine='strata';executable='runtime\python\python.exe';port=$port}
+        Write-NativeText (Join-Path $Stage 'release.json') ($manifest | ConvertTo-Json -Compress)
+        Write-NativeText (Join-Path $Stage 'api-key') ([string]$Data.key + [Environment]::NewLine)
+        [IO.Directory]::Move($Stage, $Folder)
+        return @{port=$port}
+    } catch {
+        if ([IO.Directory]::Exists($Stage)) { Remove-Item -LiteralPath $Stage -Force -Recurse }
+        throw
+    }
+}
+
+function Start-Strata($Data, [string]$Folder, [string]$Key) {
+    $null = Windows-Port -Port $Data.port
+    $python, $entry = Strata-Python $Folder
+    $arguments = @('-E', '-s', '-X', 'utf8', $entry, 'launch', '--model-path', (Join-Path $Folder 'model'),
+                   '--custom-label', $Data.label) + @($Data.args) +
+                 @('--access', 'local', '--port', [string]$Data.port, '--api-key-env', 'DECKAWAY_MODEL_KEY', '--yes', '--no-tui')
+    $launcher = Start-Native $python $arguments $Folder $Data.gpu (Strata-Environment $Folder $Key)
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($timer.Elapsed.TotalMinutes -lt [int]$Data.minutes) {
+        $process = Strata-Listener $Folder $Data.port
+        if ($process) { return $process }
+        if ($launcher.HasExited -and $launcher.ExitCode -ne 0) {
+            Stop-Strata $Folder $Data.gpu
+            throw 'DECKAWAY:Strata could not start the model. Close programs that use the GPU or much RAM and retry'
+        }
+        Start-Sleep -Seconds 2
+    }
+    Stop-Strata $Folder $Data.gpu
+    throw 'DECKAWAY:The Strata model did not start in time'
+}
+
+function Run-StrataOperation($Data, [string]$Folder, [string]$Stage) {
+    $process = Strata-Listener $Folder $Data.port
+    if ($Data.action -eq 'inspect') {
+        return @{running=[bool]($process -and (Owns-WindowsListener $process $Data.port));owned=[bool](Strata-Processes $Folder).Count}
+    }
+    if ($Data.action -in 'stop', 'cleanup') {
+        Stop-Strata $Folder $Data.gpu
+        if ($Data.action -eq 'cleanup') {
+            foreach ($path in @($Stage, $Folder)) {
+                if ([IO.Directory]::Exists($path)) { Remove-Item -LiteralPath $path -Force -Recurse }
+            }
+        }
+        return @{running=$false}
+    }
+    if ($Data.action -ne 'start') { throw 'DECKAWAY:Unknown Windows model action' }
+    $manifest = Read-NativeJson (Join-Path $Folder 'release.json')
+    if ($manifest.port -ne $Data.port) { throw 'DECKAWAY:The saved Windows model port changed' }
+    $keyPath = Join-Path $Folder 'api-key'
+    Assert-Ordinary $keyPath
+    $key = [IO.File]::ReadAllText($keyPath).Trim()
+    if ($key -cnotmatch '^[a-f0-9]{64}$') { throw 'DECKAWAY:The Windows model key file is invalid' }
+    if (-not $process) { $process = Start-Strata $Data $Folder $key }
+    Test-NativeModel $process $Data.port $key $Data.model $Data.smoke $true
+    return @{running=$true;key=$key}
+}
+"""

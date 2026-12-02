@@ -49,7 +49,7 @@ class RecipeCatalogTests(unittest.TestCase):
 
     def test_windows_keeps_the_recipe_model_and_pins_the_native_runtime(self):
         linux = recipes()
-        windows = recipes(platform='windows')
+        windows = [value for value in recipes(platform='windows') if value.get('engine') != 'strata']
         self.assertEqual([value['id'] for value in windows], [value['id'] for value in linux])
         for native, existing in zip(windows, linux):
             self.assertEqual(native, get_recipe(native['id'], platform='windows'))
@@ -67,6 +67,34 @@ class RecipeCatalogTests(unittest.TestCase):
                 self.assertRegex(artifact['sha256'], r'^[0-9a-f]{64}$')
         with self.assertRaisesRegex(ValueError, 'Unknown local model platform'):
             recipes(platform='other')
+
+    def test_flash_next_heretic_is_windows_only_and_pins_strata_the_shards_and_the_patch(self):
+        recipe_id = 'qwen38-flash-next-heretic-256k-v1'
+        recipe = get_recipe(recipe_id, platform='windows')
+        self.assertIn(recipe, recipes(platform='windows'))
+        for other in ('linux', 'macos'):
+            with self.assertRaisesRegex(ValueError, 'Unknown local model recipe'):
+                get_recipe(recipe_id, platform=other)
+        self.assertEqual(recipe['engine'], 'strata')
+        self.assertIn('68dc8faf29396f6cd432ddd4427be41cc789d148', recipe['source'])
+        self.assertEqual((recipe['min_vram_mib'], recipe['min_ram_mib']), (24000, 122880))
+        self.assertEqual(recipe['runtime']['name'], 'Strata')
+        self.assertEqual(recipe['runtime']['version'], '0.2.24')
+        model, patch = recipe['model'], recipe['model']['patch']
+        self.assertEqual(model['alias'], 'qwen3.8-flash-next-unsloth-custom-' + model['label'])
+        self.assertEqual([item['name'][-20:] for item in model['files']],
+                         [f'-0000{index}-of-00004.gguf' for index in range(1, 5)])
+        self.assertEqual(model['size'], sum(item['size'] for item in model['files']))
+        self.assertEqual(sum(patch['expected'].values()), 96)
+        for download in [*model['files'], patch['file'], patch['key'], *recipe['runtime']['artifacts']]:
+            self.assertEqual(urlsplit(download['url']).scheme, 'https')
+            self.assertRegex(download['sha256'], r'^[0-9a-f]{64}$')
+            self.assertTrue(download['url'].endswith('/' + download['name']))
+        for download in model['files']:
+            self.assertIn(f'/resolve/{model["revision"]}/', download['url'])
+        self.assertEqual(recipe['args'][recipe['args'].index('--context') + 1], '256k')
+        for option in ('--port', '--api-key', '--api-key-env', '--model-path', '--access', '--host'):
+            self.assertNotIn(option, recipe['args'])
 
     def test_macos_pins_the_32k_metal_profile(self):
         recipe_id = 'qwen35-9b-q4-k-m-32k-macos-v1'

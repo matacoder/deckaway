@@ -137,6 +137,73 @@ def _macos_recipe():
     }
 
 
+_FLASH_SOURCE = ('https://github.com/matacoder/3090-ai-recepts/blob/68dc8faf29396f6cd432ddd4427be41cc789d148/'
+                 'findings/strata-flash-next.md#heretic-huihui-abliterated-v2')
+_STRATA_VERSION = '0.2.24'
+_FLASH_REPO, _FLASH_REVISION = 'unsloth/Qwen3.8-Flash-Next-GGUF', 'f5d175de2cf7f720d45d6064019a81fcf056e986'
+_PATCH_REPO, _PATCH_REVISION = 'huihui-ai/Huihui-Qwen3.8-Flash-Next-abliterated-v2-GGUF', 'cbc7fba13f1939ac3fa42b18d77ccf43847d74ef'
+_PATCH_FOLDER = 'patch-unsloth/patch-unsloth-all/'
+
+
+def _file(repo, revision, path, sha256, size):
+    return {'name': path.rsplit('/', 1)[-1], 'url': f'https://huggingface.co/{repo}/resolve/{revision}/{path}',
+            'sha256': sha256, 'size': size}
+
+
+def _flash_next_recipe():
+    """Heretic Qwen3.8-Flash-Next 125B-A6B on one 24 GB NVIDIA card through Strata, 256K context.
+
+    unsloth's UD-Q4_K_XL shards with huihui-ai's abliteration v2 patch (`--ablate-experts 2`, layers 0-48) applied
+    in place by `gguf_patch.py`: the measured setup of the source, 96 tensors in shards 2 and 3.
+    """
+    shards = [
+        _file(_FLASH_REPO, _FLASH_REVISION, f'UD-Q4_K_XL/Qwen3.8-Flash-Next-UD-Q4_K_XL-0000{index}-of-00004.gguf', sha, size)
+        for index, sha, size in (
+            (1, 'acc44040f74d0e55fb89c3967056cce5dbda1bcc52e909c3ba6fc72b5e9c0858', 10946618),
+            (2, '45792ae869072d8229384c51c7c73dd959e191505252b41dd71852d9746f5ce4', 49720539552),
+            (3, '8c76e79d444b16a663d9c8db54e585ed3b1da13eebd2619c37b0c355da803c82', 32803030176),
+            (4, '5de8b5dbf89409acc39468decafd4a4a95b13c29d88a14b0356107897829ec36', 28800138432),
+        )
+    ]
+    patch = {
+        'file': _file(_PATCH_REPO, _PATCH_REVISION, _PATCH_FOLDER + 'Huihui-Qwen3.8-Flash-Next-abliterated-patch-all.gguf',
+                      'f3a42f213edb9117fd7f3873e0b29a9a94033cb49b91e100e792f6344adec752', 3561572544),
+        'key': _file(_PATCH_REPO, _PATCH_REVISION, _PATCH_FOLDER + 'Huihui-Qwen3.8-Flash-Next-abliterated-patch-all.gguf.key',
+                     '2ed56e36f9a9c4f806d9fb48f5ef9e06ed5d1ab3b4f6b8ee31e19ef5b8ea9667', 64),
+        'start_layer': 0, 'end_layer': 48,
+        'expected': {shards[1]['name']: 57, shards[2]['name']: 39},
+    }
+    download = f'https://github.com/Niko1221/Strata/releases/download/v{_STRATA_VERSION}'
+    control = 'strata-control-0.1.72-windows-x86_64.zip'
+    return {
+        'id': 'qwen38-flash-next-heretic-256k-v1',
+        'name': 'Qwen3.8 Flash-Next Heretic · 256K',
+        'version': 1,
+        'engine': 'strata',
+        'sources': {'windows': _FLASH_SOURCE},
+        'min_vram_mib': MIN_VRAM_MIB,
+        # Strata keeps the 26.8 GB engram table and the experts that miss the VRAM cache in RAM at 256K.
+        'min_ram_mib': 120 * 1024,
+        # The first start fetches Strata's engine and draft model and reads all 111 GB once.
+        'start_minutes': 40,
+        'model': {
+            'repo': _FLASH_REPO, 'revision': _FLASH_REVISION, 'filename': shards[0]['name'], 'url': shards[0]['url'],
+            # Strata names a custom build <family>-custom-<label> in /v1/models.
+            'sha256': shards[0]['sha256'], 'label': 'flash-next-huihui-abliterated-v2',
+            'alias': 'qwen3.8-flash-next-unsloth-custom-flash-next-huihui-abliterated-v2',
+            'size': sum(item['size'] for item in shards), 'files': shards, 'patch': patch,
+        },
+        'runtime': {
+            'name': 'Strata', 'version': _STRATA_VERSION, 'executable': 'strata.py',
+            'artifacts': [{'name': control, 'url': f'{download}/{control}',
+                           'sha256': 'fd3516d58f453055848348030e32d17ca063a93749c1b1eb8d252daa34c94af5', 'size': 62688052}],
+        },
+        'parameters': {'context': 262144, 'parallel': 1, 'drafting': 'dflash2'},
+        # `strata launch` options; address, port, key, data folder and model folder are the manager's.
+        'args': ['--context', '256k', '--vision', 'off', '--draft-vocab', 'cyrillic', '--tune', 'skip'],
+    }
+
+
 # Existing recipe IDs refer to immutable inputs. Publish changed inputs under a new ID.
 _RECIPES = {
     recipe['id']: recipe
@@ -156,6 +223,7 @@ _RECIPES = {
             16998720992, 'qwen3.8-27b-heretic-abliterated-uncensored',
         ),
         _macos_recipe(),
+        _flash_next_recipe(),
     )
 }
 
@@ -169,7 +237,8 @@ def _runtime_for_platform(platform):
 
 def _for_platform(recipe, platform, runtime):
     public = deepcopy(recipe)
-    public.update(platform=platform, runtime=deepcopy(runtime), source=public.pop('sources')[platform])
+    # A recipe on another engine than llama.cpp brings its own runtime.
+    public.update(platform=platform, runtime=deepcopy(recipe.get('runtime', runtime)), source=public.pop('sources')[platform])
     return public
 
 

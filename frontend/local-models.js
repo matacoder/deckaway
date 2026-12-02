@@ -15,7 +15,7 @@ const LOCAL_INVENTORY_REASONS={
 };
 const LOCAL_JOB_PHASES={
   install:"Подготовка установки…", inventory:"Проверка GPU и кэшей…", download:"Загрузка файлов…",
-  extract:"Распаковка llama.cpp…", preflight:"Проверка CUDA…", verify:"Проверка файла модели…",
+  extract:"Распаковка llama.cpp…", unpack:"Распаковка Strata…", patch:"Применение патча heretic…", preflight:"Проверка CUDA…", verify:"Проверка файла модели…",
   stop:"Остановка модели…", start:"Запуск модели…", probe:"Проверка ответа и инструментов…",
   register:"Сохранение профиля…", rollback:"Откат модели…", restore:"Восстановление модели…",
   remove:"Удаление установленной модели…"
@@ -263,7 +263,8 @@ function renderLocalSetup(){
     localModelOptions($("local_gpu"),gpus.map(g=>[g.id,localDeviceName(g)]),draft.gpu);
     const candidates=inventory.candidates.filter(c=>c.size===recipe?.model.size);
     localModelOptions($("local_candidate"),[...candidates.map(c=>[c.id,c.path]),["",tr("Скачать файл модели")]],draft.candidate);
-    const meta=recipe?tr("Рецепт v{0} · llama.cpp {1} · {2} ГиБ · контекст {3}",[recipe.version,recipe.runtime.version,localSize(recipe.model.size),recipe.parameters.context]):"";
+    const meta=!recipe?"":recipe.runtime.name?tr("Рецепт v{0} · {1} {2} · {3} ГиБ · контекст {4}",[recipe.version,recipe.runtime.name,recipe.runtime.version,localSize(recipe.model.size),recipe.parameters.context]):
+      tr("Рецепт v{0} · llama.cpp {1} · {2} ГиБ · контекст {3}",[recipe.version,recipe.runtime.version,localSize(recipe.model.size),recipe.parameters.context]);
     const slots=macos&&recipe?tr("Слотов: {0} · KV {1}",[recipe.parameters.parallel,recipe.parameters.kv_cache]):"";
     localText("local_recipe_meta",[meta,slots].filter(Boolean).join(" · "));
     const source=recipe?.source||recipe?.source_url||"";

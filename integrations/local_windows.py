@@ -11,6 +11,7 @@ import time
 
 from .local_inference import InferenceError, LocalInference, LOOPBACK, RELEASE_ID, has_model, model_request, valid_retirement
 from .local_recipes import get_recipe
+from .local_strata import PATCHER, SCRIPT as STRATA_SCRIPT
 from .windows import Windows, encoded, interop
 from .windows_inventory import inventory
 
@@ -177,8 +178,12 @@ function Remove-NativeRelease($Data, [string]$Releases, [string]$Folder) {
     Assert-PrivatePath ([IO.Path]::GetDirectoryName($Releases)) $true $true
     Assert-PrivatePath $Releases $true $false
     Assert-PrivatePath $Folder $true $true
-    $exe = Native-Exe $Folder
-    if (Owned-Process $Folder $exe) { throw 'DECKAWAY:The managed release process is still running' }
+    if ((Release-Engine $Folder) -eq 'strata') {
+        if ((Strata-Processes $Folder).Count) { throw 'DECKAWAY:The managed release process is still running' }
+    } else {
+        $exe = Native-Exe $Folder
+        if (Owned-Process $Folder $exe) { throw 'DECKAWAY:The managed release process is still running' }
+    }
     Remove-ReleaseTree $Folder $false
     if ($Data.action -eq 'purge') { Remove-ReleaseTree $Folder $true }
     return @{removed=$true}
@@ -374,7 +379,7 @@ function Quote-WinArgument([string]$Word) {
     return '"' + [regex]::Replace($escaped, '(\\+)$', '$1$1') + '"'
 }
 
-function Start-Native([string]$Exe, [string[]]$Arguments, [string]$Folder, [string]$Gpu) {
+function Start-Native([string]$Exe, [string[]]$Arguments, [string]$Folder, [string]$Gpu, [hashtable]$Extra = @{}) {
     $system = [Environment]::SystemDirectory
     $libraries = @(Get-ChildItem -LiteralPath (Join-Path $Folder 'runtime') -Filter '*.dll' -File -Recurse |
                    Select-Object -ExpandProperty DirectoryName -Unique)
@@ -387,10 +392,12 @@ function Start-Native([string]$Exe, [string[]]$Arguments, [string]$Folder, [stri
         foreach ($item in $environment) { [Environment]::SetEnvironmentVariable($item.Name, $null, 'Process') }
         $env:Path = (@([IO.Path]::GetDirectoryName($Exe)) + $libraries + @($system, $env:SystemRoot)) -join ';'
         $env:CUDA_VISIBLE_DEVICES = $Gpu
+        foreach ($name in $Extra.Keys) { [Environment]::SetEnvironmentVariable($name, $Extra[$name], 'Process') }
         # Local Windows Start-Process starts a separate hidden console. It can outlive the interop call.
         return Start-Process -FilePath $Exe -ArgumentList $argumentsLine -WorkingDirectory $Folder -WindowStyle Hidden -PassThru
     } finally {
         $env:Path = $env:CUDA_VISIBLE_DEVICES = $null
+        foreach ($name in $Extra.Keys) { [Environment]::SetEnvironmentVariable($name, $null, 'Process') }
         foreach ($item in $environment) { [Environment]::SetEnvironmentVariable($item.Name, $item.Value, 'Process') }
     }
 }
@@ -497,7 +504,7 @@ function Native-Request([int]$Port, [string]$Path, [string]$Key, $Body = $null) 
     } finally { $reply.Close() }
 }
 
-function Test-NativeModel($Process, [int]$Port, [string]$Key, [string]$Alias, [bool]$Smoke) {
+function Test-NativeModel($Process, [int]$Port, [string]$Key, [string]$Alias, [bool]$Smoke, [bool]$NoThinking = $false) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
     $listed = $null
     while ($timer.Elapsed.TotalMinutes -lt 8) {
@@ -523,6 +530,8 @@ function Test-NativeModel($Process, [int]$Port, [string]$Key, [string]$Alias, [b
     if (-not $Smoke) { return }
     $body = @{model=$Alias; max_tokens=256; temperature=0; extra_params=@{reasoning_effort='none'}
               messages=@(@{role='user';content='Reply with the word ready.'})}
+    # Strata's Flash-Next thinks first unless told not to; 256 tokens would go to thinking.
+    if ($NoThinking) { $body.thinking = @{type='disabled'} }
     if (-not (Owns-WindowsListener $Process $Port)) { throw 'DECKAWAY:The Windows model no longer owns its endpoint' }
     $reply = Native-Request $Port '/v1/messages' $Key $body
     if ($reply.type -cne 'message' -or $reply.role -cne 'assistant' -or $reply.model -cne $Alias -or
@@ -602,12 +611,16 @@ function Run-WindowsOperation($Data) {
     $stage = Join-Path $releases ('.stage-' + $Data.id)
     Assert-Ordinary $folder
     Assert-Ordinary $stage
-    if ($Data.action -eq 'stage') { return Stage-WindowsModel $Data $folder $stage }
+    if ($Data.action -eq 'stage') {
+        if ($Data.recipe.engine -eq 'strata') { return Stage-StrataModel $Data $folder $stage }
+        return Stage-WindowsModel $Data $folder $stage
+    }
     if ($Data.action -eq 'progress') {
         $progress = Read-NativeJson (Join-Path $stage 'progress.json')
         if ($progress) { return $progress }
         return @{phase='download';done=0;total=0}
     }
+    if ((Release-Engine $folder) -eq 'strata') { return Run-StrataOperation $Data $folder $stage }
     $exe = Native-Exe $folder
     $process = Owned-Process $folder $exe
     if ($Data.action -eq 'inspect') { return @{running=(Owns-WindowsListener $process $Data.port);owned=[bool]$process} }
@@ -641,6 +654,7 @@ function Run-WindowsOperation($Data) {
     return @{running=$true;key=$key}
 }
 
+__STRATA__
 if ($DeckAwayPayload) {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     if ($DeckAwayPayload.action -eq 'control') {
@@ -665,6 +679,9 @@ if ($DeckAwayPayload) {
     }
 }
 """
+
+
+_SCRIPT = _SCRIPT.replace('__STRATA__', STRATA_SCRIPT, 1)
 
 
 class WindowsLocalInference(LocalInference):
@@ -809,9 +826,10 @@ class WindowsLocalInference(LocalInference):
         progress.start()
         try:
             try:
-                staged = self._native('stage', release, timeout=8 * 3600, recipe=recipe, gpu=gpu,
-                                      candidate=candidate['path'] if candidate else '', reserved=reserved,
-                                      key=secrets.token_hex(32))
+                strata = recipe.get('engine') == 'strata'
+                staged = self._native('stage', release, timeout=12 * 3600 if strata else 8 * 3600, recipe=recipe,
+                                      gpu=gpu, candidate=candidate['path'] if candidate else '', reserved=reserved,
+                                      key=secrets.token_hex(32), **({'patcher': PATCHER} if strata else {}))
             finally:
                 finished.set()
                 progress.join()
@@ -841,8 +859,10 @@ class WindowsLocalInference(LocalInference):
             if not gpu or gpu['free_mib'] < MIN_FREE_MIB:
                 raise InferenceError(GPU_BUSY)
         recipe = self._recipe(release['recipe_id'])
-        started = self._native('start', release, timeout=12 * 60 + 30, model=release['model'],
-                               args=recipe['args'], gpu=release['gpu_id'], smoke=smoke)
+        minutes = recipe.get('start_minutes', 12)
+        started = self._native('start', release, timeout=(minutes + 10) * 60 + 30, model=release['model'],
+                               args=recipe['args'], gpu=release['gpu_id'], smoke=smoke,
+                               label=recipe['model'].get('label', ''), minutes=minutes)
         key = started.get('key')
         if (started.get('running') is not True or not isinstance(key, str)
                 or not re.fullmatch(r'[a-f0-9]{64}', key)):

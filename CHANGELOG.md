@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.8
+
+- Local models on Windows: a recipe for heretic Qwen3.8-Flash-Next (125B-A6B) at 256K context on one 24 GB NVIDIA card, served by Strata. DeckAway downloads the pinned Strata Terminal and unsloth's UD-Q4_K_XL shards, applies huihui-ai's abliteration patch in place (no extra programs, checked tensor by tensor) and starts the model on loopback with its own key. Needs 128 GB of RAM and about 120 GB of disk.
+
 ## 2.3.7
 
 - Screen view is live: the computer sends the open session's screen as it changes (about ten times a second while an agent works) instead of the page asking every 2.5 s, and only the lines that changed. The agent's window is never resized for it. A computer on an earlier version keeps the old way.

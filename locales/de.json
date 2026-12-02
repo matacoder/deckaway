@@ -1309,6 +1309,9 @@
     "Проверяю Tailscale…": "Tailscale wird geprüft…",
     "Получаю сертификат через Tailscale, первый раз до минуты…": "Zertifikat wird über Tailscale abgerufen, beim ersten Mal bis zu einer Minute…",
     "Здесь пока нет папок": "Hier gibt es noch keine Ordner",
-    "Выполнить в Claude": "In Claude ausführen"
+    "Выполнить в Claude": "In Claude ausführen",
+    "Рецепт v{0} · {1} {2} · {3} ГиБ · контекст {4}": "Recipe v{0} · {1} {2} · {3} GiB · context {4}",
+    "Распаковка Strata…": "Extracting Strata…",
+    "Применение патча heretic…": "Heretic-Patch wird angewendet…"
   }
 }
