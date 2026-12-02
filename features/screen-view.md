@@ -26,7 +26,7 @@ The Screen view is the default on phones. Measured on real captures (Claude Code
   224 KB every 2.5 s before.
 
 ## Next, in order
-1. **Live screen.** `/api/screen_stream` (SSE) per watched session: `tmux -C attach -f read-only,ignore-size`
+1. **Live screen.** `/api/screen_stream` (SSE) per watched session: `tmux -C attach -f ignore-size`
    only as a dirty signal (never resizes the pane), 40–60 ms coalescing with a deadline, one
    `capture-pane -S -250` per frame, line patches `{rev, start, del, ins}`, a full frame on reconnect or a
    missed revision. Only sessions someone watches; closed on hidden tab, session or mode switch, logout.

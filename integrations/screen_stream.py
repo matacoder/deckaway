@@ -1,7 +1,9 @@
 """Live screen of one session for the page: server-sent events carrying only the lines that changed.
 
-tmux stays the terminal emulator. A read-only control client that ignores its own size is only the signal
-that the pane was written (it never resizes the agent's window); each frame is one `capture-pane`.
+tmux stays the terminal emulator. A control client that ignores its own size is only the signal that the pane
+was written (it never resizes the agent's window, and this process never sends it a command); each frame is one
+`capture-pane`. Not `read-only`: tmux 3.5+ sends `send-keys` without `-c` through the session's latest client and
+refuses it when that client is read-only, so a watched session could not be typed into.
 The page holds the whole text and applies "drop the last n lines, append these" patches to it.
 """
 import json
@@ -43,13 +45,13 @@ def patch(old, new):
 
 
 class Watch:
-    """Tells when tmux wrote to the session, waiting on a read-only control client's notifications."""
+    """Tells when tmux wrote to the session, waiting on a control client's notifications."""
 
     def __init__(self, command, target, process=None, control=True):
         self.proc = None
         if control:
             try:
-                self.proc = subprocess.Popen([*command, "-C", "attach", "-t", target, "-f", "read-only,ignore-size"],
+                self.proc = subprocess.Popen([*command, "-C", "attach", "-t", target, "-f", "ignore-size"],
                                              stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                              stderr=subprocess.DEVNULL, **(process or {}))
             except OSError:

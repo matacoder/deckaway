@@ -126,6 +126,11 @@ class ControlModeTests(unittest.TestCase):
             size = subprocess.run([*command, "display", "-p", "-t", "=w:", "#{window_width}x#{window_height}"],
                                   capture_output=True, text=True).stdout.strip()
             self.assertEqual(size, "120x30")
+            self.assertIn("ignore-size", watch.proc.args)
+            self.assertNotIn("read-only", " ".join(watch.proc.args))
+            # Typing into a watched session must keep working (tmux 3.5+ refused it with a read-only watcher).
+            sent = subprocess.run([*command, "send-keys", "-t", "=w:", "x"], capture_output=True, text=True)
+            self.assertEqual(sent.returncode, 0, sent.stderr)
         finally:
             watch.close()
             subprocess.run([*command, "kill-server"], capture_output=True)
