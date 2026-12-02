@@ -18,6 +18,7 @@ NAMES = {
     'deck-next-task': 'take the next tasks and deliver them, delegating to other agents in work trees',
     'deck-server': 'set up a server: Dokploy, Uptime Kuma, Beszel, Bugsink, VictoriaLogs, backups',
     'deck-local': 'hand requested work to a verified local model, then review the actual result',
+    'deck-models': 'the owner\'s local models: which exist, on which computer, are they up, ask one, keep the list',
 }
 LOCAL_LEADERS = frozenset({'claude', 'claude-kimi', 'claude-provider', 'codex', 'antigravity'})
 _FAMILY = {'claude-kimi': 'claude', 'claude-provider': 'claude'}

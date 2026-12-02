@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.11
+
+- New agent skill `deck-models`: which local models the owner has, on which computer and whether they answer now, a direct question to one, and the list itself (`~/.deckaway/models.json`, keys only by environment variable name). Works without the panel; models DeckAway manages are listed from `deck-local`.
+
 ## 2.3.10
 
 - Flash-Next heretic on Windows reuses model files already on the computer (`%USERPROFILE%\models`, LM Studio, Hugging Face cache, or a folder you add): a file with the pinned checksum is linked instead of downloaded, or copied when it will be patched. Your own copies are never changed.
