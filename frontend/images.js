@@ -47,18 +47,22 @@ function imageMissing(session,path,now=Date.now()){
   missingImages.delete(key);return false;
 }
 // The screen is rebuilt on every change of its text (a running timer): a strip already drawn for the same
-// pictures is moved into the new screen as it is, so loaded thumbnails do not blink.
+// pictures is moved into the new screen as it is, so loaded thumbnails do not blink. The same pictures may be on
+// the screen more than once (a path the agent read, then named in its answer): every copy is kept, in order.
 function stripKey(deck,session,paths){return JSON.stringify([deck,session,[...new Set(paths)]])}
 function keptStrips(box){
   const kept=new Map();
-  for(const strip of box.querySelectorAll(".img-strip[data-key]"))if(!kept.has(strip.dataset.key))kept.set(strip.dataset.key,strip);
+  for(const strip of box.querySelectorAll(".img-strip[data-key]")){
+    if(!kept.has(strip.dataset.key))kept.set(strip.dataset.key,[]);
+    kept.get(strip.dataset.key).push(strip);
+  }
   return kept;
 }
 function imageStrip(session,paths,kept){
   // The pictures left out are part of the key: when one may be tried again, the strip is built anew for it.
   const skipped=new Set([...new Set(paths)].filter(path=>imageMissing(session,path)));
-  const key=stripKey(selectedDeck,session,paths)+JSON.stringify([...skipped]),old=kept?.get(key);
-  if(old){kept.delete(key);return old}
+  const key=stripKey(selectedDeck,session,paths)+JSON.stringify([...skipped]),old=kept?.get(key)?.shift();
+  if(old)return old;
   const strip=el("div","img-strip");strip.dataset.key=key;
   for(const path of new Set(paths)){
     if(skipped.has(path))continue;

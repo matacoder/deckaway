@@ -41,3 +41,14 @@ test('a header redrawn on every resize is shown once, the last copy; ordinary re
 test('a rule glued to the next line is cut off its text, styles kept',()=>{
   expect(dropRuns([{text:'────',style:{dim:true}},{text:'──> Try',style:{}}],6)).toEqual([{text:'> Try',style:{}}]);
 });
+
+test('a picture further down stays in place when the lines before it are gone, never moved',()=>{
+  const p=el('pre'),picture=strip('a');
+  for(const n of [line('one'),line('spin 1'),picture,line('tail')])p.append(n);
+  const moved=[];new MutationObserver(list=>{for(const m of list)for(const n of m.removedNodes)moved.push(n)}).observe(p,{childList:true});
+  screenReconcile(p,[line('one'),picture,line('tail 2')]);
+  return Promise.resolve().then(()=>{
+    expect([...p.children].map(n=>n.className+':'+n.textContent)).toEqual(['ln:one','img-strip:','ln:tail 2']);
+    expect(p.children[1]).toBe(picture);expect(moved).not.toContain(picture);
+  });
+});

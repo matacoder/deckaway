@@ -38,3 +38,27 @@ test('a screen redrawn after resizes shows its header once and rules without glu
   await expect(pre.locator('.ln', { hasText: 'Try' })).toHaveText('> Try "fix lint errors"');
   if (process.env.SHOT_DIR) await page.screenshot({ path: process.env.SHOT_DIR + '/screen-resized.png' });
 });
+
+test('a picture named twice on the screen is not redrawn while the agent works', async ({ app, page }) => {
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await page.route('**/api/image**', route => route.fulfill({ contentType: 'image/png', body: png }));
+  const screen = spin => ['● Read(/tmp/shot.png)', '', '● Готово:', '/tmp/shot.png', '', spin, ''].join('\n');
+  app.sessions[0].preview = screen('✻ Orbiting… 1s');
+  await app.open({ width: 390, height: 844 });
+  const thumbs = page.locator('#pre .img-thumb img');
+  await expect(thumbs).toHaveCount(2);
+  await page.evaluate(() => {
+    window.__removed = [];
+    new MutationObserver(list => { for (const m of list) for (const n of m.removedNodes) if (n.querySelector?.('img')) window.__removed.push(n) })
+      .observe(document.getElementById('pre'), { childList: true, subtree: true });
+    window.__imgs = [...document.querySelectorAll('#pre .img-thumb img')];
+  });
+  for (const second of [2, 3, 4]) {
+    await page.evaluate(text => { const s = cur(); s.preview = text; updateScreen(s) }, screen(`✻ Orbiting… ${second}s`));
+  }
+  await expect(page.locator('#pre')).toContainText('Orbiting… 4s');
+  expect(await page.evaluate(() => {
+    const now = [...document.querySelectorAll('#pre .img-thumb img')];
+    return { same: now.length === 2 && now.every((img, i) => img === window.__imgs[i]), removed: window.__removed.length };
+  })).toEqual({ same: true, removed: 0 });
+});

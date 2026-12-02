@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.14
+
+- Screen view: a picture whose path is on the screen more than once (the agent read the file, then named it in its answer) no longer blinks while the agent works; every copy after the first was rebuilt on each frame. A picture is no longer moved when lines above it go away.
+
 ## 2.3.13
 
 - Screen view: Claude's spinner no longer shakes the text beside it (its symbols are not in monospace fonts and were drawn at changing widths); each now takes one character cell.

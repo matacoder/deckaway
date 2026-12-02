@@ -357,7 +357,9 @@ function screenReconcile(p,out){
   }
   for(const node of out){
     if(cur&&same(cur,node)){cur=cur.nextSibling;continue}
-    if(cur&&cur!==node&&!cur.classList?.contains("img-strip")){p.replaceChild(node,cur);cur=node.nextSibling;continue}
+    // A kept picture further down: the lines before it are gone, it is not moved (moving a picture redraws it).
+    if(cur&&node.parentNode===p&&cur.compareDocumentPosition(node)&4){while(cur!==node){const next=cur.nextSibling;cur.remove();cur=next}cur=cur.nextSibling;continue}
+    if(cur&&!cur.classList?.contains("img-strip")){p.replaceChild(node,cur);cur=node.nextSibling;continue}
     p.insertBefore(node,cur);
   }
   while(cur){const next=cur.nextSibling;cur.remove();cur=next}
