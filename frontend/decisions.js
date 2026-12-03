@@ -199,11 +199,23 @@ function decisionMeta(item){
   if(item.status==="sent")meta.append(el("span","dec-state",tr("Отправлено")));
   return meta;
 }
+// Agent text stays plain text; only its http(s) addresses become links, opened in a new tab.
+function linkedText(cls,text){
+  const p=el("p",cls);let at=0;
+  for(const m of String(text).matchAll(URL_RE)){
+    const url=cleanUrl(m[0]);
+    p.append(String(text).slice(at,m.index));
+    const a=document.createElement("a");a.href=url;a.textContent=url;a.target="_blank";a.rel="noopener noreferrer";
+    p.append(a);at=m.index+url.length;
+  }
+  p.append(String(text).slice(at));
+  return p;
+}
 function decisionCard(item){
   const ref=decisionRef(item),card=el("article","dec-card"+(item.status==="sent"?" sent":""));card.dataset.ref=ref;
-  card.append(decisionMeta(item),el("p","dec-q",item.question));
-  if(item.context)card.append(el("p","dec-ctx",item.context));
-  if(item.status==="sent"){card.append(el("p","dec-answer",item.answer));return card}
+  card.append(decisionMeta(item),linkedText("dec-q",item.question));
+  if(item.context)card.append(linkedText("dec-ctx",item.context));
+  if(item.status==="sent"){card.append(linkedText("dec-answer",item.answer));return card}
   const field=document.createElement("textarea");
   field.rows=2;field.value=decisionDraft(item);field.placeholder=tr("Ваш ответ");field.setAttribute("aria-label",tr("Ответ на вопрос"));
   field.oninput=()=>{fitDecisionField(field);setDecisionDraft(ref,field.value)};

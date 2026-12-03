@@ -33,3 +33,18 @@ test('the folder path in Files has a line of its own above its buttons', async (
   const crumbs = await page.locator('#files_body .files-crumbs').boundingBox(), up = await page.locator('#files_body .files-up').first().boundingBox();
   expect(crumbs.y + crumbs.height).toBeLessThanOrEqual(up.y + 1);
 });
+
+test('addresses in a question open as links; the rest stays plain text', async ({ app, page }) => {
+  app.sessions = [session('demo', { agent: 'claude', decisions: 1 })];
+  app.decisions = [decision('a', { question: 'Выкладываем?', context: 'Бронь — http://100.68.39.62:8830/pav/booking.html?view=time, «Как» — http://100.68.39.62:8831/how.html. <b>x</b>' })];
+  await app.open({ width: 390, height: 844, active: 'demo' });
+  await page.evaluate(() => openProject('decisions'));
+  const links = page.locator('#decisions_body .dec-ctx a');
+  await expect(links).toHaveCount(2);
+  expect(await links.evaluateAll(a => a.map(x => [x.href, x.target, x.textContent]))).toEqual([
+    ['http://100.68.39.62:8830/pav/booking.html?view=time', '_blank', 'http://100.68.39.62:8830/pav/booking.html?view=time'],
+    ['http://100.68.39.62:8831/how.html', '_blank', 'http://100.68.39.62:8831/how.html']]);
+  await expect(page.locator('#decisions_body .dec-ctx')).toContainText('how.html. <b>x</b>');
+  await expect(page.locator('#decisions_body .dec-ctx b')).toHaveCount(0);
+  if (process.env.SHOT_DIR) await page.locator('#decisions_body .dec-card').screenshot({ path: process.env.SHOT_DIR + '/decision-links.png' });
+});

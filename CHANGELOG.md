@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.15
+
+- Questions from agents: http(s) addresses in a question, its explanation and a sent answer are links (they open in a new tab); the rest stays plain text.
+
 ## 2.3.14
 
 - Screen view: a picture whose path is on the screen more than once (the agent read the file, then named it in its answer) no longer blinks while the agent works; every copy after the first was rebuilt on each frame. A picture is no longer moved when lines above it go away.

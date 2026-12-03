@@ -833,6 +833,7 @@ body.resizing iframe{pointer-events:none}
 .dec-meta{display:flex;flex-wrap:wrap;gap:4px 10px;color:var(--dim);font-size:12.5px}
 .dec-session{color:var(--acc-text);font-weight:600;text-align:left}.dec-state{color:var(--ok)}
 .dec-q{margin:0;color:var(--fg);font-weight:600;font-size:15px;line-height:1.4;white-space:pre-wrap;overflow-wrap:anywhere}
+.dec-card p a{color:var(--link);text-decoration:underline;text-underline-offset:2px}
 .dec-ctx,.dec-answer{margin:0;color:var(--fg2);font-size:14px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
 .dec-answer{padding-left:10px;border-left:3px solid var(--acc)}
 .dec-options{display:flex;flex-wrap:wrap;gap:6px}
