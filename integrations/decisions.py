@@ -35,7 +35,8 @@ EOF
 - The same key is the same decision: filing it again updates it and, once answered, prints the answer. Options are optional; the owner may answer in their own words.
 - At the start of every run: `{cmd} list` shows what still waits and the answers that came; act on an answer, then `{cmd} done <key>`. `done` also withdraws a decision that no longer matters.
 - Answers also arrive in this chat as a message starting with "Owner's decisions". Say briefly in the chat what you filed; do not repeat the question there.
-- Ask in the chat only when the owner is talking to you right now and nothing can move until they answer."""
+- Ask in the chat only when the owner is talking to you right now and nothing can move until they answer.
+Secrets: {vault} list | need NAME --why TEXT | run NAME[,NAME] -- COMMAND | write .env NAME (values from the owner's computers by name, never shown; the deck-swarm skill explains)."""
 
 
 def command():
@@ -43,7 +44,8 @@ def command():
 
 
 def agent_note():
-    return NOTE.format(cmd=command())
+    vault = shlex.join([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vault.py')])
+    return NOTE.format(cmd=command(), vault=vault)
 
 
 def text(value, limit, name):

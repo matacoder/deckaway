@@ -1324,6 +1324,27 @@
     "Откат {0}": "{0} sürümüne dönülüyor",
     "Установка {0}": "{0} kuruluyor",
     "Удаление": "Silme",
-    "Видеопамять может держать сервер {0}: выгрузите модель в нём.": "Video belleğini {0} sunucusu tutuyor olabilir: modeli orada kaldırın."
+    "Видеопамять может держать сервер {0}: выгрузите модель в нём.": "Video belleğini {0} sunucusu tutuyor olabilir: modeli orada kaldırın.",
+    "Секретов на этом компьютере пока нет.": "Bu bilgisayarda henüz gizli anahtar yok.",
+    "Удалить секрет {0}": "{0} gizli anahtarını sil",
+    "Имя: латинские буквы, цифры и _, не с цифры (как переменная окружения)": "Ad: Latin harfleri, rakamlar ve _, rakamla başlamaz (ortam değişkeni gibi)",
+    "Введите значение": "Bir değer girin",
+    "Секрет {0} сохранён": "{0} gizli anahtarı kaydedildi",
+    "Удалить секрет {0}?": "{0} gizli anahtarı silinsin mi?",
+    "Агенты на этом компьютере больше не смогут его взять.": "Bu bilgisayardaki ajanlar artık onu alamayacak.",
+    "Ищу {0} на компьютерах…": "{0} bilgisayarlarınızda aranıyor…",
+    "Взять с {0}": "{0} üzerinden al",
+    "этого сервера": "bu sunucu",
+    "{0} нет на других компьютерах: вставьте значение": "{0} başka bilgisayarlarda yok: değeri yapıştırın",
+    "Значение {0}": "{0} değeri",
+    "Дать": "Ver",
+    "Не давать": "Verme",
+    "Секрет {0} выдан": "{0} gizli anahtarı verildi",
+    "Секрет {0} выдан. Агент получит сообщение, когда сессия освободится": "{0} gizli anahtarı verildi. Oturum boşaldığında ajan bir mesaj alır",
+    "Агент просит секрет {0}": "Ajan {0} gizli anahtarını istiyor",
+    "Секреты для агентов": "Ajanlar için gizli anahtarlar",
+    "Ключи и переменные окружения, которые агенты на этом компьютере берут по имени: в окружение команды или в .env проекта, не видя значения в разговоре. Если нужного нет, агент спрашивает в «Вопросах», и вы даёте его с другого компьютера или вставляете.": "Bu bilgisayardaki ajanların adıyla aldığı anahtarlar ve ortam değişkenleri: bir komutun ortamına veya projenin .env dosyasına, değeri konuşmada görmeden. Eksik olursa ajan Sorular’da ister; siz başka bir bilgisayardan verir ya da yapıştırırsınız.",
+    "Имя": "Ad",
+    "Значение": "Değer"
   }
 }

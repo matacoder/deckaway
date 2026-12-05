@@ -81,7 +81,7 @@ function settingsSection(section){
   if(section==="backups"&&open)loadBackups();
   if(section==="notifications"&&open)loadPush();
   if(section==="computers"&&open)loadFleet(true);
-  if(section==="agents"&&open){loadLeftovers();loadUpkeep()}
+  if(section==="agents"&&open){loadLeftovers();loadUpkeep();loadVault()}
   hubDeckRow();
   if(section==="models"&&open){refreshLMModels();refreshLocalSetup(changed)}else clearTimeout(localPollTimer);
   for(const b of document.querySelectorAll(".hub-nav button")){
@@ -114,7 +114,7 @@ async function openSettings(section="agents"){
   renderHub();
   if(hubSection==="models")refreshLocalSetup(true);
   // Push and backup state feed the getting-started card and the section dots.
-  await Promise.allSettled([loadDeckSettings(),loadPush(),loadBackups(),ensureWindows(true),...(hubSection==="agents"?[loadLeftovers(),loadUpkeep()]:[]),(async()=>{const data=await api("/api/project_directory");syncField($("project_directory"),data.directory)})(),refreshLMModels(),loadIntegrations(),checkGithubFoot(),(async()=>{const data=await api("/api/locales");$("ui_language").replaceChildren(...data.languages.map(x=>{const o=el("option","",x.name);o.value=x.code;return o}));$("ui_language").value=I18N.language})()]);
+  await Promise.allSettled([loadDeckSettings(),loadPush(),loadBackups(),ensureWindows(true),...(hubSection==="agents"?[loadLeftovers(),loadUpkeep(),loadVault()]:[]),(async()=>{const data=await api("/api/project_directory");syncField($("project_directory"),data.directory)})(),refreshLMModels(),loadIntegrations(),checkGithubFoot(),(async()=>{const data=await api("/api/locales");$("ui_language").replaceChildren(...data.languages.map(x=>{const o=el("option","",x.name);o.value=x.code;return o}));$("ui_language").value=I18N.language})()]);
   if(!$("settings_dlg").open)return;  // Closed while loading (e.g. an agent sign-in started).
   syncWindowsDirectoryField();hubDeckRow();
   renderHub();

@@ -1324,6 +1324,27 @@
     "Откат {0}": "Rolling back {0}",
     "Установка {0}": "Installing {0}",
     "Удаление": "Removal",
-    "Видеопамять может держать сервер {0}: выгрузите модель в нём.": "The video memory may be held by the server at {0}: unload the model there."
+    "Видеопамять может держать сервер {0}: выгрузите модель в нём.": "The video memory may be held by the server at {0}: unload the model there.",
+    "Секретов на этом компьютере пока нет.": "No secrets on this computer yet.",
+    "Удалить секрет {0}": "Delete secret {0}",
+    "Имя: латинские буквы, цифры и _, не с цифры (как переменная окружения)": "Name: Latin letters, digits and _, not starting with a digit (like an environment variable)",
+    "Введите значение": "Enter a value",
+    "Секрет {0} сохранён": "Secret {0} saved",
+    "Удалить секрет {0}?": "Delete secret {0}?",
+    "Агенты на этом компьютере больше не смогут его взять.": "Agents on this computer will no longer be able to take it.",
+    "Ищу {0} на компьютерах…": "Looking for {0} on your computers…",
+    "Взять с {0}": "Take from {0}",
+    "этого сервера": "this server",
+    "{0} нет на других компьютерах: вставьте значение": "{0} is not on other computers: paste the value",
+    "Значение {0}": "Value of {0}",
+    "Дать": "Give",
+    "Не давать": "Don't give",
+    "Секрет {0} выдан": "Secret {0} given",
+    "Секрет {0} выдан. Агент получит сообщение, когда сессия освободится": "Secret {0} given. The agent gets a message when the session is free",
+    "Агент просит секрет {0}": "The agent asks for secret {0}",
+    "Секреты для агентов": "Secrets for agents",
+    "Ключи и переменные окружения, которые агенты на этом компьютере берут по имени: в окружение команды или в .env проекта, не видя значения в разговоре. Если нужного нет, агент спрашивает в «Вопросах», и вы даёте его с другого компьютера или вставляете.": "Keys and environment variables that agents on this computer take by name: into a command's environment or a project's .env, without seeing the value in the conversation. If one is missing, the agent asks in Questions, and you give it from another computer or paste it.",
+    "Имя": "Name",
+    "Значение": "Value"
   }
 }

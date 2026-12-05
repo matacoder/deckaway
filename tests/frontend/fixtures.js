@@ -211,6 +211,14 @@ const test = base.extend({
           app.leftovers = (app.leftovers || []).filter(p => !body.pids.includes(p.pid));
           return json({ ok: true, stopped: body.pids.length });
         }
+        case '/api/vault': return json({ names: (app.vault || []).map(name => ({ name, updated: 1800000000 })) });
+        case '/api/vault_set': case '/api/vault_remove': case '/api/vault_grant': {
+          const body = route.request().postDataJSON();
+          app.vaultActions = [...(app.vaultActions || []), { path: url.pathname, body }];
+          if (url.pathname === '/api/vault_set') app.vault = [...new Set([...(app.vault || []), body.name])].sort();
+          if (url.pathname === '/api/vault_remove') app.vault = (app.vault || []).filter(name => name !== body.name);
+          return json({ names: (app.vault || []).map(name => ({ name, updated: 1800000000 })) });
+        }
         case '/api/decisions': return json({ decisions: app.decisions || [] });
         case '/api/decisions_answer': return json({ ok: true });
         case '/api/decisions_send': {

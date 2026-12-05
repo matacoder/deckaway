@@ -1324,6 +1324,27 @@
     "Откат {0}": "Retour à {0}",
     "Установка {0}": "Installation de {0}",
     "Удаление": "Suppression",
-    "Видеопамять может держать сервер {0}: выгрузите модель в нём.": "La mémoire vidéo est peut-être occupée par le serveur {0} : déchargez-y le modèle."
+    "Видеопамять может держать сервер {0}: выгрузите модель в нём.": "La mémoire vidéo est peut-être occupée par le serveur {0} : déchargez-y le modèle.",
+    "Секретов на этом компьютере пока нет.": "Aucun secret sur cet ordinateur pour l’instant.",
+    "Удалить секрет {0}": "Supprimer le secret {0}",
+    "Имя: латинские буквы, цифры и _, не с цифры (как переменная окружения)": "Nom : lettres latines, chiffres et _, sans commencer par un chiffre (comme une variable d’environnement)",
+    "Введите значение": "Saisissez une valeur",
+    "Секрет {0} сохранён": "Secret {0} enregistré",
+    "Удалить секрет {0}?": "Supprimer le secret {0} ?",
+    "Агенты на этом компьютере больше не смогут его взять.": "Les agents de cet ordinateur ne pourront plus le prendre.",
+    "Ищу {0} на компьютерах…": "Recherche de {0} sur vos ordinateurs…",
+    "Взять с {0}": "Prendre depuis {0}",
+    "этого сервера": "ce serveur",
+    "{0} нет на других компьютерах: вставьте значение": "{0} n’est sur aucun autre ordinateur : collez la valeur",
+    "Значение {0}": "Valeur de {0}",
+    "Дать": "Donner",
+    "Не давать": "Ne pas donner",
+    "Секрет {0} выдан": "Secret {0} transmis",
+    "Секрет {0} выдан. Агент получит сообщение, когда сессия освободится": "Secret {0} transmis. L’agent recevra un message dès que la session sera libre",
+    "Агент просит секрет {0}": "L’agent demande le secret {0}",
+    "Секреты для агентов": "Secrets pour les agents",
+    "Ключи и переменные окружения, которые агенты на этом компьютере берут по имени: в окружение команды или в .env проекта, не видя значения в разговоре. Если нужного нет, агент спрашивает в «Вопросах», и вы даёте его с другого компьютера или вставляете.": "Clés et variables d’environnement que les agents de cet ordinateur prennent par leur nom : dans l’environnement d’une commande ou dans le .env d’un projet, sans voir la valeur dans la conversation. S’il en manque une, l’agent la demande dans Questions, et vous la donnez depuis un autre ordinateur ou la collez.",
+    "Имя": "Nom",
+    "Значение": "Valeur"
   }
 }

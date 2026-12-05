@@ -1652,6 +1652,64 @@ def send_decisions(d):
     return decisions_service().send(d.get("ids"), lambda name, created: sessions.get(name) == created, deliver_decisions)
 
 
+_vault = None
+
+
+def vault_service():
+    global _vault
+    with _decisions_lock:
+        if _vault is None:
+            from integrations.vault import Vault
+            _vault = Vault()
+        return _vault
+
+
+def vault_take(d):
+    """Values for the gateway that copies them to another computer; refused through the page proxy."""
+    try:
+        return {"values": vault_service().values(d.get("names"))}
+    except KeyError as missing:
+        raise ValueError(f"Нет на этом компьютере: {missing.args[0]}") from None
+
+
+def vault_fill(d):
+    """Keep a value an agent here asked for and answer its request, so the session hears that it came."""
+    from integrations.vault import PREFIX
+    name, identity = d.get("name"), d.get("id")
+    found = next((item for item in decisions_service().items() if item["id"] == identity), None)
+    if not found or found["status"] != "open" or found["key"] != PREFIX + str(name):
+        raise ValueError("Этот запрос уже закрыт")
+    vault_service().set(name, d.get("value"))
+    from integrations.vault import command
+    decisions_service().answer(identity, f"Given: {name} is in this computer's vault. Use it by name: "
+                                         f"{command()} run {name} -- <command>, or write {name} into a .env with "
+                                         f"{command()} write .env {name}. Never print the value.")
+    send_decisions({"ids": [identity]})
+    return {}
+
+
+def remote_json(identity, path, payload, timeout=20):
+    status, _, body = remote_decks.request(identity, "POST", path, json.dumps(payload).encode(), timeout=timeout)
+    try:
+        answer = json.loads(body or b"{}")
+    except ValueError:
+        answer = {}
+    if status != 200:
+        raise ValueError(answer.get("error") or f"Компьютер ответил {status}")
+    return answer
+
+
+def vault_grant(d):
+    """The owner gives a requested secret: pasted, or copied from a computer that has it, panel to panel."""
+    name, target, source, value = d.get("name"), d.get("deck") or "", d.get("source") or "", d.get("value")
+    if not value:
+        names = [name]
+        value = (vault_take({"names": names}) if not source else remote_json(source, "/api/vault_take", {"names": names}))[
+            "values"][name]
+    fill = {"id": d.get("id"), "name": name, "value": value}
+    return vault_fill(fill) if not target else remote_json(target, "/api/vault_fill", fill)
+
+
 def redeliver_decisions():
     """Answers whose prompt was claimed but not confirmed queued when the panel stopped."""
     sessions = {s["name"]: s["created"] for s in list_sessions()}
@@ -3774,6 +3832,9 @@ ACTIONS.update(file_save=action_file_save, file_mkdir=action_file_mkdir, open_fo
                decisions_answer=lambda d: decisions_service().answer(d.get('id'), d.get('answer')),
                decisions_dismiss=lambda d: decisions_service().dismiss(d.get('id')),
                decisions_send=send_decisions,
+               vault_set=lambda d: vault_service().set(d.get('name'), d.get('value')),
+               vault_remove=lambda d: vault_service().remove(d.get('name')),
+               vault_take=vault_take, vault_fill=vault_fill, vault_grant=vault_grant,
                backup_setup=lambda d: backup_service().setup(d.get('code') or None),
                backup_now=action_backup_now,
                backup_run=lambda d: {'report': run_backups()},
@@ -4319,6 +4380,11 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, session_conversation(name))
             except (OSError, ValueError) as error:
                 return self.send_json(500, {"error": f"Не удалось прочитать разговор сессии: {type(error).__name__}"})
+        if parsed.path == "/api/vault":
+            try:
+                return self.send_json(200, {"names": vault_service().names()})
+            except (ValueError, OSError):
+                return self.send_json(400, {"error": "Не удалось прочитать секреты"})
         if parsed.path == "/api/decisions":
             try:
                 return self.send_json(200, decisions_payload(parse_qs(parsed.query).get("name", [""])[0]))
@@ -4573,6 +4639,9 @@ class Handler(BaseHTTPRequestHandler):
                 if self.command != 'GET' or not path.startswith('/t/'):
                     raise ValueError('Only terminal WebSocket upgrades are supported')
                 return self.proxy_remote_terminal(identity, path)
+            if urlsplit(path).path == '/api/vault_take':
+                # Values go computer to computer through the gateway itself (`vault_grant`), never to a page.
+                raise ValueError('Secret values are not passed to the page')
             if self.command == 'GET' and urlsplit(path).path == '/api/screen_stream':
                 return self.proxy_screen_stream(identity, path)
             if self.command == 'GET' and path.startswith('/t') and network_settings.get().get('isolate_terminals'):

@@ -19,6 +19,7 @@ NAMES = {
     'deck-server': 'set up a server: Dokploy, Uptime Kuma, Beszel, Bugsink, VictoriaLogs, backups',
     'deck-local': 'hand requested work to a verified local model, then review the actual result',
     'deck-models': 'the owner\'s local models: which exist, on which computer, are they up, ask one, keep the list',
+    'deck-swarm': 'secrets and environment values from the owner\'s other computers, used by name, never shown',
 }
 LOCAL_LEADERS = frozenset({'claude', 'claude-kimi', 'claude-provider', 'codex', 'antigravity'})
 _FAMILY = {'claude-kimi': 'claude', 'claude-provider': 'claude'}

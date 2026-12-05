@@ -2,6 +2,11 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.16
+
+- Secrets for agents: each computer keeps named values (Settings → Agents → Secrets; names are shown, values never). An agent uses them by name, in one command's environment or a project's `.env` (0600), without the value entering its conversation (`integrations/vault.py`, taught by the new `deck-swarm` skill and the session note).
+- A value the computer lacks is asked for as a question: the card offers the computers that have it (DeckAway copies it panel to panel, never through the page) or a field to paste it. The agent hears that it came and how to use it.
+
 ## 2.3.15
 
 - Questions from agents: http(s) addresses in a question, its explanation and a sent answer are links (they open in a new tab); the rest stays plain text.

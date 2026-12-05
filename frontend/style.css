@@ -840,6 +840,12 @@ body.resizing iframe{pointer-events:none}
 .dec-option{min-height:var(--tap);padding:8px 12px;border:1px solid var(--bd);border-radius:var(--r);background:var(--bg);color:var(--fg2);text-align:left;line-height:1.35;overflow-wrap:anywhere}
 .dec-option[aria-pressed=true]{background:var(--acc-strong);border-color:transparent;color:var(--on-acc)}
 .dec-field{display:flex;align-items:flex-end;gap:6px}
+.dec-field input{flex:1;min-width:0;min-height:var(--tap);padding:10px;border:1px solid var(--bd);border-radius:var(--r);background:var(--bg);color:var(--fg);font-size:16px;font-family:inherit}
+.dec-secret{display:flex;flex-direction:column;gap:8px}
+.vault-row{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--bd)}
+.vault-row code{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--fg)}
+.vault-when{color:var(--mut);font-size:12px}
+.vault-add button{margin-top:10px}
 .dec-field textarea{flex:1;min-width:0;min-height:var(--tap);resize:none;padding:10px;border:1px solid var(--bd);border-radius:var(--r);background:var(--bg);color:var(--fg);font-size:16px;line-height:1.4;font-family:inherit}
 .dec-mic{flex:none;display:grid;place-items:center;width:var(--tap);height:var(--tap);border:1px solid var(--bd);border-radius:50%;color:var(--fg2)}
 .dec-mic.on{color:var(--on-acc);background:var(--bad);border-color:transparent;animation:mic-pulse 1.6s ease-in-out infinite}

@@ -324,6 +324,16 @@ __PANEL_STYLE__</style></head><body>
         <label class="integration-toggle"><span>Перезапускать агентов раз в сутки</span><input type="checkbox" role="switch" id="upkeep_daily" onchange="saveUpkeep()"></label>
         <label for="upkeep_days">Останавливать после дней без работы (0 — никогда)</label><input id="upkeep_days" type="number" min="0" max="90" step="1" inputmode="numeric" onchange="saveUpkeep()">
       </div>
+      <div class="hub-card" data-card="vault">
+        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-lock"/></svg></span><div class="card-main"><h4>Секреты для агентов</h4><p id="vault_status" class="card-status" role="status"></p></div></div>
+        <p class="hint">Ключи и переменные окружения, которые агенты на этом компьютере берут по имени: в окружение команды или в .env проекта, не видя значения в разговоре. Если нужного нет, агент спрашивает в «Вопросах», и вы даёте его с другого компьютера или вставляете.</p>
+        <div id="vault_list"></div>
+        <form class="vault-add" onsubmit="event.preventDefault();saveSecret()">
+          <label for="vault_name">Имя</label><input id="vault_name" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="OPENAI_API_KEY">
+          <label for="vault_value">Значение</label><input id="vault_value" type="password" autocomplete="off">
+          <button type="submit" class="btn-secondary">Сохранить</button>
+        </form>
+      </div>
       <form id="kimi_dlg" class="hub-card editor" hidden onsubmit="event.preventDefault();saveKimi()">
         <h4>Ключ и модель Kimi</h4>
         <p id="kimi_state" class="card-status" role="status"></p>

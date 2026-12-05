@@ -1324,6 +1324,27 @@
     "Откат {0}": "Przywracanie {0}",
     "Установка {0}": "Instalacja {0}",
     "Удаление": "Usuwanie",
-    "Видеопамять может держать сервер {0}: выгрузите модель в нём.": "Pamięć wideo może zajmować serwer {0}: wyładuj tam model."
+    "Видеопамять может держать сервер {0}: выгрузите модель в нём.": "Pamięć wideo może zajmować serwer {0}: wyładuj tam model.",
+    "Секретов на этом компьютере пока нет.": "Na tym komputerze nie ma jeszcze sekretów.",
+    "Удалить секрет {0}": "Usuń sekret {0}",
+    "Имя: латинские буквы, цифры и _, не с цифры (как переменная окружения)": "Nazwa: litery łacińskie, cyfry i _, nie zaczyna się cyfrą (jak zmienna środowiskowa)",
+    "Введите значение": "Wpisz wartość",
+    "Секрет {0} сохранён": "Zapisano sekret {0}",
+    "Удалить секрет {0}?": "Usunąć sekret {0}?",
+    "Агенты на этом компьютере больше не смогут его взять.": "Agenci na tym komputerze nie będą mogli go już pobrać.",
+    "Ищу {0} на компьютерах…": "Szukam {0} na Twoich komputerach…",
+    "Взять с {0}": "Weź z {0}",
+    "этого сервера": "tego serwera",
+    "{0} нет на других компьютерах: вставьте значение": "{0} nie ma na innych komputerach: wklej wartość",
+    "Значение {0}": "Wartość {0}",
+    "Дать": "Daj",
+    "Не давать": "Nie dawaj",
+    "Секрет {0} выдан": "Przekazano sekret {0}",
+    "Секрет {0} выдан. Агент получит сообщение, когда сессия освободится": "Przekazano sekret {0}. Agent dostanie wiadomość, gdy sesja będzie wolna",
+    "Агент просит секрет {0}": "Agent prosi o sekret {0}",
+    "Секреты для агентов": "Sekrety dla agentów",
+    "Ключи и переменные окружения, которые агенты на этом компьютере берут по имени: в окружение команды или в .env проекта, не видя значения в разговоре. Если нужного нет, агент спрашивает в «Вопросах», и вы даёте его с другого компьютера или вставляете.": "Klucze i zmienne środowiskowe, które agenci na tym komputerze biorą po nazwie: do środowiska polecenia lub do .env projektu, nie widząc wartości w rozmowie. Jeśli czegoś brakuje, agent pyta w Pytaniach, a Ty dajesz to z innego komputera lub wklejasz.",
+    "Имя": "Nazwa",
+    "Значение": "Wartość"
   }
 }

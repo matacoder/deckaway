@@ -1324,6 +1324,27 @@
     "Откат {0}": "Reversión de {0}",
     "Установка {0}": "Instalación de {0}",
     "Удаление": "Eliminación",
-    "Видеопамять может держать сервер {0}: выгрузите модель в нём.": "Puede que el servidor {0} ocupe la memoria de vídeo: descargue allí el modelo."
+    "Видеопамять может держать сервер {0}: выгрузите модель в нём.": "Puede que el servidor {0} ocupe la memoria de vídeo: descargue allí el modelo.",
+    "Секретов на этом компьютере пока нет.": "Aún no hay secretos en este ordenador.",
+    "Удалить секрет {0}": "Eliminar el secreto {0}",
+    "Имя: латинские буквы, цифры и _, не с цифры (как переменная окружения)": "Nombre: letras latinas, dígitos y _, sin empezar por un dígito (como una variable de entorno)",
+    "Введите значение": "Introduce un valor",
+    "Секрет {0} сохранён": "Secreto {0} guardado",
+    "Удалить секрет {0}?": "¿Eliminar el secreto {0}?",
+    "Агенты на этом компьютере больше не смогут его взять.": "Los agentes de este ordenador ya no podrán tomarlo.",
+    "Ищу {0} на компьютерах…": "Buscando {0} en tus ordenadores…",
+    "Взять с {0}": "Tomar de {0}",
+    "этого сервера": "este servidor",
+    "{0} нет на других компьютерах: вставьте значение": "{0} no está en otros ordenadores: pega el valor",
+    "Значение {0}": "Valor de {0}",
+    "Дать": "Dar",
+    "Не давать": "No dar",
+    "Секрет {0} выдан": "Secreto {0} entregado",
+    "Секрет {0} выдан. Агент получит сообщение, когда сессия освободится": "Secreto {0} entregado. El agente recibirá un mensaje cuando la sesión quede libre",
+    "Агент просит секрет {0}": "El agente pide el secreto {0}",
+    "Секреты для агентов": "Secretos para agentes",
+    "Ключи и переменные окружения, которые агенты на этом компьютере берут по имени: в окружение команды или в .env проекта, не видя значения в разговоре. Если нужного нет, агент спрашивает в «Вопросах», и вы даёте его с другого компьютера или вставляете.": "Claves y variables de entorno que los agentes de este ordenador toman por nombre: en el entorno de un comando o en el .env de un proyecto, sin ver el valor en la conversación. Si falta alguno, el agente lo pide en Preguntas y tú lo das desde otro ordenador o lo pegas.",
+    "Имя": "Nombre",
+    "Значение": "Valor"
   }
 }

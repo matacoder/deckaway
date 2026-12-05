@@ -1324,6 +1324,27 @@
     "Откат {0}": "Mengembalikan {0}",
     "Установка {0}": "Memasang {0}",
     "Удаление": "Penghapusan",
-    "Видеопамять может держать сервер {0}: выгрузите модель в нём.": "Memori video mungkin dipakai server {0}: lepaskan model di sana."
+    "Видеопамять может держать сервер {0}: выгрузите модель в нём.": "Memori video mungkin dipakai server {0}: lepaskan model di sana.",
+    "Секретов на этом компьютере пока нет.": "Belum ada rahasia di komputer ini.",
+    "Удалить секрет {0}": "Hapus rahasia {0}",
+    "Имя: латинские буквы, цифры и _, не с цифры (как переменная окружения)": "Nama: huruf Latin, angka, dan _, tidak diawali angka (seperti variabel lingkungan)",
+    "Введите значение": "Masukkan nilai",
+    "Секрет {0} сохранён": "Rahasia {0} disimpan",
+    "Удалить секрет {0}?": "Hapus rahasia {0}?",
+    "Агенты на этом компьютере больше не смогут его взять.": "Agen di komputer ini tidak akan bisa mengambilnya lagi.",
+    "Ищу {0} на компьютерах…": "Mencari {0} di komputer Anda…",
+    "Взять с {0}": "Ambil dari {0}",
+    "этого сервера": "server ini",
+    "{0} нет на других компьютерах: вставьте значение": "{0} tidak ada di komputer lain: tempel nilainya",
+    "Значение {0}": "Nilai {0}",
+    "Дать": "Berikan",
+    "Не давать": "Jangan berikan",
+    "Секрет {0} выдан": "Rahasia {0} diberikan",
+    "Секрет {0} выдан. Агент получит сообщение, когда сессия освободится": "Rahasia {0} diberikan. Agen mendapat pesan saat sesi senggang",
+    "Агент просит секрет {0}": "Agen meminta rahasia {0}",
+    "Секреты для агентов": "Rahasia untuk agen",
+    "Ключи и переменные окружения, которые агенты на этом компьютере берут по имени: в окружение команды или в .env проекта, не видя значения в разговоре. Если нужного нет, агент спрашивает в «Вопросах», и вы даёте его с другого компьютера или вставляете.": "Kunci dan variabel lingkungan yang diambil agen di komputer ini berdasarkan nama: ke lingkungan sebuah perintah atau ke .env proyek, tanpa melihat nilainya di percakapan. Jika tidak ada, agen meminta di Pertanyaan, dan Anda memberikannya dari komputer lain atau menempelkannya.",
+    "Имя": "Nama",
+    "Значение": "Nilai"
   }
 }

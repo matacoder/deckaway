@@ -173,7 +173,7 @@ async function dismissDecision(item){
 }
 function fitDecisionField(field){field.style.height="auto";field.style.height=Math.min(field.scrollHeight+2,320)+"px"}
 function markDecisionCard(card,ref){
-  const item=findDecision(ref);if(!item)return;
+  const item=findDecision(ref);if(!item||secretName(item))return;
   const text=decisionDraft(item);
   const send=card.querySelector(".dec-send"),sending=decisions.sending.has(ref);
   send.disabled=!text.trim()||!item.live||sending;send.textContent=sending?tr("Отправляю…"):tr("Отправить");
@@ -213,9 +213,15 @@ function linkedText(cls,text){
 }
 function decisionCard(item){
   const ref=decisionRef(item),card=el("article","dec-card"+(item.status==="sent"?" sent":""));card.dataset.ref=ref;
-  card.append(decisionMeta(item),linkedText("dec-q",item.question));
+  const secret=secretName(item);
+  card.append(decisionMeta(item),secret?el("p","dec-q",tr("Агент просит секрет {0}",[secret])):linkedText("dec-q",item.question));
   if(item.context)card.append(linkedText("dec-ctx",item.context));
-  if(item.status==="sent"){card.append(linkedText("dec-answer",item.answer));return card}
+  if(item.status==="sent"){card.append(secret?el("p","dec-answer",tr("Секрет {0} выдан",[secret])):linkedText("dec-answer",item.answer));return card}
+  if(secret){
+    card.append(secretActions(item));
+    if(!item.live)card.append(el("p","dec-closed",tr("Сессия этого вопроса закрыта: ответ некуда отправить")));
+    return card;
+  }
   const field=document.createElement("textarea");
   field.rows=2;field.value=decisionDraft(item);field.placeholder=tr("Ваш ответ");field.setAttribute("aria-label",tr("Ответ на вопрос"));
   field.oninput=()=>{fitDecisionField(field);setDecisionDraft(ref,field.value)};

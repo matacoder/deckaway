@@ -373,6 +373,18 @@ Paths to other files with a folder in them (`/home/me/trip/plan.pdf`, `src/app.p
 downloads the file, with the same rules as Project files (inside your home folder, never the panel's
 settings, up to 40 MB).
 
+## Secrets for agents
+
+**Settings → Agents → Secrets for agents** keeps named values on the chosen computer: API keys, tokens,
+database addresses. The page shows names only; a value is typed once. An agent uses a value by name, in one
+command's environment (`vault.py run NAME -- command`) or a project's `.env` (`vault.py write .env NAME`, mode
+0600), so it never appears in the conversation. The `deck-swarm` skill and each session's note teach the commands.
+
+A value the computer lacks is asked for in **Questions**: the card names the secret and why it is needed, and
+offers **Take from** each computer that has it (DeckAway copies it computer to computer, never through the
+page) or a field to paste it. **Don't give** closes the request. The agent gets a message once it is there.
+Values live in `~/.config/cc-panel/vault.json` (private) on each computer. No agent gets SSH access for this.
+
 ## Notifications
 
 <img src="screenshots/mobile-notifications.png" width="300" alt="Notification settings: devices, events and test message">

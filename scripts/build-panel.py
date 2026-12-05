@@ -27,6 +27,7 @@ SCRIPTS = (
     "refs.js",
     "suggest.js",
     "decisions.js",
+    "vault.js",
     "spend.js",
     "git.js",
     "folders.js",

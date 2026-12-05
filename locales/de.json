@@ -1324,6 +1324,27 @@
     "Откат {0}": "Zurücksetzen von {0}",
     "Установка {0}": "Installation von {0}",
     "Удаление": "Entfernen",
-    "Видеопамять может держать сервер {0}: выгрузите модель в нём.": "Den Grafikspeicher belegt vielleicht der Server {0}: Entladen Sie dort das Modell."
+    "Видеопамять может держать сервер {0}: выгрузите модель в нём.": "Den Grafikspeicher belegt vielleicht der Server {0}: Entladen Sie dort das Modell.",
+    "Секретов на этом компьютере пока нет.": "Auf diesem Computer gibt es noch keine Secrets.",
+    "Удалить секрет {0}": "Secret {0} löschen",
+    "Имя: латинские буквы, цифры и _, не с цифры (как переменная окружения)": "Name: lateinische Buchstaben, Ziffern und _, nicht mit einer Ziffer beginnend (wie eine Umgebungsvariable)",
+    "Введите значение": "Wert eingeben",
+    "Секрет {0} сохранён": "Secret {0} gespeichert",
+    "Удалить секрет {0}?": "Secret {0} löschen?",
+    "Агенты на этом компьютере больше не смогут его взять.": "Agenten auf diesem Computer können es dann nicht mehr nehmen.",
+    "Ищу {0} на компьютерах…": "Suche {0} auf deinen Computern…",
+    "Взять с {0}": "Von {0} nehmen",
+    "этого сервера": "diesem Server",
+    "{0} нет на других компьютерах: вставьте значение": "{0} ist auf keinem anderen Computer: Wert einfügen",
+    "Значение {0}": "Wert von {0}",
+    "Дать": "Geben",
+    "Не давать": "Nicht geben",
+    "Секрет {0} выдан": "Secret {0} übergeben",
+    "Секрет {0} выдан. Агент получит сообщение, когда сессия освободится": "Secret {0} übergeben. Der Agent erhält eine Nachricht, sobald die Sitzung frei ist",
+    "Агент просит секрет {0}": "Der Agent bittet um das Secret {0}",
+    "Секреты для агентов": "Secrets für Agenten",
+    "Ключи и переменные окружения, которые агенты на этом компьютере берут по имени: в окружение команды или в .env проекта, не видя значения в разговоре. Если нужного нет, агент спрашивает в «Вопросах», и вы даёте его с другого компьютера или вставляете.": "Schlüssel und Umgebungsvariablen, die Agenten auf diesem Computer per Name nehmen: in die Umgebung eines Befehls oder in die .env eines Projekts, ohne den Wert im Gespräch zu sehen. Fehlt einer, fragt der Agent unter „Fragen“, und du gibst ihn von einem anderen Computer oder fügst ihn ein.",
+    "Имя": "Name",
+    "Значение": "Wert"
   }
 }

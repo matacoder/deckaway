@@ -48,3 +48,37 @@ test('addresses in a question open as links; the rest stays plain text', async (
   await expect(page.locator('#decisions_body .dec-ctx b')).toHaveCount(0);
   if (process.env.SHOT_DIR) await page.locator('#decisions_body .dec-card').screenshot({ path: process.env.SHOT_DIR + '/decision-links.png' });
 });
+
+test('an agent asking for a secret gets it pasted from its card; the value never shows as text', async ({ app, page }) => {
+  app.sessions = [session('demo', { agent: 'claude', decisions: 1 })];
+  app.decisions = [decision('s', { key: 'secret.DB_URL', question: 'DB_URL: give this secret to session demo?', context: 'e2e against staging', options: [] })];
+  await app.open({ width: 390, height: 844, active: 'demo' });
+  await page.evaluate(() => openProject('decisions'));
+  const card = page.locator('#decisions_body .dec-card');
+  await expect(card.locator('.dec-q')).toHaveText('Агент просит секрет DB_URL');
+  await expect(card).toContainText('DB_URL нет на других компьютерах');
+  await expect(card.locator('textarea')).toHaveCount(0);
+  const field = card.locator('input[type=password]');
+  await field.fill('postgres://secret');
+  if (process.env.SHOT_DIR) await card.screenshot({ path: process.env.SHOT_DIR + '/secret-card.png' });
+  await card.getByRole('button', { name: 'Дать' }).click();
+  await expect.poll(() => app.vaultActions).toEqual([{ path: '/api/vault_grant', body: { deck: '', id: 's', name: 'DB_URL', source: '', value: 'postgres://secret' } }]);
+  await expect(page.locator('#decisions_body')).not.toContainText('postgres://secret');
+});
+
+test('secrets in Settings are names only; a value is typed once and removed by name', async ({ app, page }) => {
+  app.vault = ['OPENAI_API_KEY'];
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openSettings('agents'));
+  const card = page.locator('[data-card=vault]');
+  await expect(card.locator('.vault-row code')).toHaveText(['OPENAI_API_KEY']);
+  await card.locator('#vault_name').fill('1BAD');
+  await card.locator('#vault_value').fill('x');
+  await card.getByRole('button', { name: 'Сохранить' }).click();
+  expect(app.vaultActions || []).toEqual([]);
+  await card.locator('#vault_name').fill('DB_URL');
+  await card.getByRole('button', { name: 'Сохранить' }).click();
+  await expect(card.locator('.vault-row code')).toHaveText(['DB_URL', 'OPENAI_API_KEY']);
+  await expect(card.locator('#vault_value')).toHaveValue('');
+  if (process.env.SHOT_DIR) await card.screenshot({ path: process.env.SHOT_DIR + '/vault-settings.png' });
+});

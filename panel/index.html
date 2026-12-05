@@ -854,6 +854,12 @@ body.resizing iframe{pointer-events:none}
 .dec-option{min-height:var(--tap);padding:8px 12px;border:1px solid var(--bd);border-radius:var(--r);background:var(--bg);color:var(--fg2);text-align:left;line-height:1.35;overflow-wrap:anywhere}
 .dec-option[aria-pressed=true]{background:var(--acc-strong);border-color:transparent;color:var(--on-acc)}
 .dec-field{display:flex;align-items:flex-end;gap:6px}
+.dec-field input{flex:1;min-width:0;min-height:var(--tap);padding:10px;border:1px solid var(--bd);border-radius:var(--r);background:var(--bg);color:var(--fg);font-size:16px;font-family:inherit}
+.dec-secret{display:flex;flex-direction:column;gap:8px}
+.vault-row{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--bd)}
+.vault-row code{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--fg)}
+.vault-when{color:var(--mut);font-size:12px}
+.vault-add button{margin-top:10px}
 .dec-field textarea{flex:1;min-width:0;min-height:var(--tap);resize:none;padding:10px;border:1px solid var(--bd);border-radius:var(--r);background:var(--bg);color:var(--fg);font-size:16px;line-height:1.4;font-family:inherit}
 .dec-mic{flex:none;display:grid;place-items:center;width:var(--tap);height:var(--tap);border:1px solid var(--bd);border-radius:50%;color:var(--fg2)}
 .dec-mic.on{color:var(--on-acc);background:var(--bad);border-color:transparent;animation:mic-pulse 1.6s ease-in-out infinite}
@@ -1692,6 +1698,16 @@ body.board-dragging .tile-grip{cursor:grabbing}
         <p class="hint">Каждый агент работает на той версии, с которой запущен. Раз в сутки агент перезапускается с тем же разговором, когда три часа ничего не делает, и получает установленную версию. Агент, который простоял без работы дольше заданного, останавливается: сессия остаётся, кнопка «Разбудить» или любое сообщение продолжают разговор. Сессии с открытым вопросом, отложенным сообщением или набранным текстом не трогаются.</p>
         <label class="integration-toggle"><span>Перезапускать агентов раз в сутки</span><input type="checkbox" role="switch" id="upkeep_daily" onchange="saveUpkeep()"></label>
         <label for="upkeep_days">Останавливать после дней без работы (0 — никогда)</label><input id="upkeep_days" type="number" min="0" max="90" step="1" inputmode="numeric" onchange="saveUpkeep()">
+      </div>
+      <div class="hub-card" data-card="vault">
+        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-lock"/></svg></span><div class="card-main"><h4>Секреты для агентов</h4><p id="vault_status" class="card-status" role="status"></p></div></div>
+        <p class="hint">Ключи и переменные окружения, которые агенты на этом компьютере берут по имени: в окружение команды или в .env проекта, не видя значения в разговоре. Если нужного нет, агент спрашивает в «Вопросах», и вы даёте его с другого компьютера или вставляете.</p>
+        <div id="vault_list"></div>
+        <form class="vault-add" onsubmit="event.preventDefault();saveSecret()">
+          <label for="vault_name">Имя</label><input id="vault_name" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="OPENAI_API_KEY">
+          <label for="vault_value">Значение</label><input id="vault_value" type="password" autocomplete="off">
+          <button type="submit" class="btn-secondary">Сохранить</button>
+        </form>
       </div>
       <form id="kimi_dlg" class="hub-card editor" hidden onsubmit="event.preventDefault();saveKimi()">
         <h4>Ключ и модель Kimi</h4>
@@ -4556,7 +4572,7 @@ async function dismissDecision(item){
 }
 function fitDecisionField(field){field.style.height="auto";field.style.height=Math.min(field.scrollHeight+2,320)+"px"}
 function markDecisionCard(card,ref){
-  const item=findDecision(ref);if(!item)return;
+  const item=findDecision(ref);if(!item||secretName(item))return;
   const text=decisionDraft(item);
   const send=card.querySelector(".dec-send"),sending=decisions.sending.has(ref);
   send.disabled=!text.trim()||!item.live||sending;send.textContent=sending?tr("Отправляю…"):tr("Отправить");
@@ -4596,9 +4612,15 @@ function linkedText(cls,text){
 }
 function decisionCard(item){
   const ref=decisionRef(item),card=el("article","dec-card"+(item.status==="sent"?" sent":""));card.dataset.ref=ref;
-  card.append(decisionMeta(item),linkedText("dec-q",item.question));
+  const secret=secretName(item);
+  card.append(decisionMeta(item),secret?el("p","dec-q",tr("Агент просит секрет {0}",[secret])):linkedText("dec-q",item.question));
   if(item.context)card.append(linkedText("dec-ctx",item.context));
-  if(item.status==="sent"){card.append(linkedText("dec-answer",item.answer));return card}
+  if(item.status==="sent"){card.append(secret?el("p","dec-answer",tr("Секрет {0} выдан",[secret])):linkedText("dec-answer",item.answer));return card}
+  if(secret){
+    card.append(secretActions(item));
+    if(!item.live)card.append(el("p","dec-closed",tr("Сессия этого вопроса закрыта: ответ некуда отправить")));
+    return card;
+  }
   const field=document.createElement("textarea");
   field.rows=2;field.value=decisionDraft(item);field.placeholder=tr("Ваш ответ");field.setAttribute("aria-label",tr("Ответ на вопрос"));
   field.oninput=()=>{fitDecisionField(field);setDecisionDraft(ref,field.value)};
@@ -4715,6 +4737,97 @@ if(typeof document!=="undefined"){
   const release=()=>{if(!decisions.pointer)return;decisions.pointer=0;setTimeout(flushDecisions,0)};
   document.addEventListener("pointerup",release,true);document.addEventListener("pointercancel",release,true);
 }
+// Secrets agents use by name (integrations/vault.py). Settings keep each computer's names; a value is typed
+// once and never shown again. An agent's request is a decision with the key "secret.<NAME>": its card offers the
+// computers that have the name (the gateway copies the value panel to panel, never through this page) or a
+// field to paste it.
+const vault={names:new Map(),at:new Map(),pending:new Map()};
+const VAULT_FRESH=60*1000,SECRET_PREFIX="secret.";
+
+const secretName=item=>typeof item.key==="string"&&item.key.startsWith(SECRET_PREFIX)?item.key.slice(SECRET_PREFIX.length):"";
+function vaultNames(deck,now=false){
+  if(!now&&Date.now()-(vault.at.get(deck)||0)<VAULT_FRESH)return Promise.resolve(vault.names.get(deck)||[]);
+  if(vault.pending.has(deck))return vault.pending.get(deck);
+  const asked=gatewayApi(instancePath(deck,"/api/vault")).then(data=>{
+    const names=(data.names||[]).map(item=>item.name);
+    vault.names.set(deck,names);vault.at.set(deck,Date.now());return names;
+  }).catch(()=>vault.names.get(deck)||[]).finally(()=>vault.pending.delete(deck));
+  vault.pending.set(deck,asked);
+  return asked;
+}
+
+// Settings: the names on the computer chosen in the page.
+async function loadVault(){
+  const list=$("vault_list");if(!list)return;
+  try{
+    const data=await api("/api/vault");
+    vault.names.set(selectedDeck||"",(data.names||[]).map(item=>item.name));vault.at.set(selectedDeck||"",Date.now());
+    renderVault(data.names||[]);$("vault_status").textContent="";
+  }catch(e){if(e.message!==STALE)$("vault_status").textContent=e.message}
+}
+function renderVault(names){
+  const list=$("vault_list");
+  if(!names.length){list.replaceChildren(el("p","hint",tr("Секретов на этом компьютере пока нет.")));return}
+  list.replaceChildren(...names.map(item=>{
+    const remove=el("button","btn-secondary",tr("Удалить"));remove.type="button";
+    remove.setAttribute("aria-label",tr("Удалить секрет {0}",[item.name]));
+    remove.onclick=()=>removeSecret(item.name);
+    const when=item.updated?new Date(item.updated*1000).toLocaleDateString(I18N.language):"";
+    return el("div","vault-row",el("code","",item.name),el("span","vault-when",when),remove);
+  }));
+}
+async function saveSecret(){
+  const name=$("vault_name").value.trim(),value=$("vault_value").value;
+  if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)){toast(tr("Имя: латинские буквы, цифры и _, не с цифры (как переменная окружения)"));return}
+  if(!value){toast(tr("Введите значение"));return}
+  try{
+    const data=await api("/api/vault_set",{name,value});
+    $("vault_name").value="";$("vault_value").value="";
+    renderVault(data.names||[]);toast(tr("Секрет {0} сохранён",[name]),"success");
+  }catch(e){if(e.message!==STALE)toast(e.message)}
+}
+async function removeSecret(name){
+  if(!await confirmAction(tr("Удалить секрет {0}?",[name]),{text:tr("Агенты на этом компьютере больше не смогут его взять."),confirm:tr("Удалить")}))return;
+  try{renderVault((await api("/api/vault_remove",{name})).names||[])}
+  catch(e){if(e.message!==STALE)toast(e.message)}
+}
+
+// The Questions tab: what a card asking for a secret offers instead of an answer field.
+function secretActions(item){
+  const name=secretName(item),box=el("div","dec-secret"),from=el("div","dec-options");
+  from.append(el("span","hint",tr("Ищу {0} на компьютерах…",[name])));
+  const others=decisionDecks().filter(deck=>deck!==item.deck);
+  Promise.all(others.map(deck=>vaultNames(deck).then(names=>names.includes(name)?deck:null))).then(found=>{
+    const holders=found.filter(deck=>deck!==null);
+    from.replaceChildren(...(holders.length?holders.map(deck=>{
+      const take=el("button","dec-option",tr("Взять с {0}",[decisionDeckName(deck)||tr("этого сервера")]));take.type="button";
+      take.onclick=()=>grantSecret(item,{source:deck});
+      return take;
+    }):[el("span","hint",tr("{0} нет на других компьютерах: вставьте значение",[name]))]));
+  });
+  const value=document.createElement("input");
+  value.type="password";value.autocomplete="off";value.placeholder=tr("Значение {0}",[name]);
+  value.setAttribute("aria-label",tr("Значение {0}",[name]));
+  const give=el("button","dec-send",tr("Дать"));give.type="button";
+  give.onclick=()=>{if(value.value)grantSecret(item,{value:value.value});else value.focus()};
+  value.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();give.click()}};
+  const deny=el("button","dec-dismiss",tr("Не давать"));deny.type="button";deny.onclick=()=>dismissDecision(item);
+  box.append(from,el("div","dec-field",value),el("div","dec-actions",deny,give));
+  return box;
+}
+async function grantSecret(item,{source="",value=""}){
+  const name=secretName(item);
+  try{
+    // Always the gateway's own action: it reaches both computers, the page reaches neither value.
+    await gatewayApi("/api/vault_grant",{deck:item.deck,id:item.id,name,source,value});
+    vault.at.delete(item.deck);
+    markDecisionsLocally([item],()=>({status:"sent",answer:tr("Секрет {0} выдан",[name]),sent:Date.now()/1000}));
+    toast(tr("Секрет {0} выдан. Агент получит сообщение, когда сессия освободится",[name]),true);
+  }catch(e){await decisionRefused(e,[decisionRef(item)])}
+  finally{refreshDecisionDeck(item.deck,true)}
+}
+
+if(typeof module!=="undefined")module.exports={secretName};
 // Tokens a session spent today, and how long it has lived, on its computer (integrations/spend.py), at the right of its row in the list.
 // Cache reads are most of it: an agent rereads its whole context on every step, so a long conversation that
 // works often costs the most.
@@ -6496,7 +6609,7 @@ function settingsSection(section){
   if(section==="backups"&&open)loadBackups();
   if(section==="notifications"&&open)loadPush();
   if(section==="computers"&&open)loadFleet(true);
-  if(section==="agents"&&open){loadLeftovers();loadUpkeep()}
+  if(section==="agents"&&open){loadLeftovers();loadUpkeep();loadVault()}
   hubDeckRow();
   if(section==="models"&&open){refreshLMModels();refreshLocalSetup(changed)}else clearTimeout(localPollTimer);
   for(const b of document.querySelectorAll(".hub-nav button")){
@@ -6529,7 +6642,7 @@ async function openSettings(section="agents"){
   renderHub();
   if(hubSection==="models")refreshLocalSetup(true);
   // Push and backup state feed the getting-started card and the section dots.
-  await Promise.allSettled([loadDeckSettings(),loadPush(),loadBackups(),ensureWindows(true),...(hubSection==="agents"?[loadLeftovers(),loadUpkeep()]:[]),(async()=>{const data=await api("/api/project_directory");syncField($("project_directory"),data.directory)})(),refreshLMModels(),loadIntegrations(),checkGithubFoot(),(async()=>{const data=await api("/api/locales");$("ui_language").replaceChildren(...data.languages.map(x=>{const o=el("option","",x.name);o.value=x.code;return o}));$("ui_language").value=I18N.language})()]);
+  await Promise.allSettled([loadDeckSettings(),loadPush(),loadBackups(),ensureWindows(true),...(hubSection==="agents"?[loadLeftovers(),loadUpkeep(),loadVault()]:[]),(async()=>{const data=await api("/api/project_directory");syncField($("project_directory"),data.directory)})(),refreshLMModels(),loadIntegrations(),checkGithubFoot(),(async()=>{const data=await api("/api/locales");$("ui_language").replaceChildren(...data.languages.map(x=>{const o=el("option","",x.name);o.value=x.code;return o}));$("ui_language").value=I18N.language})()]);
   if(!$("settings_dlg").open)return;  // Closed while loading (e.g. an agent sign-in started).
   syncWindowsDirectoryField();hubDeckRow();
   renderHub();
