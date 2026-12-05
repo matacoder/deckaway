@@ -2,6 +2,12 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.17
+
+- Agent skills across computers (Settings → Agents → Agent skills): which of your own skills each computer has, and whether it matches the shared copy. "Share from …" keeps a skill as the shared copy on the server (`~/.config/cc-panel/shared-skills.json`, up to 256 KB), "Install everywhere" or a computer's chip installs it for every agent there. The settings files a skill names under `~/.config` (such as `~/.config/beszel/env`) travel with it, server to server, never through the page. What an install replaces goes to `~/.config/cc-panel/skill-trash`; nothing is deleted. DeckAway's own `deck-*` skills are not listed.
+- Secrets for agents now list every computer: which has each name, and "To all computers" copies a value to those that lack it (server to server).
+- The encrypted backups now carry the secrets (`vault.json`) and the shared skills.
+
 ## 2.3.16
 
 - Secrets for agents: each computer keeps named values (Settings → Agents → Secrets; names are shown, values never). An agent uses them by name, in one command's environment or a project's `.env` (0600), without the value entering its conversation (`integrations/vault.py`, taught by the new `deck-swarm` skill and the session note).

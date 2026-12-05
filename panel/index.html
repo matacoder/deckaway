@@ -859,6 +859,16 @@ body.resizing iframe{pointer-events:none}
 .vault-row{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--bd)}
 .vault-row code{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--fg)}
 .vault-when{color:var(--mut);font-size:12px}
+.vault-item{padding:4px 0 8px;border-bottom:1px solid var(--bd)}
+.vault-item .vault-row{border-bottom:0}
+.skill-row{display:flex;flex-direction:column;gap:6px;padding:10px 0;border-bottom:1px solid var(--bd)}
+.skill-head{display:flex;flex-direction:column;gap:2px}
+.skill-head code{color:var(--fg);font-weight:600}
+.skill-where{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.skill-chip{font:inherit;font-size:12px;line-height:1.4;padding:3px 10px;min-height:0;border-radius:var(--r-xl);border:1px solid var(--bd);color:var(--mut);background:transparent}
+.skill-chip.same{color:var(--ok);border-color:currentColor}
+.skill-chip.other{color:var(--warn)}
+button.skill-chip{cursor:pointer}
 .vault-add button{margin-top:10px}
 .dec-field textarea{flex:1;min-width:0;min-height:var(--tap);resize:none;padding:10px;border:1px solid var(--bd);border-radius:var(--r);background:var(--bg);color:var(--fg);font-size:16px;line-height:1.4;font-family:inherit}
 .dec-mic{flex:none;display:grid;place-items:center;width:var(--tap);height:var(--tap);border:1px solid var(--bd);border-radius:50%;color:var(--fg2)}
@@ -1708,6 +1718,11 @@ body.board-dragging .tile-grip{cursor:grabbing}
           <label for="vault_value">Значение</label><input id="vault_value" type="password" autocomplete="off">
           <button type="submit" class="btn-secondary">Сохранить</button>
         </form>
+      </div>
+      <div class="hub-card" data-card="skills">
+        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-layers"/></svg></span><div class="card-main"><h4>Скиллы агентов</h4><p id="skills_status" class="card-status" role="status"></p></div></div>
+        <p class="hint">Ваши скиллы на каждом компьютере. Общая копия хранится на этом сервере и в зашифрованных бэкапах; её можно поставить на любой компьютер вместе с файлами ключей, которые скилл читает из ~/.config.</p>
+        <div id="skills_list"></div>
       </div>
       <form id="kimi_dlg" class="hub-card editor" hidden onsubmit="event.preventDefault();saveKimi()">
         <h4>Ключ и модель Kimi</h4>
@@ -4756,25 +4771,49 @@ function vaultNames(deck,now=false){
   return asked;
 }
 
-// Settings: the names on the computer chosen in the page.
+// Settings: the names on every computer, the one chosen in the page first; a name can be copied to the others.
 async function loadVault(){
   const list=$("vault_list");if(!list)return;
   try{
     const data=await api("/api/vault");
     vault.names.set(selectedDeck||"",(data.names||[]).map(item=>item.name));vault.at.set(selectedDeck||"",Date.now());
-    renderVault(data.names||[]);$("vault_status").textContent="";
+    const others=decisionDecks().filter(deck=>deck!==(selectedDeck||""));
+    const held=new Map(await Promise.all(others.map(async deck=>[deck,await vaultNames(deck,true)])));
+    renderVault(data.names||[],held);$("vault_status").textContent="";
   }catch(e){if(e.message!==STALE)$("vault_status").textContent=e.message}
 }
-function renderVault(names){
-  const list=$("vault_list");
-  if(!names.length){list.replaceChildren(el("p","hint",tr("Секретов на этом компьютере пока нет.")));return}
-  list.replaceChildren(...names.map(item=>{
-    const remove=el("button","btn-secondary",tr("Удалить"));remove.type="button";
-    remove.setAttribute("aria-label",tr("Удалить секрет {0}",[item.name]));
-    remove.onclick=()=>removeSecret(item.name);
-    const when=item.updated?new Date(item.updated*1000).toLocaleDateString(I18N.language):"";
-    return el("div","vault-row",el("code","",item.name),el("span","vault-when",when),remove);
+function renderVault(names,held=new Map()){
+  const list=$("vault_list"),here=selectedDeck||"";
+  const all=[...new Set([...names.map(item=>item.name),...[...held.values()].flat()])].sort();
+  if(!all.length){list.replaceChildren(el("p","hint",tr("Секретов на этом компьютере пока нет.")));return}
+  const updated=new Map(names.map(item=>[item.name,item.updated]));
+  list.replaceChildren(...all.map(name=>{
+    const holders=[...(updated.has(name)?[here]:[]),...[...held].filter(([,list])=>list.includes(name)).map(([deck])=>deck)];
+    const missing=[here,...held.keys()].filter(deck=>!holders.includes(deck));
+    const where=el("div","skill-where",...[here,...held.keys()].map(deck=>
+      el("span","skill-chip "+(holders.includes(deck)?"same":"missing"),`${decisionDeckName(deck)||tr("этого сервера")} ${holders.includes(deck)?"✓":"—"}`)));
+    const when=updated.get(name)?new Date(updated.get(name)*1000).toLocaleDateString(I18N.language):"";
+    const row=el("div","vault-row",el("code","",name),el("span","vault-when",when));
+    if(missing.length){
+      const copy=el("button","btn-secondary",tr("На все компьютеры"));copy.type="button";
+      copy.onclick=()=>copySecret(name,holders[0],missing);row.append(copy);
+    }
+    if(updated.has(name)){
+      const remove=el("button","btn-secondary",tr("Удалить"));remove.type="button";
+      remove.setAttribute("aria-label",tr("Удалить секрет {0}",[name]));
+      remove.onclick=()=>removeSecret(name);row.append(remove);
+    }
+    return el("div","vault-item",row,where);
   }));
+}
+async function copySecret(name,source,decks){
+  try{
+    const {done}=await gatewayApi("/api/vault_copy",{name,source,decks});
+    const failed=Object.entries(done||{}).filter(([,r])=>r!=="ok");
+    if(failed.length)toast(failed.map(([deck,r])=>`${decisionDeckName(deck)||tr("этого сервера")}: ${r}`).join("; "));
+    else toast(tr("Секрет {0} скопирован",[name]),"success");
+  }catch(e){if(e.message!==STALE)toast(e.message)}
+  finally{for(const deck of decks)vault.at.delete(deck);loadVault()}
 }
 async function saveSecret(){
   const name=$("vault_name").value.trim(),value=$("vault_value").value;
@@ -4783,12 +4822,12 @@ async function saveSecret(){
   try{
     const data=await api("/api/vault_set",{name,value});
     $("vault_name").value="";$("vault_value").value="";
-    renderVault(data.names||[]);toast(tr("Секрет {0} сохранён",[name]),"success");
+    toast(tr("Секрет {0} сохранён",[name]),"success");loadVault();
   }catch(e){if(e.message!==STALE)toast(e.message)}
 }
 async function removeSecret(name){
   if(!await confirmAction(tr("Удалить секрет {0}?",[name]),{text:tr("Агенты на этом компьютере больше не смогут его взять."),confirm:tr("Удалить")}))return;
-  try{renderVault((await api("/api/vault_remove",{name})).names||[])}
+  try{await api("/api/vault_remove",{name});loadVault()}
   catch(e){if(e.message!==STALE)toast(e.message)}
 }
 
@@ -4828,6 +4867,110 @@ async function grantSecret(item,{source="",value=""}){
 }
 
 if(typeof module!=="undefined")module.exports={secretName};
+// The owner's agent skills on every computer (integrations/skill_share.py): which computer has which, one shared
+// copy kept on the gateway, and installing it anywhere together with the settings files holding its keys. The page
+// sees names, hashes and paths only; contents go computer to computer through the gateway.
+const skillsView={shared:[],decks:new Map(),busy:false};
+
+async function loadSkills(){
+  const list=$("skills_list");if(!list)return;
+  const decks=decisionDecks();
+  const [shared,...each]=await Promise.allSettled([gatewayApi("/api/skills_shared"),
+    ...decks.map(deck=>gatewayApi(instancePath(deck,"/api/skills")))]);
+  skillsView.shared=shared.status==="fulfilled"?shared.value.skills||[]:[];
+  skillsView.decks=new Map(decks.map((deck,i)=>[deck,each[i].status==="fulfilled"?each[i].value.skills||[]:null]));
+  renderSkills();
+}
+
+// One row per skill name: the shared copy first, then each computer's own; DeckAway's own skills are left out.
+function skillRows(){
+  const rows=new Map();
+  const row=name=>rows.get(name)||rows.set(name,{name,shared:null,on:new Map(),description:"",settings:[]}).get(name);
+  for(const item of skillsView.shared)Object.assign(row(item.name),{shared:item,description:item.description,settings:item.settings});
+  for(const [deck,items] of skillsView.decks)for(const item of items||[]){
+    if(item.bundled)continue;
+    const r=row(item.name);r.on.set(deck,item);
+    if(!r.description)r.description=item.description||"";
+    if(!r.settings.length)r.settings=item.settings||[];
+  }
+  return [...rows.values()].sort((a,b)=>a.name.localeCompare(b.name));
+}
+const skillHash=item=>(item.hashes||[])[0]||"";
+const deckLabel=deck=>decisionDeckName(deck)||tr("этого сервера");
+
+function skillState(row,deck){
+  const item=row.on.get(deck);
+  if(!item)return "missing";
+  if(item.error)return "error";
+  return !row.shared||skillHash(item)===row.shared.hash?"same":"other";
+}
+
+function renderSkills(){
+  const list=$("skills_list"),rows=skillRows();
+  const offline=[...skillsView.decks].filter(([,items])=>items===null).map(([deck])=>deckLabel(deck));
+  $("skills_status").textContent=offline.length?tr("Не ответили: {0}",[offline.join(", ")]):"";
+  if(!rows.length){list.replaceChildren(el("p","hint",tr("Своих скиллов на компьютерах пока нет.")));return}
+  list.replaceChildren(...rows.map(skillRow));
+}
+
+function skillRow(row){
+  const where=el("div","skill-where");
+  where.append(el("span","skill-chip "+(row.shared?"same":"missing"),row.shared?tr("Общий"):tr("Не общий")));
+  for(const [deck,items] of skillsView.decks){
+    if(items===null)continue;
+    const state=skillState(row,deck),mark={same:"✓",other:"≠",missing:"—",error:"!"}[state];
+    const chip=el(row.shared&&state!=="same"?"button":"span","skill-chip "+state,`${deckLabel(deck)} ${mark}`);
+    if(chip.tagName==="BUTTON"){chip.type="button";chip.title=tr("Поставить общий на {0}",[deckLabel(deck)]);chip.onclick=()=>installSkill(row,[deck])}
+    else if(state==="error")chip.title=row.on.get(deck).error;
+    where.append(chip);
+  }
+  const box=el("div","skill-row",el("div","skill-head",el("code","",row.name),el("span","hint",row.description)),where);
+  if(row.settings.length)box.append(el("p","hint",tr("Файлы с ключами: {0}",[row.settings.map(p=>"~/"+p).join(", ")])));
+  box.append(skillButtons(row));
+  return box;
+}
+
+function skillButtons(row){
+  const actions=el("div","dec-options"),button=(text,run)=>{const b=el("button","dec-option",text);b.type="button";b.onclick=run;actions.append(b)};
+  const holders=[...row.on].filter(([,item])=>!item.error&&(!row.shared||skillHash(item)!==row.shared.hash)).map(([deck])=>deck);
+  for(const deck of holders)button(row.shared?tr("Обновить общий с {0}",[deckLabel(deck)]):tr("Сделать общим с {0}",[deckLabel(deck)]),()=>shareSkill(row,deck));
+  if(row.shared){
+    const missing=[...skillsView.decks].filter(([deck,items])=>items!==null&&skillState(row,deck)!=="same").map(([deck])=>deck);
+    if(missing.length)button(tr("Поставить на все"),()=>installSkill(row,missing));
+    button(tr("Убрать из общих"),()=>forgetSkill(row));
+  }
+  return actions;
+}
+
+async function skillAction(run){
+  if(skillsView.busy)return;
+  skillsView.busy=true;
+  try{await run()}catch(e){if(e.message!==STALE)toast(e.message)}
+  finally{skillsView.busy=false;loadSkills()}
+}
+function shareSkill(row,deck){
+  return skillAction(async()=>{
+    await gatewayApi("/api/skills_share",{deck,name:row.name,from:deckLabel(deck)});
+    toast(tr("Скилл {0} теперь общий",[row.name]),"success");
+  });
+}
+async function installSkill(row,decks){
+  const replaced=decks.filter(deck=>skillState(row,deck)==="other").map(deckLabel);
+  const text=tr("Скилл ставится всем агентам на компьютере вместе с файлами ключей. Заменённое уходит в ~/.config/cc-panel/skill-trash, ничего не удаляется.");
+  if(replaced.length&&!await confirmAction(tr("Заменить {0} на {1}?",[row.name,replaced.join(", ")]),{text,confirm:tr("Заменить")}))return;
+  return skillAction(async()=>{
+    const {done}=await gatewayApi("/api/skills_install",{name:row.name,decks});
+    const failed=Object.entries(done||{}).filter(([,r])=>r.error);
+    if(failed.length)toast(failed.map(([deck,r])=>`${deckLabel(deck)}: ${r.error}`).join("; "));
+    else toast(tr("Скилл {0} поставлен: {1}",[row.name,decks.map(deckLabel).join(", ")]),"success");
+  });
+}
+async function forgetSkill(row){
+  if(!await confirmAction(tr("Убрать {0} из общих?",[row.name]),{text:tr("На компьютерах он останется; общая копия и её место в бэкапе удаляются."),confirm:tr("Убрать")}))return;
+  return skillAction(()=>gatewayApi("/api/skills_forget",{name:row.name}));
+}
+
+if(typeof module!=="undefined")module.exports={skillRows,skillsView};
 // Tokens a session spent today, and how long it has lived, on its computer (integrations/spend.py), at the right of its row in the list.
 // Cache reads are most of it: an agent rereads its whole context on every step, so a long conversation that
 // works often costs the most.
@@ -6609,7 +6752,7 @@ function settingsSection(section){
   if(section==="backups"&&open)loadBackups();
   if(section==="notifications"&&open)loadPush();
   if(section==="computers"&&open)loadFleet(true);
-  if(section==="agents"&&open){loadLeftovers();loadUpkeep();loadVault()}
+  if(section==="agents"&&open){loadLeftovers();loadUpkeep();loadVault();loadSkills()}
   hubDeckRow();
   if(section==="models"&&open){refreshLMModels();refreshLocalSetup(changed)}else clearTimeout(localPollTimer);
   for(const b of document.querySelectorAll(".hub-nav button")){
@@ -6642,7 +6785,7 @@ async function openSettings(section="agents"){
   renderHub();
   if(hubSection==="models")refreshLocalSetup(true);
   // Push and backup state feed the getting-started card and the section dots.
-  await Promise.allSettled([loadDeckSettings(),loadPush(),loadBackups(),ensureWindows(true),...(hubSection==="agents"?[loadLeftovers(),loadUpkeep(),loadVault()]:[]),(async()=>{const data=await api("/api/project_directory");syncField($("project_directory"),data.directory)})(),refreshLMModels(),loadIntegrations(),checkGithubFoot(),(async()=>{const data=await api("/api/locales");$("ui_language").replaceChildren(...data.languages.map(x=>{const o=el("option","",x.name);o.value=x.code;return o}));$("ui_language").value=I18N.language})()]);
+  await Promise.allSettled([loadDeckSettings(),loadPush(),loadBackups(),ensureWindows(true),...(hubSection==="agents"?[loadLeftovers(),loadUpkeep(),loadVault(),loadSkills()]:[]),(async()=>{const data=await api("/api/project_directory");syncField($("project_directory"),data.directory)})(),refreshLMModels(),loadIntegrations(),checkGithubFoot(),(async()=>{const data=await api("/api/locales");$("ui_language").replaceChildren(...data.languages.map(x=>{const o=el("option","",x.name);o.value=x.code;return o}));$("ui_language").value=I18N.language})()]);
   if(!$("settings_dlg").open)return;  // Closed while loading (e.g. an agent sign-in started).
   syncWindowsDirectoryField();hubDeckRow();
   renderHub();

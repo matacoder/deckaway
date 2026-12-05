@@ -40,6 +40,8 @@ FILES = {
     'deck/lmstudio.json': '.config/cc-panel/integrations/lmstudio.json',
     'deck/decks.json': '.config/cc-panel/integrations/decks.json',
     'deck/kimi-config.toml': '.config/cc-panel/kimi-native/config.toml',
+    'deck/vault.json': '.config/cc-panel/vault.json',
+    'deck/shared-skills.json': '.config/cc-panel/shared-skills.json',
     'agents/claude-credentials.json': '.claude/.credentials.json',
     'agents/codex-auth.json': '.codex/auth.json',
     'agents/gh-hosts.yml': '.config/gh/hosts.yml',

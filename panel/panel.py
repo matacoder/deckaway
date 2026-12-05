@@ -1710,6 +1710,71 @@ def vault_grant(d):
     return vault_fill(fill) if not target else remote_json(target, "/api/vault_fill", fill)
 
 
+def vault_copy(d):
+    """A secret from one computer to others the owner chose, panel to panel through this gateway."""
+    name, source = d.get("name"), d.get("source") or ""
+    targets = d.get("decks")
+    if not isinstance(targets, list) or not targets or len(targets) > 32:
+        raise ValueError("decks: a list of computers")
+    names = [name]
+    value = (vault_take({"names": names}) if not source else remote_json(source, "/api/vault_take", {"names": names}))[
+        "values"][name]
+    done = {}
+    for target in targets:
+        try:
+            if target:
+                remote_json(target, "/api/vault_set", {"name": name, "value": value})
+            else:
+                vault_service().set(name, value)
+            done[target] = "ok"
+        except (ValueError, OSError) as error:
+            done[target] = str(error)[:200]
+    return {"done": done}
+
+
+def skill_home():
+    from pathlib import Path
+    return Path(os.path.expanduser("~"))
+
+
+def skill_store():
+    from integrations.skill_share import Store
+    return Store(skill_home())
+
+
+def skill_take(d):
+    """A skill with its settings files for the gateway; refused through the page proxy."""
+    from integrations import skill_share
+    return skill_share.take(skill_home(), d.get("name"))
+
+
+def skill_put(d):
+    from integrations import skill_share
+    return skill_share.put(skill_home(), d.get("name"), d.get("entry"))
+
+
+def skills_share(d):
+    """Keep a computer's skill (with its settings files) as the shared copy on this gateway."""
+    deck, name = d.get("deck") or "", d.get("name")
+    entry = skill_take(d) if not deck else remote_json(deck, "/api/skill_take", {"name": name})
+    return {"shared": skill_store().keep(name, entry, d.get("from") or "")}
+
+
+def skills_install(d):
+    """Put the shared copy on computers the owner chose."""
+    entry, done = skill_store().get(d.get("name")), {}
+    decks = d.get("decks")
+    if not isinstance(decks, list) or not decks or len(decks) > 32:
+        raise ValueError("decks: a list of computers")
+    for deck in decks:
+        try:
+            done[deck] = (skill_put({"name": d.get("name"), "entry": entry}) if not deck else
+                          remote_json(deck, "/api/skill_put", {"name": d.get("name"), "entry": entry}, timeout=40))
+        except (ValueError, OSError) as error:
+            done[deck] = {"error": str(error)[:200]}
+    return {"done": done}
+
+
 def redeliver_decisions():
     """Answers whose prompt was claimed but not confirmed queued when the panel stopped."""
     sessions = {s["name"]: s["created"] for s in list_sessions()}
@@ -3834,7 +3899,10 @@ ACTIONS.update(file_save=action_file_save, file_mkdir=action_file_mkdir, open_fo
                decisions_send=send_decisions,
                vault_set=lambda d: vault_service().set(d.get('name'), d.get('value')),
                vault_remove=lambda d: vault_service().remove(d.get('name')),
-               vault_take=vault_take, vault_fill=vault_fill, vault_grant=vault_grant,
+               vault_take=vault_take, vault_fill=vault_fill, vault_grant=vault_grant, vault_copy=vault_copy,
+               skill_take=skill_take, skill_put=skill_put,
+               skills_share=skills_share, skills_install=skills_install,
+               skills_forget=lambda d: {"shared": skill_store().forget(d.get("name"))},
                backup_setup=lambda d: backup_service().setup(d.get('code') or None),
                backup_now=action_backup_now,
                backup_run=lambda d: {'report': run_backups()},
@@ -4380,6 +4448,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, session_conversation(name))
             except (OSError, ValueError) as error:
                 return self.send_json(500, {"error": f"Не удалось прочитать разговор сессии: {type(error).__name__}"})
+        if parsed.path in ("/api/skills", "/api/skills_shared"):
+            from integrations import skill_share
+            try:
+                if parsed.path == "/api/skills":
+                    return self.send_json(200, {"skills": skill_share.installed(skill_home())})
+                return self.send_json(200, {"skills": skill_store().list()})
+            except (ValueError, OSError) as error:
+                return self.send_json(400, {"error": f"Не удалось прочитать скиллы: {type(error).__name__}"})
         if parsed.path == "/api/vault":
             try:
                 return self.send_json(200, {"names": vault_service().names()})
@@ -4639,7 +4715,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.command != 'GET' or not path.startswith('/t/'):
                     raise ValueError('Only terminal WebSocket upgrades are supported')
                 return self.proxy_remote_terminal(identity, path)
-            if urlsplit(path).path == '/api/vault_take':
+            if urlsplit(path).path in ('/api/vault_take', '/api/skill_take'):
                 # Values go computer to computer through the gateway itself (`vault_grant`), never to a page.
                 raise ValueError('Secret values are not passed to the page')
             if self.command == 'GET' and urlsplit(path).path == '/api/screen_stream':

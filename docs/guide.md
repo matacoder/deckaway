@@ -384,6 +384,17 @@ A value the computer lacks is asked for in **Questions**: the card names the sec
 offers **Take from** each computer that has it (DeckAway copies it computer to computer, never through the
 page) or a field to paste it. **Don't give** closes the request. The agent gets a message once it is there.
 Values live in `~/.config/cc-panel/vault.json` (private) on each computer. No agent gets SSH access for this.
+The list shows every computer: which ones have each name, and **To all computers** copies a value to the rest.
+
+## Agent skills across computers
+
+**Settings → Agents → Agent skills** lists your own skills (not DeckAway's `deck-*`) on every computer, with a
+mark per computer: ✓ the same as the shared copy, ≠ another version, — missing. **Share from …** keeps a skill as
+the shared copy on the server; **Install everywhere** or a computer's mark installs it for every agent there
+(Claude, Codex, Antigravity). The settings files a skill names under `~/.config` (for example
+`~/.config/beszel/env` with its password) travel with it, computer to computer, never through the page. A
+replaced folder or settings file is moved to `~/.config/cc-panel/skill-trash`. The shared copy (up to 256 KB) and
+every computer's secrets are in the encrypted backups.
 
 ## Notifications
 

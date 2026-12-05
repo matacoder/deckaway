@@ -38,4 +38,8 @@ task; say what stays undone. An answer in words (from Telegram) without the valu
 - A value you saw by accident (tool output, a file) is not to be repeated: refer to it by name.
 - Other computers are reached only through DeckAway. Do not look for SSH keys or copy files between machines to
   get a secret.
+- A skill the owner uses on another computer is installed here by the owner, not by you: Settings → Agents →
+  Agent skills shares a skill and installs it on any computer together with the settings files it reads from
+  `~/.config/` (e.g. `~/.config/beszel/env`). If a skill or its settings file is missing here, say so and ask
+  the owner to install it from there; do not recreate a settings file by hand with guessed values.
 - Local models on other computers: the `deck-models` skill. Questions for the owner: `decisions.py` (the note).

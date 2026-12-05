@@ -17,25 +17,49 @@ function vaultNames(deck,now=false){
   return asked;
 }
 
-// Settings: the names on the computer chosen in the page.
+// Settings: the names on every computer, the one chosen in the page first; a name can be copied to the others.
 async function loadVault(){
   const list=$("vault_list");if(!list)return;
   try{
     const data=await api("/api/vault");
     vault.names.set(selectedDeck||"",(data.names||[]).map(item=>item.name));vault.at.set(selectedDeck||"",Date.now());
-    renderVault(data.names||[]);$("vault_status").textContent="";
+    const others=decisionDecks().filter(deck=>deck!==(selectedDeck||""));
+    const held=new Map(await Promise.all(others.map(async deck=>[deck,await vaultNames(deck,true)])));
+    renderVault(data.names||[],held);$("vault_status").textContent="";
   }catch(e){if(e.message!==STALE)$("vault_status").textContent=e.message}
 }
-function renderVault(names){
-  const list=$("vault_list");
-  if(!names.length){list.replaceChildren(el("p","hint",tr("Секретов на этом компьютере пока нет.")));return}
-  list.replaceChildren(...names.map(item=>{
-    const remove=el("button","btn-secondary",tr("Удалить"));remove.type="button";
-    remove.setAttribute("aria-label",tr("Удалить секрет {0}",[item.name]));
-    remove.onclick=()=>removeSecret(item.name);
-    const when=item.updated?new Date(item.updated*1000).toLocaleDateString(I18N.language):"";
-    return el("div","vault-row",el("code","",item.name),el("span","vault-when",when),remove);
+function renderVault(names,held=new Map()){
+  const list=$("vault_list"),here=selectedDeck||"";
+  const all=[...new Set([...names.map(item=>item.name),...[...held.values()].flat()])].sort();
+  if(!all.length){list.replaceChildren(el("p","hint",tr("Секретов на этом компьютере пока нет.")));return}
+  const updated=new Map(names.map(item=>[item.name,item.updated]));
+  list.replaceChildren(...all.map(name=>{
+    const holders=[...(updated.has(name)?[here]:[]),...[...held].filter(([,list])=>list.includes(name)).map(([deck])=>deck)];
+    const missing=[here,...held.keys()].filter(deck=>!holders.includes(deck));
+    const where=el("div","skill-where",...[here,...held.keys()].map(deck=>
+      el("span","skill-chip "+(holders.includes(deck)?"same":"missing"),`${decisionDeckName(deck)||tr("этого сервера")} ${holders.includes(deck)?"✓":"—"}`)));
+    const when=updated.get(name)?new Date(updated.get(name)*1000).toLocaleDateString(I18N.language):"";
+    const row=el("div","vault-row",el("code","",name),el("span","vault-when",when));
+    if(missing.length){
+      const copy=el("button","btn-secondary",tr("На все компьютеры"));copy.type="button";
+      copy.onclick=()=>copySecret(name,holders[0],missing);row.append(copy);
+    }
+    if(updated.has(name)){
+      const remove=el("button","btn-secondary",tr("Удалить"));remove.type="button";
+      remove.setAttribute("aria-label",tr("Удалить секрет {0}",[name]));
+      remove.onclick=()=>removeSecret(name);row.append(remove);
+    }
+    return el("div","vault-item",row,where);
   }));
+}
+async function copySecret(name,source,decks){
+  try{
+    const {done}=await gatewayApi("/api/vault_copy",{name,source,decks});
+    const failed=Object.entries(done||{}).filter(([,r])=>r!=="ok");
+    if(failed.length)toast(failed.map(([deck,r])=>`${decisionDeckName(deck)||tr("этого сервера")}: ${r}`).join("; "));
+    else toast(tr("Секрет {0} скопирован",[name]),"success");
+  }catch(e){if(e.message!==STALE)toast(e.message)}
+  finally{for(const deck of decks)vault.at.delete(deck);loadVault()}
 }
 async function saveSecret(){
   const name=$("vault_name").value.trim(),value=$("vault_value").value;
@@ -44,12 +68,12 @@ async function saveSecret(){
   try{
     const data=await api("/api/vault_set",{name,value});
     $("vault_name").value="";$("vault_value").value="";
-    renderVault(data.names||[]);toast(tr("Секрет {0} сохранён",[name]),"success");
+    toast(tr("Секрет {0} сохранён",[name]),"success");loadVault();
   }catch(e){if(e.message!==STALE)toast(e.message)}
 }
 async function removeSecret(name){
   if(!await confirmAction(tr("Удалить секрет {0}?",[name]),{text:tr("Агенты на этом компьютере больше не смогут его взять."),confirm:tr("Удалить")}))return;
-  try{renderVault((await api("/api/vault_remove",{name})).names||[])}
+  try{await api("/api/vault_remove",{name});loadVault()}
   catch(e){if(e.message!==STALE)toast(e.message)}
 }
 

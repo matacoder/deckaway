@@ -334,6 +334,11 @@ __PANEL_STYLE__</style></head><body>
           <button type="submit" class="btn-secondary">Сохранить</button>
         </form>
       </div>
+      <div class="hub-card" data-card="skills">
+        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-layers"/></svg></span><div class="card-main"><h4>Скиллы агентов</h4><p id="skills_status" class="card-status" role="status"></p></div></div>
+        <p class="hint">Ваши скиллы на каждом компьютере. Общая копия хранится на этом сервере и в зашифрованных бэкапах; её можно поставить на любой компьютер вместе с файлами ключей, которые скилл читает из ~/.config.</p>
+        <div id="skills_list"></div>
+      </div>
       <form id="kimi_dlg" class="hub-card editor" hidden onsubmit="event.preventDefault();saveKimi()">
         <h4>Ключ и модель Kimi</h4>
         <p id="kimi_state" class="card-status" role="status"></p>

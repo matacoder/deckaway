@@ -16,8 +16,15 @@ Agents on one computer sometimes need what another computer has: API keys, `.env
 - One approval per request; no standing "share with all computers" rule yet. Add one only when asking gets tedious.
 - Skill `deck-swarm` teaches the commands; the session note names the exact `vault.py`.
 
+- Skills (2.3.17): each computer lists its own skills (`deck-*` aside); one shared copy lives on the gateway
+  (`shared-skills.json`, 0600, at most 256 KB because the encrypted backups carry it). A skill's keys usually sit in
+  a settings file it names under `~/.config/` (`$HOME/.config/x/env`, `Path.home() / ".config/x/env"`); those
+  files travel with it. Contents move only gateway to computer (`skill_take` is refused through the page proxy).
+  An install covers every agent's skills folder; what it replaces goes to `skill-trash`, never deleted.
+- Secrets (2.3.17): the Settings list shows every computer; `vault_copy` copies a name to the computers chosen.
+- Backups carry `vault.json` and `shared-skills.json` (encrypted like the rest).
+
 ## Next
 
-- Skills: list each computer's agent skills in Settings, "copy to…", `deck-skills pull NAME --from COMPUTER`; files
-  only, never run, a folder without our marker is never overwritten.
 - A standing rule per name (which computers may receive it without asking), with a log of who took what.
+- Agents asking for a shared skill themselves (a decision like `secret.<NAME>`), if the owner wants it.

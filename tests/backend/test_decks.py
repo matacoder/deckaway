@@ -210,6 +210,15 @@ class RemoteDeckTests(PanelCase):
         self.assertEqual(handler.send_json.call_args.args[0],403)
         service.request.assert_not_called()
 
+    def test_secret_values_and_skill_contents_never_go_to_the_page_through_the_proxy(self):
+        service=self.enterContext(patch.object(self.panel,'remote_decks'))
+        for action in ('vault_take','skill_take'):
+            handler=self.handler('POST');handler.path='/deck/'+ID+'/api/'+action
+            handler.headers.update({'Content-Type':'application/json','Content-Length':'2'});handler.rfile=io.BytesIO(b'{}')
+            handler.post_request()
+            self.assertGreaterEqual(handler.send_json.call_args.args[0],400)
+        service.request.assert_not_called()
+
     def test_a_computer_gets_a_few_requests_at_a_time_and_a_packed_page_comes_back_plain(self):
         import gzip as gz
         import threading

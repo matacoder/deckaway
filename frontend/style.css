@@ -845,6 +845,16 @@ body.resizing iframe{pointer-events:none}
 .vault-row{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--bd)}
 .vault-row code{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--fg)}
 .vault-when{color:var(--mut);font-size:12px}
+.vault-item{padding:4px 0 8px;border-bottom:1px solid var(--bd)}
+.vault-item .vault-row{border-bottom:0}
+.skill-row{display:flex;flex-direction:column;gap:6px;padding:10px 0;border-bottom:1px solid var(--bd)}
+.skill-head{display:flex;flex-direction:column;gap:2px}
+.skill-head code{color:var(--fg);font-weight:600}
+.skill-where{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.skill-chip{font:inherit;font-size:12px;line-height:1.4;padding:3px 10px;min-height:0;border-radius:var(--r-xl);border:1px solid var(--bd);color:var(--mut);background:transparent}
+.skill-chip.same{color:var(--ok);border-color:currentColor}
+.skill-chip.other{color:var(--warn)}
+button.skill-chip{cursor:pointer}
 .vault-add button{margin-top:10px}
 .dec-field textarea{flex:1;min-width:0;min-height:var(--tap);resize:none;padding:10px;border:1px solid var(--bd);border-radius:var(--r);background:var(--bg);color:var(--fg);font-size:16px;line-height:1.4;font-family:inherit}
 .dec-mic{flex:none;display:grid;place-items:center;width:var(--tap);height:var(--tap);border:1px solid var(--bd);border-radius:50%;color:var(--fg2)}
