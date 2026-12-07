@@ -386,6 +386,13 @@ page) or a field to paste it. **Don't give** closes the request. The agent gets 
 Values live in `~/.config/cc-panel/vault.json` (private) on each computer. No agent gets SSH access for this.
 The list shows every computer: which ones have each name, and **To all computers** copies a value to the rest.
 
+## Limits for agents
+
+Agents can plan their day by limits themselves: the `deck-limits` skill (installed with DeckAway) asks this
+computer's panel what is left of Claude Code, Codex, Antigravity (Gemini) and Kimi, what should be left at the end
+of the limit's current day, the spare or the overspend, which to spend first, and which local models are free to
+use. The panel answers from the limits it already shows, so asking costs no requests to the services.
+
 ## Agent skills across computers
 
 **Settings → Agents → Agent skills** lists your own skills (not DeckAway's `deck-*`) on every computer, with a

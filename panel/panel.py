@@ -214,9 +214,19 @@ def model_service():
             profiles = LMStudio(directory)
             relay = Relay(directory, profiles, claim=model_request,
                                  open_remote=lambda *args, **kwargs: remote_decks.open_model(*args, **kwargs),
-                                 worker_profiles=worker_profiles, worker_resolve=worker_resolve)
+                                 worker_profiles=worker_profiles, worker_resolve=worker_resolve, limits=agent_limits)
             _lmstudio, _model_relay = profiles, relay
     return _lmstudio
+
+
+def agent_limits():
+    """The day's plan over this computer's subscriptions and local models, from the cached limits the page uses."""
+    from integrations import limits_plan
+    try:
+        local = _model_relay.workers.list()['models'] if _model_relay and _model_relay.workers else []
+    except (ValueError, OSError):
+        local = []
+    return {'computer': network_settings.get()['name'] or socket.gethostname(), **limits_plan.plan(usage(), local)}
 
 
 def local_model_platform():

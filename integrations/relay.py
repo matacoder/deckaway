@@ -231,8 +231,9 @@ class LoopbackHTTPServer(ThreadingHTTPServer):
 
 class Relay:
     def __init__(self, directory, profiles, claim=lambda profile: nullcontext(), open_remote=None,
-                 worker_profiles=None, worker_resolve=None):
+                 worker_profiles=None, worker_resolve=None, limits=None):
         self.directory, self.profiles = Path(directory), profiles
+        self.limits = limits  # The day's plan over the owner's subscriptions, for the deck-limits skill.
         self.claim, self.open_remote = claim, open_remote
         self.bindings = Bindings(directory)
         self.config = self.directory / 'model-relay.json'
@@ -428,6 +429,13 @@ class Relay:
                         return None
 
                 def do_GET(self):
+                    if self.path == '/limits' and relay.limits is not None:
+                        if not self.relay_authorized():
+                            return self.error(401, 'Model relay authentication required')
+                        try:
+                            return self.reply(relay.limits())
+                        except (ValueError, OSError):
+                            return self.error(503, 'Limits are unavailable')
                     if self.path == '/workers' and relay.workers is not None:
                         if not self.relay_authorized():
                             return self.error(401, 'Model relay authentication required')

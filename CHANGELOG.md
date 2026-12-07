@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.19
+
+- New agent skill `deck-limits`: an agent asks this computer's DeckAway how much of Claude Code, Codex, Antigravity (Gemini) and Kimi is left, the plan for the day (what should be left when the window's current day ends, as on the page), the spare or the overspend with an explanation, which to spend first and which to save, and the local models that cost no subscription. DeckAway answers from the limits it already keeps (no extra calls to the services), over the private local relay `deck-local` uses (`GET /limits`).
+
 ## 2.3.18
 
 - Connected computers over a relayed link: a read whose connection dropped before it was sent (pictures, session lists) is tried once more instead of failing at once; changes are still never sent twice. The gateway's log names why a request to a computer failed (place and error type), so a slow computer and a dropped link can be told apart.
