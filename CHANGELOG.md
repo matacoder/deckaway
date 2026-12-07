@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.18
+
+- Connected computers over a relayed link: a read whose connection dropped before it was sent (pictures, session lists) is tried once more instead of failing at once; changes are still never sent twice. The gateway's log names why a request to a computer failed (place and error type), so a slow computer and a dropped link can be told apart.
+
 ## 2.3.17
 
 - Agent skills across computers (Settings → Agents → Agent skills): which of your own skills each computer has, and whether it matches the shared copy. "Share from …" keeps a skill as the shared copy on the server (`~/.config/cc-panel/shared-skills.json`, up to 256 KB), "Install everywhere" or a computer's chip installs it for every agent there. The settings files a skill names under `~/.config` (such as `~/.config/beszel/env`) travel with it, server to server, never through the page. What an install replaces goes to `~/.config/cc-panel/skill-trash`; nothing is deleted. DeckAway's own `deck-*` skills are not listed.

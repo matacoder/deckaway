@@ -4772,6 +4772,9 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_body(status,payload,ctype)
         except (ValueError,OSError,RuntimeError) as error:
             self.close_connection = True
+            # The place and type only: the access log line alone does not tell a slow computer from a dropped link.
+            print(f'deck proxy {identity[:6]} {urlsplit(path).path}: {type(error).__name__}'
+                  + (f': {error}' if isinstance(error, ValueError) else ''), file=sys.stderr, flush=True)
             return self.send_json(502, {'error':str(error) if isinstance(error,ValueError) else 'Remote DeckAway is unavailable'})
 
     def proxy_isolated_terminal(self):

@@ -369,8 +369,8 @@ class RemoteDecks(Discovery):
         path = remote_path(path)
         if method not in ('GET','POST'):
             raise ValueError('Unsupported remote method')
-        stale, rejected = None, 0
-        for _ in range(2 + MAX_ADDRESSES):
+        stale, rejected, retried = None, 0, False
+        for _ in range(3 + MAX_ADDRESSES):
             profile, cookie = self.authentication(identity, language, stale, deadline)
             slot = self.slot(identity)
             if not slot.acquire(timeout=max(0, deadline - time.monotonic())):
@@ -389,6 +389,11 @@ class RemoteDecks(Discovery):
                 # Nothing was sent, so the request may go to the computer's other address.
                 self.fail(identity, profile['url'])
                 if len(self.addresses(self.get(identity))) == 1:
+                    # A relayed link drops a connection now and then; a read that was never sent is tried once more.
+                    if method == 'GET' and not retried and deadline - time.monotonic() > 1:
+                        retried = True
+                        time.sleep(0.2)
+                        continue
                     raise ValueError('Remote DeckAway did not respond; reconnect or retry') from None
                 continue
             except (OSError, http.client.HTTPException):

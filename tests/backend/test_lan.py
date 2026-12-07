@@ -212,6 +212,23 @@ class SeveralAddressesTests(PanelCase):
             self.decks.request(self.id, 'POST', '/api/send', b'{}')
         self.assertEqual(len(self.net.calls) - before, 1)
 
+    def test_a_dropped_connection_to_a_single_address_is_tried_once_more_for_a_read_only(self):
+        self.connect()
+        self.decks.request(self.id, 'GET', '/api/sessions')
+        mac, drops = self.mac, []
+
+        def flaky(*args):
+            if not drops:
+                drops.append(1)
+                raise Unreachable('reset')
+            return mac(*args)
+        self.net.hosts[TAIL] = Mock(side_effect=flaky)
+        self.enterContext(patch('integrations.decks.time.sleep'))
+        self.assertEqual(self.decks.request(self.id, 'GET', '/api/sessions')[0], 200)
+        drops.clear()
+        with self.assertRaisesRegex(ValueError, 'did not respond'):
+            self.decks.request(self.id, 'POST', '/api/send', b'{}')
+
     def test_search_merges_one_computer_seen_on_two_networks_and_extends_connected_ones(self):
         hello = lambda instance, name='Mac': {'instance': instance, 'name': name}
         found = [{'url': LOCAL, **hello('b' * 24, '192.168.1.20')}, {'url': TAIL, **hello('b' * 24)},
