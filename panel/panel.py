@@ -139,6 +139,13 @@ except (OSError, ValueError) as _error:
     remote_decks = UnavailableDecks(_decks_message)
 from integrations.gateway import Gateway
 from integrations import lan
+from integrations import deck_transport, tunnel, tunnel_client
+tunnel_hub = deck_transport.TUNNELS = tunnel.Hub()
+tunnel_invites = tunnel.Invites()
+if isinstance(remote_decks, RemoteDecks):
+    remote_decks.sync_tunnels()
+_tunnel_local, _tunnel_at = tunnel_client.local_panel(BIND_HOST, BIND_PORT)
+tunnel_links = tunnel_client.Client(os.path.expanduser('~/.config/cc-panel/tunnel.json'), lambda: _tunnel_local)
 from integrations import near
 from integrations import agents as cli_agents
 from integrations import pictures
@@ -2670,6 +2677,10 @@ ACTIONS = {
     "auto_update": lambda d: {"auto_update":auto_update_service().save(d.get("enabled"))},
     'decks_save': lambda d: {'deck':remote_decks.save(d), **spread_network_soon()},
     'decks_import': lambda d: accept_network(d),
+    'decks_link': lambda d: action_decks_link(d),
+    'tunnel_invite': lambda d: action_tunnel_invite(d),
+    'tunnel_connect': lambda d: action_tunnel_connect(d),
+    'tunnel_forget': lambda d: action_tunnel_forget(d),
     'decks_remove': lambda d: remote_decks.remove(d.get('id')),
     'decks_discover': lambda d: {'discovery':remote_decks.discover(d.get('port',8790))},
     'network_save': lambda d: action_network_save(d),
@@ -3208,6 +3219,45 @@ def action_near_link(d):
     return {'url': address + near.link_path(COOKIE_KEY, terminal_epoch(), name, d.get('origin'))}
 
 
+def server_address(d):
+    """This server's public https address for a computer to dial: the one in its settings, else the page's."""
+    for candidate in (network_settings.get().get('public_url') or '', d.get('origin') if isinstance(d.get('origin'), str) else ''):
+        try:
+            return tunnel_client.server_url(candidate)
+        except ValueError:
+            continue
+    raise ValueError('Open this panel at its public https address, or enter that address in the server settings')
+
+
+def action_tunnel_invite(d):
+    url = server_address(d)
+    return {'code': tunnel_client.make_code(url, tunnel_invites.create(), network_status()['name']), 'url': url}
+
+
+def action_tunnel_connect(d):
+    """This computer joins a server with the code made there: it dials out from now on."""
+    url, secret, name = tunnel_client.parse_code(d.get('code') if isinstance(d.get('code'), str) else '')
+    via = tunnel_client.entry_point(d.get('via', ''))
+    offer = {'name': network_status()['name'], 'instance': own_instance(), 'at': _tunnel_at, 'pair': pairs.create()}
+    credential = tunnel_client.join(url, via, secret, offer, tunnel_links.context)
+    tunnel_links.save(url, via, {**credential, 'name': credential['name'] or name})
+    return tunnel_links.status()
+
+
+def action_tunnel_forget(d):
+    tunnel_links.forget(d.get('id'))
+    return tunnel_links.status()
+
+
+def action_decks_link(d):
+    """A computer this server already reaches gets its own link here too: a way in that needs no Tailscale."""
+    identity = d.get('id')
+    remote_decks.get(identity)
+    code = action_tunnel_invite(d)['code']
+    result = remote_json(identity, '/api/tunnel_connect', {'code': code}, timeout=60)
+    return {'links': result.get('links', []) if isinstance(result, dict) else []}
+
+
 def action_network_save(d):
     saved = network_settings.save(d)
     lan_listener.sync()  # The switch acts at once, not at the next check.
@@ -3276,6 +3326,12 @@ def lan_status():
         return {'lan': True, 'lan_address': BIND_HOST, 'lan_found': BIND_HOST, 'port': BIND_PORT, 'fixed': True}
     return {'lan': network_settings.get().get('lan') is True, 'lan_address': lan_listener.status(),
             'lan_found': None if BIND_HOST in ('0.0.0.0', '::') else lan.lan_address(), 'port': BIND_PORT}
+
+
+def own_lan_address():
+    """host:port where this panel answers in the local network now, or None."""
+    address = BIND_HOST if lan.is_lan(BIND_HOST) else lan_listener.status()
+    return f'{address}:{BIND_PORT}' if address else None
 
 
 def action_lan_save(d):
@@ -3957,7 +4013,7 @@ ACTIONS.update(file_save=action_file_save, file_mkdir=action_file_mkdir, open_fo
                telegram_config=lambda d: {'telegram': telegram_service().save(d)},
                telegram_pair=lambda d: {'telegram': telegram_service().pair()},
                answer=action_answer, fetch_picture=pictures.action,
-               direct_link=lambda d: {'token': direct_links.create()},
+               direct_link=lambda d: {'token': direct_links.create(), 'lan': own_lan_address()},
                decks_direct=lambda d: {'url': remote_decks.direct(d.get('id'))},
                leftovers_stop=lambda d: leftovers_service().stop(d.get('pids')),
                upkeep_save=action_upkeep_save,
@@ -3992,6 +4048,19 @@ class PanelHTTPServer(ThreadingHTTPServer):
     # The default of 5 makes macOS reset connections when a gateway relays a phone's burst of requests.
     request_queue_size = 128
     allow_reuse_address = not NATIVE_WINDOWS
+    kept, kept_lock = set(), threading.Lock()
+
+    def keep_open(self, request):
+        """The request's connection outlives it (a computer's link, now the hub's)."""
+        with self.kept_lock:
+            self.kept.add(request)
+
+    def shutdown_request(self, request):
+        with self.kept_lock:
+            if request in self.kept:
+                self.kept.discard(request)
+                return
+        super().shutdown_request(request)
 
     def server_bind(self):
         # HTTPServer normally reverse-resolves the bind address here. On macOS
@@ -4190,7 +4259,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def direct_page(self):
         self.send_response(200)
-        for name, value in direct.HEADERS:
+        for name, value in direct.headers(own_lan_address()):
             self.send_header(name, value)
         self.send_header('Content-Length', str(len(direct.PAGE)))
         self.end_headers()
@@ -4200,6 +4269,54 @@ class Handler(BaseHTTPRequestHandler):
         """A gateway signs in with the key it got over an earlier signed-in connection instead of the password."""
         return self.keyless_login(lambda data: all(isinstance(data.get(k), str) for k in ('id', 'nonce', 'proof'))
                                   and pairs.accept(data['id'], data['nonce'], data['proof']))
+
+    def tunnel_accept(self):
+        """A computer's idle connection: upgraded, then held by the hub until this server needs that computer."""
+        found = tunnel.credential(self.headers.get('Authorization'))
+        self.close_connection = True
+        if not found or not getattr(remote_decks, 'tunnel_allowed', lambda *a: False)(*found):
+            # A wrong credential counts as a failed sign-in of that address.
+            allowed = reserve_login(self.client_ip())
+            return self.send_json(401 if allowed else 429, {'error': 'this server does not know that computer'})
+        key = self.headers.get('Sec-WebSocket-Key', '')
+        if self.headers.get('Upgrade', '').lower() != 'websocket' or not tunnel.valid_key(key):
+            return self.send_json(400, {'error': 'a WebSocket upgrade is required'})
+        self.send_response(101)
+        self.send_header('Upgrade', 'websocket')
+        self.send_header('Connection', 'Upgrade')
+        self.send_header('Sec-WebSocket-Accept', tunnel.accept_key(key))
+        self.end_headers()
+        self.wfile.flush()
+        self.server.keep_open(self.connection)
+        tunnel_hub.add(found[0], self.connection)
+
+    def tunnel_join(self):
+        """A computer redeems a one-time code made here: it becomes a connection reached through its own link."""
+        ip = self.client_ip()
+        try:
+            length = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            length = -1
+        if (not 0 < length <= 8192 or self.headers.get('Content-Type', '').split(';')[0].strip() != 'application/json'
+                or self.headers.get('Origin')):
+            self.close_connection = True
+            return self.send_json(400, {'error': 'invalid connection request'})
+        if not reserve_login(ip):
+            self.close_connection = True
+            return self.send_json(429, {'error': 'Too many attempts; wait a minute'})
+        try:
+            data = json.loads(self.read_body(length))
+        except ValueError:
+            data = None
+        if not isinstance(data, dict) or not tunnel_invites.redeem(data.get('invite')):
+            return self.send_json(401, {'error': 'This code is not valid any more; make a new one on the server'})
+        release_login(ip)
+        try:
+            joined = remote_decks.adopt_tunnel(data)
+        except ValueError as error:
+            return self.send_json(400, {'error': str(error)})
+        print(f"tunnel: {str(data.get('name'))[:40]!r} joined", flush=True)
+        return self.send_json(200, {'id': joined['id'], 'secret': joined['secret'], 'name': network_status()['name']})
 
     def keyless_login(self, accept, *, browser=False):
         """A sign-in by something other than the password, under the same limit on attempts."""
@@ -4449,6 +4566,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, {'app': 'away-deck', 'id': own_instance(), 'name': network_status()['name']})
         if self.path.startswith('/api/pair_challenge?'):
             return self.pair_challenge()
+        if self.path == '/api/tunnel':
+            return self.tunnel_accept()  # Authorized by the link's own credential.
         if self.path == '/direct':
             return self.direct_page()
         if self.path.startswith('/api/here?') and self.is_loopback_client() and 'X-Forwarded-For' not in self.headers:
@@ -4467,6 +4586,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(200, lan_status())
         if self.path == '/api/near':
             return self.send_json(200, near_listener.status())
+        if self.path == '/api/tunnels':
+            return self.send_json(200, tunnel_links.status())
         if self.path.startswith("/t/") or self.path == "/t":
             return self.proxy_tty()
         if self.path == "/api/docker_tunnel":
@@ -4647,6 +4768,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.do_login()
         if self.path == '/api/pair_login':
             return self.pair_login()
+        if self.path == '/api/tunnel_join':
+            return self.tunnel_join()
         if self.path == '/api/direct_login':
             return self.keyless_login(lambda data: direct_links.redeem(data.get('token')), browser=True)
         if self.path == "/logout":
@@ -4782,7 +4905,8 @@ class Handler(BaseHTTPRequestHandler):
                 if self.command != 'GET' or not path.startswith('/t/'):
                     raise ValueError('Only terminal WebSocket upgrades are supported')
                 return self.proxy_remote_terminal(identity, path)
-            if urlsplit(path).path in ('/api/vault_take', '/api/skill_take', '/api/decks_import'):
+            if urlsplit(path).path in ('/api/vault_take', '/api/skill_take', '/api/decks_import', '/api/tunnel_connect',
+                                       '/api/tunnel_invite', '/api/tunnel_forget'):
                 # Values go computer to computer through the gateway itself (`vault_grant`), never to a page.
                 raise ValueError('Secret values are not passed to the page')
             if self.command == 'GET' and urlsplit(path).path == '/api/screen_stream':
@@ -5406,6 +5530,8 @@ def main(on_ready=None):
     threading.Thread(target=sync_loop, daemon=True).start()
     threading.Thread(target=backup_loop, name='agent-deck-backups', daemon=True).start()
     threading.Thread(target=spread_network_loop, name='deckaway-share-network-loop', daemon=True).start()
+    if tunnel_links.links():
+        tunnel_links.start()
     threading.Thread(target=feature_groups().run_forever, name='agent-deck-feature-groups', daemon=True).start()
     threading.Thread(target=gallery_loop, name='agent-deck-gallery', daemon=True).start()
     try:

@@ -1875,6 +1875,18 @@ body.board-dragging .tile-grip{cursor:grabbing}
         <p class="hub-section-title">Найти и подключить</p>
         <div class="deck-toolbar"><div class="deck-port"><label for="deck_port">Порт</label><input type="text" id="deck_port" inputmode="numeric" pattern="[0-9]*" maxlength="5" value="8790"></div><div class="deck-actions"><button type="button" id="deck_discover" onclick="discoverDecks()">Найти в сети</button><button type="button" onclick="editDeck()">Добавить вручную</button></div></div>
         <p id="deck_discovery_status" class="hint" role="status"></p><div id="deck_discovery_results"></div>
+        <p class="hub-section-title">Связь без Tailscale</p>
+        <p class="hint">Компьютер сам держит соединение с этим сервером по его публичному адресу (HTTPS, порт 443): не нужны ни Tailscale, ни открытый порт на компьютере. Для уже подключённого компьютера — «Связать без Tailscale» в его меню. Для нового — сделайте код здесь и вставьте его в панели того компьютера, в этом же разделе.</p>
+        <div class="acts"><button type="button" id="tunnel_invite" onclick="makeTunnelCode()">Сделать код</button></div>
+        <div id="tunnel_code_row" hidden><label for="tunnel_code">Код для компьютера</label><input type="text" id="tunnel_code" readonly autocapitalize="off" autocorrect="off" spellcheck="false" onclick="this.select()"><div class="acts"><button type="button" onclick="copyText($('tunnel_code').value)">Копировать</button></div><p class="hint">Действует 30 минут, один раз.</p></div>
+        <p class="hub-section-title">Этот компьютер звонит серверу</p>
+        <div id="tunnel_links"></div>
+        <form id="tunnel_join" onsubmit="event.preventDefault();joinServer()">
+          <label for="tunnel_join_code">Код с сервера</label><input type="text" id="tunnel_join_code" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="deckaway1.…">
+          <label for="tunnel_via">Точка входа (необязательно)</label><input type="text" id="tunnel_via" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url" placeholder="ru.example.com:443">
+          <p class="hint">Если прямой путь к серверу режут: адрес и порт пересылки в своей стране, которая передаёт соединение на сервер. Сертификат всё равно проверяется по имени сервера.</p>
+          <div class="acts"><button class="pri" id="tunnel_join_save">Подключиться</button></div>
+        </form>
       </div>
       <div class="hub-card" id="containers_card" hidden><h4>Контейнеры</h4><p class="hint">Docker-команды агентов этого компьютера могут выполняться на другом, более мощном. Отметьте компьютеры, где разрешено запускать контейнеры, и выберите один из них.</p>
         <div id="container_machines"></div>
@@ -7259,13 +7271,14 @@ function renderComputers(data,network){
   $("deck_summary").className="card-status "+(count?"ok":"idle");
   $("network_isolate_row").hidden=$("network_isolate_hint").hidden=!count;
   $("share_network_row").hidden=$("share_network_hint").hidden=!count;
-  if($("settings_dlg").open){loadContainers();loadLan();loadNear()}else renderContainers();
+  if($("settings_dlg").open){loadContainers();loadLan();loadNear();loadTunnels()}else renderContainers();
   renderDeckDiscovery(data.discovery);
   if(editorInUse($("deck_editor")))return;
   const rows=data.decks.map(deck=>{
-    const row=hubRow({title:deck.name,meta:deckAddresses(deck,tr),status:"…",
+    const row=hubRow({title:deck.name,meta:deckAddresses(deck,tr)+(deck.link===0?" · "+tr("связь через интернет сейчас не установлена"):""),status:"…",
       actions:[deck.id===selectedDeck?el("span","card-meta",tr("открыт")):labelledButton(tr("Открыть"),"",()=>switchDeck(deck.id),deck.name),
         moreMenu([[tr("Изменить"),()=>editDeck(deck)],
+          ...(deckHasLink(deck)?[]:[[tr("Связать без Tailscale"),()=>linkDeck(deck)]]),
           [here.found===deck.id?tr("Это не этот компьютер"):tr("Браузер открыт на этом компьютере"),()=>{setManualHere(here.found===deck.id?null:deck.id);loadDeckSettings();renderSessionContainers();renderTitle();if(projectTab==="files"&&files.listing)renderFiles()}],
           [tr("Отключить"),()=>removeDeck(deck),true]],deck.name)]});
     row.querySelector(".card-status").dataset.deckVersion=deck.id;row.dataset.card="deck:"+deck.id;return row;
@@ -8159,8 +8172,10 @@ function hostPort(url){try{const u=new URL(url);return u.hostname+":"+(u.port||"
 function deckAddresses(deck,translate){
   // A connected computer lists all its addresses; a found one has the first apart from the rest.
   const urls=[...new Set(deck.route?deck.urls||[deck.url]:[deck.url,...(deck.urls||[])])];
-  const text=urls.map(hostPort).join(" · ");
+  // tunnel://<id> is the computer's own link to this server, not an address anyone dials.
+  const text=urls.map(u=>String(u).startsWith("tunnel://")?translate("связь через интернет"):hostPort(u)).join(" · ");
   let host="";try{host=new URL(deck.route||"").hostname}catch(e){}
+  if(urls.length>1&&String(deck.route||"").startsWith("tunnel://"))return text+" — "+translate("сейчас через интернет");
   return urls.length>1&&isLanHost(host)?text+" — "+translate("сейчас через локальную сеть"):text;
 }
 // What a row says under a computer's name. Pure for tests.
@@ -8309,6 +8324,59 @@ async function saveNear(input,machine){
 }
 
 if(typeof module!=="undefined")module.exports={nearOrigin,nearMeta,nearWaiting,nearTerminalSrc,nearReach,nearOff};
+// Links without Tailscale (integrations/tunnel.py): a computer dials this server's public https address
+// and keeps the connection, so neither Tailscale nor an open port is needed. This server makes one-time codes;
+// the panel of the computer that should dial pastes one. Bundled before app.js.
+let tunnelSeq=0;
+
+// What a link row says. Pure for tests.
+function tunnelState(link,translate){
+  if(link.refused)return {text:translate("Сервер больше не знает этот компьютер"),tone:"bad"};
+  if(link.connected)return {text:translate("На связи"),tone:"ok"};
+  return {text:link.error?translate("Нет связи: {0}",[link.error]):translate("Подключается…"),tone:"warn"};
+}
+
+async function loadTunnels(){
+  const seq=++tunnelSeq;
+  try{
+    const data=await gatewayApi("/api/tunnels");
+    if(seq===tunnelSeq)renderTunnels(data.links||[]);
+  }catch(e){if(seq===tunnelSeq)$("tunnel_links").replaceChildren()}
+}
+function renderTunnels(links){
+  $("tunnel_links").replaceChildren(...links.map(link=>{
+    const state=tunnelState(link,tr),meta=[hostPort(link.url).replace(/:80$|:443$/,""),link.via&&tr("через {0}",[link.via])].filter(Boolean).join(" · ");
+    return hubRow({title:link.name||hostPort(link.url),meta,status:state.text,tone:state.tone,
+      actions:[labelledButton(tr("Отключить"),"",()=>forgetTunnel(link),link.name||link.url)]});
+  }));
+}
+async function makeTunnelCode(){
+  const button=$("tunnel_invite");button.disabled=true;
+  try{
+    const {code}=await gatewayApi("/api/tunnel_invite",{origin:location.origin});
+    $("tunnel_code").value=code;$("tunnel_code_row").hidden=false;$("tunnel_code").select();
+  }catch(e){toast(e.message)}finally{button.disabled=false}
+}
+async function joinServer(){
+  const button=$("tunnel_join_save");button.disabled=true;
+  try{
+    const data=await gatewayApi("/api/tunnel_connect",{code:$("tunnel_join_code").value.trim(),via:$("tunnel_via").value.trim()});
+    $("tunnel_join_code").value="";renderTunnels(data.links||[]);toast(tr("Компьютер подключён к серверу"),"success");
+    setTimeout(loadTunnels,3000);
+  }catch(e){toast(e.message)}finally{button.disabled=false}
+}
+async function forgetTunnel(link){
+  if(!await confirmAction(tr("Отключить от «{0}»?",[link.name||link.url]),{text:tr("Сервер перестанет видеть этот компьютер через интернет; другие пути к нему останутся."),confirm:tr("Отключить"),danger:true}))return;
+  try{renderTunnels((await gatewayApi("/api/tunnel_forget",{id:link.id})).links||[])}catch(e){toast(e.message)}
+}
+// A computer this server already reaches (by Tailscale) gets its own link too, from here in one step.
+async function linkDeck(deck){
+  try{await gatewayApi("/api/decks_link",{id:deck.id,origin:location.origin});toast(tr("«{0}» теперь связан и без Tailscale",[deck.name]),"success");setTimeout(loadDeckSettings,3000)}
+  catch(e){toast(e.message)}
+}
+function deckHasLink(deck){return [deck.url,...(deck.urls||[])].some(u=>String(u).startsWith("tunnel://"))}
+
+if(typeof module!=="undefined")module.exports={tunnelState,deckHasLink};
 // Files dragged onto the window (desktop, iPad Split View) are attached to the open session, the same
 // way as the paperclip and paste. The terminal is a frame with its own document, so it is watched too.
 // Bundled before app.js; nothing here runs at load time.

@@ -490,6 +490,18 @@ __PANEL_STYLE__</style></head><body>
         <p class="hub-section-title">Найти и подключить</p>
         <div class="deck-toolbar"><div class="deck-port"><label for="deck_port">Порт</label><input type="text" id="deck_port" inputmode="numeric" pattern="[0-9]*" maxlength="5" value="8790"></div><div class="deck-actions"><button type="button" id="deck_discover" onclick="discoverDecks()">Найти в сети</button><button type="button" onclick="editDeck()">Добавить вручную</button></div></div>
         <p id="deck_discovery_status" class="hint" role="status"></p><div id="deck_discovery_results"></div>
+        <p class="hub-section-title">Связь без Tailscale</p>
+        <p class="hint">Компьютер сам держит соединение с этим сервером по его публичному адресу (HTTPS, порт 443): не нужны ни Tailscale, ни открытый порт на компьютере. Для уже подключённого компьютера — «Связать без Tailscale» в его меню. Для нового — сделайте код здесь и вставьте его в панели того компьютера, в этом же разделе.</p>
+        <div class="acts"><button type="button" id="tunnel_invite" onclick="makeTunnelCode()">Сделать код</button></div>
+        <div id="tunnel_code_row" hidden><label for="tunnel_code">Код для компьютера</label><input type="text" id="tunnel_code" readonly autocapitalize="off" autocorrect="off" spellcheck="false" onclick="this.select()"><div class="acts"><button type="button" onclick="copyText($('tunnel_code').value)">Копировать</button></div><p class="hint">Действует 30 минут, один раз.</p></div>
+        <p class="hub-section-title">Этот компьютер звонит серверу</p>
+        <div id="tunnel_links"></div>
+        <form id="tunnel_join" onsubmit="event.preventDefault();joinServer()">
+          <label for="tunnel_join_code">Код с сервера</label><input type="text" id="tunnel_join_code" required autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="deckaway1.…">
+          <label for="tunnel_via">Точка входа (необязательно)</label><input type="text" id="tunnel_via" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url" placeholder="ru.example.com:443">
+          <p class="hint">Если прямой путь к серверу режут: адрес и порт пересылки в своей стране, которая передаёт соединение на сервер. Сертификат всё равно проверяется по имени сервера.</p>
+          <div class="acts"><button class="pri" id="tunnel_join_save">Подключиться</button></div>
+        </form>
       </div>
       <div class="hub-card" id="containers_card" hidden><h4>Контейнеры</h4><p class="hint">Docker-команды агентов этого компьютера могут выполняться на другом, более мощном. Отметьте компьютеры, где разрешено запускать контейнеры, и выберите один из них.</p>
         <div id="container_machines"></div>

@@ -11,8 +11,10 @@ function hostPort(url){try{const u=new URL(url);return u.hostname+":"+(u.port||"
 function deckAddresses(deck,translate){
   // A connected computer lists all its addresses; a found one has the first apart from the rest.
   const urls=[...new Set(deck.route?deck.urls||[deck.url]:[deck.url,...(deck.urls||[])])];
-  const text=urls.map(hostPort).join(" · ");
+  // tunnel://<id> is the computer's own link to this server, not an address anyone dials.
+  const text=urls.map(u=>String(u).startsWith("tunnel://")?translate("связь через интернет"):hostPort(u)).join(" · ");
   let host="";try{host=new URL(deck.route||"").hostname}catch(e){}
+  if(urls.length>1&&String(deck.route||"").startsWith("tunnel://"))return text+" — "+translate("сейчас через интернет");
   return urls.length>1&&isLanHost(host)?text+" — "+translate("сейчас через локальную сеть"):text;
 }
 // What a row says under a computer's name. Pure for tests.

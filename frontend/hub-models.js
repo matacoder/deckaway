@@ -105,13 +105,14 @@ function renderComputers(data,network){
   $("deck_summary").className="card-status "+(count?"ok":"idle");
   $("network_isolate_row").hidden=$("network_isolate_hint").hidden=!count;
   $("share_network_row").hidden=$("share_network_hint").hidden=!count;
-  if($("settings_dlg").open){loadContainers();loadLan();loadNear()}else renderContainers();
+  if($("settings_dlg").open){loadContainers();loadLan();loadNear();loadTunnels()}else renderContainers();
   renderDeckDiscovery(data.discovery);
   if(editorInUse($("deck_editor")))return;
   const rows=data.decks.map(deck=>{
-    const row=hubRow({title:deck.name,meta:deckAddresses(deck,tr),status:"…",
+    const row=hubRow({title:deck.name,meta:deckAddresses(deck,tr)+(deck.link===0?" · "+tr("связь через интернет сейчас не установлена"):""),status:"…",
       actions:[deck.id===selectedDeck?el("span","card-meta",tr("открыт")):labelledButton(tr("Открыть"),"",()=>switchDeck(deck.id),deck.name),
         moreMenu([[tr("Изменить"),()=>editDeck(deck)],
+          ...(deckHasLink(deck)?[]:[[tr("Связать без Tailscale"),()=>linkDeck(deck)]]),
           [here.found===deck.id?tr("Это не этот компьютер"):tr("Браузер открыт на этом компьютере"),()=>{setManualHere(here.found===deck.id?null:deck.id);loadDeckSettings();renderSessionContainers();renderTitle();if(projectTab==="files"&&files.listing)renderFiles()}],
           [tr("Отключить"),()=>removeDeck(deck),true]],deck.name)]});
     row.querySelector(".card-status").dataset.deckVersion=deck.id;row.dataset.card="deck:"+deck.id;return row;

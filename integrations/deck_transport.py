@@ -2,6 +2,7 @@
 import http.client
 import ipaddress
 import re
+import socket
 import time
 from urllib.parse import parse_qsl, urlsplit, unquote
 
@@ -16,9 +17,63 @@ class Unreachable(OSError):
     """Nothing was sent: the address did not accept the connection, so another one may be tried."""
 
 
+# The server's connections from computers that dial it (`tunnel.Hub`), set by the panel at start.
+TUNNELS = None
+TUNNEL_URL = re.compile(r'tunnel://([0-9a-f]{16})\Z')
+
+
+def tunnel_id(url):
+    match = TUNNEL_URL.match(url or '')
+    return match.group(1) if match else None
+
+
+def dialled(url):
+    """host:port the computer's panel sees as dialled: for a tunnel, its own address as it reported it."""
+    tid = tunnel_id(url)
+    if tid is None:
+        return urlsplit(url).netloc
+    at = TUNNELS.at(tid) if TUNNELS else None
+    if not at:
+        raise Unreachable('this computer has no connection to the server')
+    return at
+
+
+def origin(url):
+    """What requests to the computer carry as Origin (its panel checks it against Host)."""
+    return url if tunnel_id(url) is None else 'http://' + dialled(url)
+
+
+def dial(url, timeout):
+    """A connected socket to the computer's panel; Unreachable when nothing could be sent."""
+    tid = tunnel_id(url)
+    try:
+        if tid is not None:
+            if TUNNELS is None:
+                raise OSError('no tunnels')
+            return TUNNELS.open(tid, timeout)
+        parsed = urlsplit(url)
+        return socket.create_connection((parsed.hostname, parsed.port), timeout=timeout)
+    except OSError as error:
+        raise Unreachable(str(error)) from None
+
+
+class Connection(http.client.HTTPConnection):
+    """http.client over `dial`, so a tunnel and a dialled address behave alike."""
+    def __init__(self, url, timeout, connect=None):
+        host, port = dialled(url).rsplit(':', 1)
+        super().__init__(host, int(port), timeout=timeout)
+        self.target, self.connect_timeout = url, connect or timeout
+
+    def connect(self):
+        self.sock = dial(self.target, self.connect_timeout)
+        self.sock.settimeout(self.timeout)
+
+
 def deck_url(raw):
     if not isinstance(raw, str):
         raise ValueError('Enter the DeckAway URL')
+    if TUNNEL_URL.match(raw):
+        return raw  # Made by the server when the computer joined; never typed.
     try:
         parsed = urlsplit(raw.strip())
         address = ipaddress.ip_address(parsed.hostname or '')
@@ -73,13 +128,9 @@ def http_request(url, method, path, body=None, headers=None, timeout=30, limit=3
     if wait <= 0:
         raise TimeoutError('no time left')  # Not Unreachable: the address did nothing wrong.
     wait = min(wait, timeout)
-    parsed = urlsplit(url)
-    connection = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=min(wait, connect or wait))
+    connection = Connection(url, timeout=min(wait, connect or wait))
     try:
-        try:
-            connection.connect()
-        except OSError as error:
-            raise Unreachable(str(error)) from None
+        connection.connect()
         sock = connection.sock  # The answer may take it over from the connection: kept to set its body's timeout.
         sock.settimeout(timeout if deadline is None else max(0.1, deadline - time.monotonic()))
         connection.request(method, path, body=body, headers=headers or {})

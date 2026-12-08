@@ -43,6 +43,12 @@ class DirectLinkTests(unittest.TestCase):
         self.assertNotIn(b'src=', direct.PAGE)
         self.assertIn(b'history.replaceState', direct.PAGE)
 
+    def test_the_page_may_ask_only_the_panels_own_local_address_besides_itself(self):
+        policy = dict(direct.headers('192.168.1.20:8790'))['Content-Security-Policy']
+        self.assertIn("connect-src 'self' http://192.168.1.20:8790;", policy)
+        for bad in ('8.8.8.8:80', 'evil.example:80', '192.168.1.20:8790 *', None):
+            self.assertIn("connect-src 'self';", dict(direct.headers(bad))['Content-Security-Policy'])
+
 
 if __name__ == '__main__':
     unittest.main()

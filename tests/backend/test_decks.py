@@ -75,6 +75,11 @@ class RemoteDeckTests(PanelCase):
             self.assertEqual(self.decks.direct(ID), URL + '/direct#' + token)
             sent = self.transport.call_args
             self.assertEqual(sent.args[:3], (URL, 'POST', '/api/direct_link'))
+            # Its local network address rides along, so a browser in that network continues there.
+            self.transport.return_value = (200, {}, json.dumps({'token': token, 'lan': '192.168.1.20:8790'}).encode())
+            self.assertEqual(self.decks.direct(ID), URL + '/direct#' + token + '@192.168.1.20:8790')
+            self.transport.return_value = (200, {}, json.dumps({'token': token, 'lan': 'evil.example:80'}).encode())
+            self.assertEqual(self.decks.direct(ID), URL + '/direct#' + token)
             self.transport.return_value = (404, {}, b'{"error":"not found"}')
             with self.assertRaisesRegex(ValueError, 'Update DeckAway'):
                 self.decks.direct(ID)

@@ -12,7 +12,6 @@ from http.cookies import SimpleCookie
 import json
 import re
 import secrets
-import socket
 import sys
 import time
 import threading
@@ -26,6 +25,7 @@ from .deck_discovery import Discovery
 from .deck_transport import (BAD_URL, POLL_LIMIT, PROXY_LIMIT, LimitedReader, Unreachable, deck_url,  # noqa: F401
                              http_request, remote_path, terminal_query_ok)
 from .lan import NONCE, deck_proof, gateway_proof, is_tailnet
+from .tunnel import same_secret, secret_hash
 from .names import unique_name
 from .relay import (MODEL_PATHS, MODEL_REQUEST_LIMIT, PairedModelError, model_headers,
                     paired_model_descriptor, private_write, read_json)
@@ -85,15 +85,19 @@ class RemoteDecks(Discovery):
             for p in self.profiles.values():
                 urls = self.addresses(p)
                 route = self.routes.get(p['id'], urls[0])
+                link = p.get('tunnel')
                 decks.append({**{k: p[k] for k in PUBLIC}, 'urls': urls, 'route': route if route in urls else urls[0],
-                              'instance': p.get('instance', '')})
+                              'instance': p.get('instance', ''),
+                              # Connections the computer holds open to this server now: 0 = its link is down.
+                              'link': transport.TUNNELS.status(link['id']) if link and transport.TUNNELS else None})
             return {'decks': decks, 'discovery': copy.deepcopy(self.discovery)}
 
     @staticmethod
     def addresses(profile):
-        """Every known address: Tailscale first (encrypted), the local network as the other way in."""
+        """Every known address: Tailscale first (encrypted), the local network as the other way in, the
+        computer's own link to this server last (it works from anywhere, through one more hop)."""
         urls = [profile['url']] + [u for u in profile.get('urls', []) if u != profile['url']]
-        return sorted(urls, key=lambda url: not is_tailnet(urlsplit(url).hostname))
+        return sorted(urls, key=lambda url: (transport.tunnel_id(url) is not None, not is_tailnet(urlsplit(url).hostname)))
 
     def candidates(self, profile):
         urls, now = self.addresses(profile), time.monotonic()
@@ -120,7 +124,7 @@ class RemoteDecks(Discovery):
         body = urlencode({'username': profile['username'], 'password': profile['password']}).encode()
         try:
             status, headers, _ = transport.http_request(url, 'POST', '/login', body,
-                {'Origin': url, 'Content-Type': 'application/x-www-form-urlencoded'}, timeout=10, limit=1024*1024)
+                {'Origin': transport.origin(url), 'Content-Type': 'application/x-www-form-urlencoded'}, timeout=10, limit=1024*1024)
             cookie = SimpleCookie(next((v for k,v in headers.items() if k.lower() == 'set-cookie'), ''))
             location = next((v for k,v in headers.items() if k.lower() == 'location'), '/')
             if status not in (302, 303) or location != '/' or 'cc_auth' not in cookie:
@@ -137,7 +141,7 @@ class RemoteDecks(Discovery):
     def prove(self, url, pair, sign_in):
         """Ask the machine at this address for the pair key's proof before it gets anything of ours; with
         `sign_in` the gateway then proves the same key and receives a cookie, without the password."""
-        ours, at = secrets.token_hex(16), urlsplit(url).netloc
+        ours, at = secrets.token_hex(16), transport.dialled(url)
         wrong = ValueError('Another machine answers at this address')
         try:
             status, _, body = transport.http_request(url, 'GET', f"/api/pair_challenge?id={pair['id']}&nonce={ours}&at={at}", timeout=5, limit=65536)
@@ -150,7 +154,7 @@ class RemoteDecks(Discovery):
                 return None
             body = json.dumps({'id': pair['id'], 'nonce': theirs, 'proof': gateway_proof(pair['key'], theirs, ours, at)}).encode()
             status, headers, _ = transport.http_request(url, 'POST', '/api/pair_login', body,
-                {'Origin': url, 'Content-Type': 'application/json'}, timeout=10, limit=65536)
+                {'Origin': transport.origin(url), 'Content-Type': 'application/json'}, timeout=10, limit=65536)
             cookie = SimpleCookie(next((v for k, v in headers.items() if k.lower() == 'set-cookie'), ''))
             if status != 200 or 'cc_auth' not in cookie or not re.fullmatch(r'[A-Za-z0-9_.=-]+', cookie['cc_auth'].value):
                 raise wrong
@@ -165,7 +169,7 @@ class RemoteDecks(Discovery):
         that cannot pair yet."""
         try:
             status, _, body = transport.http_request(url, 'POST', '/api/pair', b'{}',
-                {'Cookie': cookie, 'Origin': url, 'Content-Type': 'application/json'}, timeout=10, limit=65536)
+                {'Cookie': cookie, 'Origin': transport.origin(url), 'Content-Type': 'application/json'}, timeout=10, limit=65536)
             answer = json.loads(body) if status == 200 else {}
             pair = {'id': answer['id'], 'key': answer['key']}
             if not re.fullmatch(r'[0-9a-f]{16}', pair['id']) or not re.fullmatch(r'[0-9a-f]{64}', pair['key']):
@@ -208,20 +212,26 @@ class RemoteDecks(Discovery):
 
     def save(self, data):
         name, username, password = data.get('name', ''), data.get('username', ''), data.get('password', '')
-        if not all(isinstance(v, str) and v.strip() for v in (name, username)) or len(name) > 100 or not name.isprintable() or len(username) > 100:
+        url = deck_url(data.get('url'))
+        tunnelled = transport.tunnel_id(url) is not None  # Joined by code: no login of its own here.
+        if (not all(isinstance(v, str) for v in (name, username)) or not name.strip() or not (username.strip() or tunnelled)
+                or len(name) > 100 or not name.isprintable() or len(username) > 100):
             raise ValueError('Enter a connection name and login')
         username = username.strip()
-        url = deck_url(data.get('url'))
         if url == self.local_url:
             raise ValueError('This is the current DeckAway')
         identity = data.get('id') or secrets.token_hex(12)
         old = self.get(identity) if data.get('id') else {}
+        if tunnelled and old.get('url') != url:
+            raise ValueError('A computer joins through its link with a code from this server, not by its address')
         if not isinstance(password, str) or len(password) > 4096:
             raise ValueError('Invalid DeckAway password')
         # Reusing a password is allowed only for the same saved destination and login.
         same = bool(old) and old.get('url') == url and old.get('username') == username
         typed, password = bool(password), password or (old.get('password', '') if same else '')
-        if not password:
+        if same and tunnelled:
+            typed = False  # Its pair key signs in; a password typed here would go nowhere.
+        elif not password:
             raise ValueError('Enter the DeckAway password')
         extras = data.get('urls', old.get('urls', []) if old.get('url') == url else [])
         if not isinstance(extras, list) or len(extras) > MAX_ADDRESSES:
@@ -250,12 +260,16 @@ class RemoteDecks(Discovery):
             raise ValueError('Update DeckAway on that computer first: this version cannot be connected over the local network')
         if paired and extras:
             profile['urls'] = extras  # Without a pair key another address could never be trusted.
+        if old.get('tunnel') and f"tunnel://{old['tunnel']['id']}" in self.addresses(profile):
+            profile['tunnel'] = old['tunnel']
         self.keep(profile, old, cookie)
         return {k: profile[k] for k in PUBLIC}
 
     def keep(self, profile, old, cookie):
         """Write a verified connection down and start its addresses afresh."""
         identity, url = profile['id'], profile['url']
+        if old and old.get('tunnel') and old['tunnel'] != profile.get('tunnel'):
+            transport.TUNNELS and transport.TUNNELS.route(old['tunnel']['id'], None)
         with self.lock:
             names = {p['name'].casefold() for key,p in self.profiles.items() if key != identity}
             profile['name'] = unique_name(profile['name'], lambda n: n.casefold() in names, 100)
@@ -266,8 +280,12 @@ class RemoteDecks(Discovery):
                 if old:self.profiles[identity] = old
                 else:self.profiles.pop(identity, None)
                 raise
-            self.cookies[identity] = cookie
-            self.proven[identity] = {url: time.monotonic() + PROOF_TTL}
+            if cookie:
+                self.cookies[identity] = cookie
+                self.proven[identity] = {url: time.monotonic() + PROOF_TTL}
+            else:
+                self.cookies.pop(identity, None)
+                self.proven.pop(identity, None)
             self.routes.pop(identity, None)
             for key in [k for k in self.down if k[0] == identity]:
                 del self.down[key]
@@ -283,6 +301,57 @@ class RemoteDecks(Discovery):
             self.cookies.pop(identity, None)
             self.proven.pop(identity, None)
             self.routes.pop(identity, None)
+        self.sync_tunnels()
+
+    def sync_tunnels(self):
+        """Tell the hub which computers may hold connections to it and where their panels say they listen."""
+        hub = transport.TUNNELS
+        if hub is None:
+            return
+        with self.lock:
+            wanted = {p['tunnel']['id']: p['tunnel']['at'] for p in self.profiles.values() if isinstance(p.get('tunnel'), dict)}
+        for tid in set(hub.routes) - set(wanted):
+            hub.route(tid, None)
+        for tid, at in wanted.items():
+            hub.route(tid, at)
+
+    def tunnel_allowed(self, tid, secret):
+        """Whether a connection dialled in with this credential belongs to a computer saved here."""
+        with self.lock:
+            saved = next((p['tunnel'] for p in self.profiles.values()
+                          if isinstance(p.get('tunnel'), dict) and p['tunnel'].get('id') == tid), None)
+        return bool(saved) and same_secret(secret, saved.get('hash'))
+
+    def adopt_tunnel(self, offer):
+        """A computer joined with a one-time code: its link becomes a connection, or one more address of the
+        connection it already has. It sent a pair key, so this server signs in to it without a password."""
+        name, instance, at, pair = (offer.get(k) for k in ('name', 'instance', 'at', 'pair'))
+        if (not isinstance(name, str) or not name.strip() or len(name) > 100 or not name.isprintable()
+                or not isinstance(instance, str) or not re.fullmatch(r'[A-Za-z0-9_-]{8,64}', instance)
+                or not isinstance(at, str) or not re.fullmatch(lan.ADDRESS, at) or not isinstance(pair, dict)
+                or not re.fullmatch(r'[0-9a-f]{16}', str(pair.get('id'))) or not re.fullmatch(r'[0-9a-f]{64}', str(pair.get('key')))):
+            raise ValueError('The computer sent an invalid connection request')
+        if instance == self.instance():
+            raise ValueError('This is the current DeckAway')
+        tid, secret = secrets.token_hex(8), secrets.token_hex(32)
+        url = f'tunnel://{tid}'
+        with self.lock:
+            old = next((copy.deepcopy(p) for p in self.profiles.values() if p.get('instance') == instance), {})
+            if old:
+                profile = copy.deepcopy(old)
+                urls = [u for u in profile.get('urls', []) if transport.tunnel_id(u) is None]
+                if transport.tunnel_id(profile['url']) is not None:
+                    profile['url'] = url  # Joined again: the new link replaces the old one.
+                else:
+                    profile['urls'] = urls[:MAX_ADDRESSES - 1] + [url]
+                profile['pair'] = {'id': pair['id'], 'key': pair['key']}  # Just made there: surely valid.
+            else:
+                profile = {'id': secrets.token_hex(12), 'name': name.strip(), 'url': url, 'username': '', 'password': '',
+                           'pair': {'id': pair['id'], 'key': pair['key']}, 'instance': instance}
+            profile['tunnel'] = {'id': tid, 'hash': secret_hash(secret), 'at': at}
+        self.keep(profile, old, None)
+        self.sync_tunnels()
+        return {'id': tid, 'secret': secret, 'deck': profile['id']}
 
     def authentication(self, identity, language='en', stale=None, deadline=None):
         """Pass the rejected cookie as `stale` to force a new login unless another request already did.
@@ -323,18 +392,23 @@ class RemoteDecks(Discovery):
     def direct(self, identity, language='en'):
         """A link that opens the computer's own panel signed in, once: its address is the one the owner entered,
         the secret after `#` comes from the computer itself (`integrations/direct.py`)."""
+        if transport.tunnel_id(self.get(identity)['url']) is not None:
+            raise ValueError('This computer is reached only through its link to this server: open its panel on it')
         profile, cookie = self.authentication(identity, language)
         try:
             status, _, body = transport.http_request(profile['url'], 'POST', '/api/direct_link', b'{}',
-                {'Cookie': cookie, 'Origin': profile['url'], 'Content-Type': 'application/json'}, timeout=10, limit=65536)
-            token = json.loads(body).get('token') if status == 200 else None
+                {'Cookie': cookie, 'Origin': transport.origin(profile['url']), 'Content-Type': 'application/json'}, timeout=10, limit=65536)
+            answer = json.loads(body) if status == 200 else {}
+            token, local = answer.get('token'), answer.get('lan')
         except (OSError, http.client.HTTPException, ValueError, AttributeError):
             raise ValueError('Remote DeckAway did not respond; retry') from None
         if status == 404:
             raise ValueError('Update DeckAway on that computer first: this version cannot be opened directly')
         if not isinstance(token, str) or not re.fullmatch(r'[0-9a-f]{64}', token):
             raise ValueError('The computer did not give a sign-in link; reconnect it and retry')
-        return self.get(identity)['url'] + '/direct#' + token
+        # Its local network address rides along: a browser in that network continues there (`direct.PAGE`).
+        local = '@' + local if isinstance(local, str) and re.fullmatch(r'\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}', local) else ''
+        return self.get(identity)['url'] + '/direct#' + token + local
 
     def learn_pair(self, profile, cookie):
         """A connection saved before pairing existed gets its key at a password sign-in, asked once per run.
@@ -378,7 +452,7 @@ class RemoteDecks(Discovery):
             try:
                 try:
                     result = transport.http_request(profile['url'], method, path, body,
-                        {'Cookie': cookie, 'Origin': profile['url'], 'Content-Type': content_type,
+                        {'Cookie': cookie, 'Origin': transport.origin(profile['url']), 'Content-Type': content_type,
                          'Accept-Encoding': 'gzip' if compressed else 'identity'},
                         timeout=timeout, limit=limit, connect=CONNECT_TIMEOUT if profile.get('urls') else None,
                         deadline=deadline)
@@ -419,7 +493,7 @@ class RemoteDecks(Discovery):
         body = LimitedReader(stream, length)
         try:
             result = transport.http_request(profile['url'], 'POST', path, body,
-                {'Cookie': cookie, 'Origin': profile['url'], 'Content-Type': 'application/octet-stream',
+                {'Cookie': cookie, 'Origin': transport.origin(profile['url']), 'Content-Type': 'application/octet-stream',
                  'Content-Length': str(length), 'Accept-Encoding': 'identity'}, timeout=timeout, limit=1024*1024)
         except (OSError, http.client.HTTPException) as error:
             # How far it got tells a browser that sent less than it declared from a computer that stopped reading.
@@ -523,7 +597,7 @@ class RemoteDecks(Discovery):
                 self._check_model_route(profile, url)
                 try:
                     status, _, body = transport.http_request(url, 'GET', '/api/model_catalog',
-                        headers={'Cookie': cookie, 'Origin': url, 'Accept-Encoding': 'identity'},
+                        headers={'Cookie': cookie, 'Origin': transport.origin(url), 'Accept-Encoding': 'identity'},
                         timeout=12, limit=256 * 1024, connect=CONNECT_TIMEOUT, deadline=deadline)
                 except Unreachable:
                     self.fail(identity, url)
@@ -570,13 +644,17 @@ class RemoteDecks(Discovery):
                 wait = deadline - time.monotonic()
                 if wait <= 0:
                     raise PairedModelError(502, 'The connected DeckAway model server did not respond')
-                parsed = urlsplit(url)
-                connection = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=min(wait, CONNECT_TIMEOUT))
                 try:
+                    if transport.tunnel_id(url) is None:
+                        parsed = urlsplit(url)
+                        connection = http.client.HTTPConnection(parsed.hostname, parsed.port, timeout=min(wait, CONNECT_TIMEOUT))
+                    else:
+                        connection = transport.Connection(url, timeout=min(wait, CONNECT_TIMEOUT))
                     connection.connect()
                 except OSError:
                     self.fail(identity, url)
-                    connection.close()
+                    if connection is not None:
+                        connection.close()
                     connection = None
                     continue
                 break
@@ -586,7 +664,7 @@ class RemoteDecks(Discovery):
             try:
                 sock = connection.sock
                 sock.settimeout(max(0.1, deadline - time.monotonic()))
-                request_headers = {**model_headers(headers), 'Cookie': cookie, 'Origin': url,
+                request_headers = {**model_headers(headers), 'Cookie': cookie, 'Origin': transport.origin(url),
                                    'X-DeckAway-Instance': instance, 'X-DeckAway-Model-Profile': provider,
                                    'Accept-Encoding': 'identity'}
                 connection.request('POST', MODEL_PATHS[path], body, request_headers)
@@ -618,12 +696,11 @@ class RemoteDecks(Discovery):
     def terminal_socket(self, identity, language='en'):
         for _ in range(1 + MAX_ADDRESSES):
             profile, cookie = self.authentication(identity, language)
-            parsed = urlsplit(profile['url'])
             try:
                 # A computer with one address may take its time: Tailscale builds the path to a waking machine.
-                link = socket.create_connection((parsed.hostname, parsed.port), timeout=CONNECT_TIMEOUT if profile.get('urls') else 10)
+                link = transport.dial(profile['url'], CONNECT_TIMEOUT if profile.get('urls') else 10)
                 link.settimeout(10)
-                return link, profile['url'], cookie
+                return link, transport.origin(profile['url']), cookie
             except OSError:
                 self.fail(identity, profile['url'])
                 if len(self.addresses(self.get(identity))) == 1:
@@ -644,6 +721,13 @@ class UnavailableDecks:
         raise ValueError(self.message)
 
     get = save = remove = discover = request = request_stream = terminal_socket = authentication = direct = unavailable
+    adopt_tunnel = unavailable
+
+    def tunnel_allowed(self, *args):
+        return False
+
+    def sync_tunnels(self):
+        pass
     model_catalog = open_model = unavailable
 
     def fail(self, *args):
