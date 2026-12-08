@@ -94,16 +94,17 @@ function configureSource(){returnToNew=true;$("dlg").close();openSettings("model
 
 /* ---------- computers ---------- */
 function renderComputers(data,network){
-  for(const id of ["network_name","network_public_url","network_isolate","show_results","auto_titles","screen_digests"]){
+  for(const id of ["network_name","network_public_url","network_isolate","show_results","auto_titles","screen_digests","share_network"]){
     const input=$(id);if(input.dataset.ready!=="1"){input.disabled=false;input.dataset.ready="1"}
   }
-  syncField($("network_name"),network.name);syncField($("network_public_url"),network.public_url);for(const [id,value] of [["network_isolate",network.isolate_terminals===true],["show_results",network.show_results!==false],["auto_titles",network.auto_titles!==false],["screen_digests",network.screen_digests===true]])if(!$(id).disabled)$(id).checked=value;
+  syncField($("network_name"),network.name);syncField($("network_public_url"),network.public_url);for(const [id,value] of [["network_isolate",network.isolate_terminals===true],["show_results",network.show_results!==false],["auto_titles",network.auto_titles!==false],["screen_digests",network.screen_digests===true],["share_network",network.share_network===true]])if(!$(id).disabled)$(id).checked=value;
   $("network_bind").textContent="http://"+network.bind_host+":"+network.bind_port+(network.lan_address?" · http://"+network.lan_address+":"+network.bind_port:"");
   $("network_browser").textContent=location.origin;
   const count=data.decks.length;
   $("deck_summary").textContent=count?tr("Подключено: {0}",[count]):tr("Пока не подключены");
   $("deck_summary").className="card-status "+(count?"ok":"idle");
   $("network_isolate_row").hidden=$("network_isolate_hint").hidden=!count;
+  $("share_network_row").hidden=$("share_network_hint").hidden=!count;
   if($("settings_dlg").open){loadContainers();loadLan();loadNear()}else renderContainers();
   renderDeckDiscovery(data.discovery);
   if(editorInUse($("deck_editor")))return;
@@ -196,6 +197,15 @@ async function saveAutoTitles(){
   const input=$("auto_titles");input.disabled=true;
   const stored=deckDirectory.network||{};
   try{await saveNetworkSettings(stored.isolate_terminals===true,{name:stored.name||deckDirectory.name,public_url:stored.public_url||"",auto_titles:input.checked});toast(tr("Настройки сохранены"),"success");loadSessions()}catch(e){input.checked=!input.checked;toast(e.message)}finally{input.disabled=false}
+}
+
+async function saveShareNetwork(){
+  const input=$("share_network");input.disabled=true;
+  const stored=deckDirectory.network||{};
+  try{
+    await saveNetworkSettings(stored.isolate_terminals===true,{name:stored.name||deckDirectory.name,public_url:stored.public_url||"",share_network:input.checked});
+    toast(input.checked?tr("Компьютеры получают подключения друг к другу; через минуту обновите их панели"):tr("Настройки сохранены"),"success");
+  }catch(e){input.checked=!input.checked;toast(e.message)}finally{input.disabled=false}
 }
 
 async function saveScreenDigests(){

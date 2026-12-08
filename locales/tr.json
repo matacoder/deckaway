@@ -1367,6 +1367,9 @@
     "На все компьютеры": "Tüm bilgisayarlara",
     "Секрет {0} скопирован": "{0} gizli anahtarı kopyalandı",
     "Скиллы агентов": "Ajan becerileri",
-    "Ваши скиллы на каждом компьютере. Общая копия хранится на этом сервере и в зашифрованных бэкапах; её можно поставить на любой компьютер вместе с файлами ключей, которые скилл читает из ~/.config.": "Her bilgisayardaki becerileriniz. Ortak kopya bu sunucuda ve şifreli yedeklerde tutulur; becerinin ~/.config içinden okuduğu anahtar dosyalarıyla birlikte herhangi bir bilgisayara kurabilirsiniz."
+    "Ваши скиллы на каждом компьютере. Общая копия хранится на этом сервере и в зашифрованных бэкапах; её можно поставить на любой компьютер вместе с файлами ключей, которые скилл читает из ~/.config.": "Her bilgisayardaki becerileriniz. Ortak kopya bu sunucuda ve şifreli yedeklerde tutulur; becerinin ~/.config içinden okuduğu anahtar dosyalarıyla birlikte herhangi bir bilgisayara kurabilirsiniz.",
+    "Общая сеть": "Ortak ağ",
+    "Каждый подключённый компьютер получает подключения ко всем остальным и к этому серверу: панель любого из них, открытая напрямую, показывает всю сеть. Входы уходят только на компьютеры, к которым этот сервер уже подключён, и только по Tailscale. Повторяется раз в 6 часов и после каждого нового подключения.": "Bağlı her bilgisayar diğer tümüne ve bu sunucuya bağlantıları alır: herhangi birinin doğrudan açılan paneli tüm ağı gösterir. Oturum bilgileri yalnızca bu sunucunun zaten bağlı olduğu bilgisayarlara ve yalnızca Tailscale üzerinden gider. 6 saatte bir ve her yeni bağlantıdan sonra tekrarlanır.",
+    "Компьютеры получают подключения друг к другу; через минуту обновите их панели": "Bilgisayarlar birbirine bağlantıları alıyor; bir dakika sonra panellerini yenileyin"
   }
 }

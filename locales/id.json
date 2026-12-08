@@ -1367,6 +1367,9 @@
     "На все компьютеры": "Ke semua komputer",
     "Секрет {0} скопирован": "Rahasia {0} disalin",
     "Скиллы агентов": "Skill agen",
-    "Ваши скиллы на каждом компьютере. Общая копия хранится на этом сервере и в зашифрованных бэкапах; её можно поставить на любой компьютер вместе с файлами ключей, которые скилл читает из ~/.config.": "Skill Anda di setiap komputer. Salinan bersama disimpan di server ini dan di cadangan terenkripsi; pasang di komputer mana pun bersama berkas kunci yang dibaca skill dari ~/.config."
+    "Ваши скиллы на каждом компьютере. Общая копия хранится на этом сервере и в зашифрованных бэкапах; её можно поставить на любой компьютер вместе с файлами ключей, которые скилл читает из ~/.config.": "Skill Anda di setiap komputer. Salinan bersama disimpan di server ini dan di cadangan terenkripsi; pasang di komputer mana pun bersama berkas kunci yang dibaca skill dari ~/.config.",
+    "Общая сеть": "Jaringan bersama",
+    "Каждый подключённый компьютер получает подключения ко всем остальным и к этому серверу: панель любого из них, открытая напрямую, показывает всю сеть. Входы уходят только на компьютеры, к которым этот сервер уже подключён, и только по Tailscale. Повторяется раз в 6 часов и после каждого нового подключения.": "Setiap komputer yang terhubung menerima koneksi ke semua yang lain dan ke server ini: panel mana pun, dibuka langsung, menampilkan seluruh jaringan. Data masuk hanya dikirim ke komputer yang sudah terhubung ke server ini, dan hanya lewat Tailscale. Diulang setiap 6 jam dan setelah setiap koneksi baru.",
+    "Компьютеры получают подключения друг к другу; через минуту обновите их панели": "Komputer sedang menerima koneksi satu sama lain; muat ulang panelnya dalam satu menit"
   }
 }

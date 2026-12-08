@@ -1367,6 +1367,9 @@
     "На все компьютеры": "Na wszystkie komputery",
     "Секрет {0} скопирован": "Skopiowano sekret {0}",
     "Скиллы агентов": "Skille agentów",
-    "Ваши скиллы на каждом компьютере. Общая копия хранится на этом сервере и в зашифрованных бэкапах; её можно поставить на любой компьютер вместе с файлами ключей, которые скилл читает из ~/.config.": "Twoje skille na każdym komputerze. Wspólna kopia jest na tym serwerze i w szyfrowanych kopiach zapasowych; zainstaluj ją na dowolnym komputerze razem z plikami kluczy, które skill czyta z ~/.config."
+    "Ваши скиллы на каждом компьютере. Общая копия хранится на этом сервере и в зашифрованных бэкапах; её можно поставить на любой компьютер вместе с файлами ключей, которые скилл читает из ~/.config.": "Twoje skille na każdym komputerze. Wspólna kopia jest na tym serwerze i w szyfrowanych kopiach zapasowych; zainstaluj ją na dowolnym komputerze razem z plikami kluczy, które skill czyta z ~/.config.",
+    "Общая сеть": "Wspólna sieć",
+    "Каждый подключённый компьютер получает подключения ко всем остальным и к этому серверу: панель любого из них, открытая напрямую, показывает всю сеть. Входы уходят только на компьютеры, к которым этот сервер уже подключён, и только по Tailscale. Повторяется раз в 6 часов и после каждого нового подключения.": "Każdy podłączony komputer dostaje połączenia do wszystkich pozostałych i do tego serwera: panel każdego z nich, otwarty bezpośrednio, pokazuje całą sieć. Dane logowania trafiają tylko do komputerów, z którymi ten serwer jest już połączony, i tylko przez Tailscale. Powtarzane co 6 godzin i po każdym nowym połączeniu.",
+    "Компьютеры получают подключения друг к другу; через минуту обновите их панели": "Komputery dostają połączenia do siebie nawzajem; odśwież ich panele za minutę"
   }
 }

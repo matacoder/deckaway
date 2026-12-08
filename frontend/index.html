@@ -485,6 +485,8 @@ __PANEL_STYLE__</style></head><body>
         <div id="fleet_bar" class="fleet-bar"></div><div id="deck_connections"></div>
         <label class="integration-toggle" id="network_isolate_row" hidden><span>Изолировать терминалы других компьютеров</span><input type="checkbox" role="switch" id="network_isolate" disabled onchange="saveIsolation()"></label>
         <p class="hint" id="network_isolate_hint" hidden>Терминалы других компьютеров открываются в песочнице без доступа к этой панели. Там не работают горячие клавиши, копирование выделением и свайп меню.</p>
+        <label class="integration-toggle" id="share_network_row" hidden><span>Общая сеть</span><input type="checkbox" role="switch" id="share_network" disabled onchange="saveShareNetwork()"></label>
+        <p class="hint" id="share_network_hint" hidden>Каждый подключённый компьютер получает подключения ко всем остальным и к этому серверу: панель любого из них, открытая напрямую, показывает всю сеть. Входы уходят только на компьютеры, к которым этот сервер уже подключён, и только по Tailscale. Повторяется раз в 6 часов и после каждого нового подключения.</p>
         <p class="hub-section-title">Найти и подключить</p>
         <div class="deck-toolbar"><div class="deck-port"><label for="deck_port">Порт</label><input type="text" id="deck_port" inputmode="numeric" pattern="[0-9]*" maxlength="5" value="8790"></div><div class="deck-actions"><button type="button" id="deck_discover" onclick="discoverDecks()">Найти в сети</button><button type="button" onclick="editDeck()">Добавить вручную</button></div></div>
         <p id="deck_discovery_status" class="hint" role="status"></p><div id="deck_discovery_results"></div>

@@ -2668,7 +2668,8 @@ def action_windows_project_directory(d):
 ACTIONS = {
     "check_update": lambda d: version_info(force=True),
     "auto_update": lambda d: {"auto_update":auto_update_service().save(d.get("enabled"))},
-    'decks_save': lambda d: {'deck':remote_decks.save(d)},
+    'decks_save': lambda d: {'deck':remote_decks.save(d), **spread_network_soon()},
+    'decks_import': lambda d: accept_network(d),
     'decks_remove': lambda d: remote_decks.remove(d.get('id')),
     'decks_discover': lambda d: {'discovery':remote_decks.discover(d.get('port',8790))},
     'network_save': lambda d: action_network_save(d),
@@ -3210,7 +3211,63 @@ def action_near_link(d):
 def action_network_save(d):
     saved = network_settings.save(d)
     lan_listener.sync()  # The switch acts at once, not at the next check.
+    if saved.get('share_network'):
+        spread_network_soon()
     return {'network': saved}
+
+
+_spread_lock = threading.Lock()
+SPREAD_EVERY = 6 * 3600
+
+
+def spread_network():
+    """Give every connected computer the connections to all the others and to this one (`share_network`)."""
+    from integrations import network_share
+    if network_settings.get().get('share_network') is not True or not hasattr(remote_decks, 'profiles'):
+        return {}
+    if not _spread_lock.acquire(blocking=False):
+        return {}
+    try:
+        own = network_share.own_entry(network_settings.get()['name'] or socket.gethostname(), BIND_HOST, BIND_PORT,
+                                      PANEL_USER, PANEL_PASSWORD, own_instance())
+        with remote_decks.lock:
+            profiles = {key: dict(value) for key, value in remote_decks.profiles.items()}
+        everyone, report = network_share.entries(profiles, own), {}
+        for identity, profile in profiles.items():
+            offer = network_share.for_deck(everyone, identity, profile.get('instance', ''))
+            try:
+                report[profile['name']] = remote_json(identity, '/api/decks_import', {'decks': offer}, timeout=120)
+            except (ValueError, OSError) as error:
+                report[profile['name']] = {'error': type(error).__name__}
+        # Names and counts only: the offers carry passwords.
+        print('share network: ' + '; '.join(f"{name}: +{len(r.get('added', []))}" if 'error' not in r
+                                            else f"{name}: {r['error']}" for name, r in report.items()),
+              file=sys.stderr, flush=True)
+        return report
+    finally:
+        _spread_lock.release()
+
+
+def spread_network_soon():
+    threading.Thread(target=spread_network, name='deckaway-share-network', daemon=True).start()
+    return {}
+
+
+def spread_network_loop():
+    time.sleep(60)
+    while True:
+        try:
+            spread_network()
+        except Exception as error:  # A later round retries; the panel must not lose this thread.
+            print(f'share network: {type(error).__name__}', file=sys.stderr, flush=True)
+        time.sleep(SPREAD_EVERY)
+
+
+def accept_network(d):
+    from integrations import network_share
+    if not hasattr(remote_decks, 'profiles'):
+        raise ValueError('DeckAway connections are disabled on this computer')
+    return network_share.accept(remote_decks, d.get('decks'), own_instance(), f'http://{BIND_HOST}:{BIND_PORT}')
 
 
 def lan_status():
@@ -4725,7 +4782,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.command != 'GET' or not path.startswith('/t/'):
                     raise ValueError('Only terminal WebSocket upgrades are supported')
                 return self.proxy_remote_terminal(identity, path)
-            if urlsplit(path).path in ('/api/vault_take', '/api/skill_take'):
+            if urlsplit(path).path in ('/api/vault_take', '/api/skill_take', '/api/decks_import'):
                 # Values go computer to computer through the gateway itself (`vault_grant`), never to a page.
                 raise ValueError('Secret values are not passed to the page')
             if self.command == 'GET' and urlsplit(path).path == '/api/screen_stream':
@@ -5348,6 +5405,7 @@ def main(on_ready=None):
     auto_update_service().run()
     threading.Thread(target=sync_loop, daemon=True).start()
     threading.Thread(target=backup_loop, name='agent-deck-backups', daemon=True).start()
+    threading.Thread(target=spread_network_loop, name='deckaway-share-network-loop', daemon=True).start()
     threading.Thread(target=feature_groups().run_forever, name='agent-deck-feature-groups', daemon=True).start()
     threading.Thread(target=gallery_loop, name='agent-deck-gallery', daemon=True).start()
     try:

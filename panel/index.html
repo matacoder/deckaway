@@ -1870,6 +1870,8 @@ body.board-dragging .tile-grip{cursor:grabbing}
         <div id="fleet_bar" class="fleet-bar"></div><div id="deck_connections"></div>
         <label class="integration-toggle" id="network_isolate_row" hidden><span>Изолировать терминалы других компьютеров</span><input type="checkbox" role="switch" id="network_isolate" disabled onchange="saveIsolation()"></label>
         <p class="hint" id="network_isolate_hint" hidden>Терминалы других компьютеров открываются в песочнице без доступа к этой панели. Там не работают горячие клавиши, копирование выделением и свайп меню.</p>
+        <label class="integration-toggle" id="share_network_row" hidden><span>Общая сеть</span><input type="checkbox" role="switch" id="share_network" disabled onchange="saveShareNetwork()"></label>
+        <p class="hint" id="share_network_hint" hidden>Каждый подключённый компьютер получает подключения ко всем остальным и к этому серверу: панель любого из них, открытая напрямую, показывает всю сеть. Входы уходят только на компьютеры, к которым этот сервер уже подключён, и только по Tailscale. Повторяется раз в 6 часов и после каждого нового подключения.</p>
         <p class="hub-section-title">Найти и подключить</p>
         <div class="deck-toolbar"><div class="deck-port"><label for="deck_port">Порт</label><input type="text" id="deck_port" inputmode="numeric" pattern="[0-9]*" maxlength="5" value="8790"></div><div class="deck-actions"><button type="button" id="deck_discover" onclick="discoverDecks()">Найти в сети</button><button type="button" onclick="editDeck()">Добавить вручную</button></div></div>
         <p id="deck_discovery_status" class="hint" role="status"></p><div id="deck_discovery_results"></div>
@@ -7246,16 +7248,17 @@ function configureSource(){returnToNew=true;$("dlg").close();openSettings("model
 
 /* ---------- computers ---------- */
 function renderComputers(data,network){
-  for(const id of ["network_name","network_public_url","network_isolate","show_results","auto_titles","screen_digests"]){
+  for(const id of ["network_name","network_public_url","network_isolate","show_results","auto_titles","screen_digests","share_network"]){
     const input=$(id);if(input.dataset.ready!=="1"){input.disabled=false;input.dataset.ready="1"}
   }
-  syncField($("network_name"),network.name);syncField($("network_public_url"),network.public_url);for(const [id,value] of [["network_isolate",network.isolate_terminals===true],["show_results",network.show_results!==false],["auto_titles",network.auto_titles!==false],["screen_digests",network.screen_digests===true]])if(!$(id).disabled)$(id).checked=value;
+  syncField($("network_name"),network.name);syncField($("network_public_url"),network.public_url);for(const [id,value] of [["network_isolate",network.isolate_terminals===true],["show_results",network.show_results!==false],["auto_titles",network.auto_titles!==false],["screen_digests",network.screen_digests===true],["share_network",network.share_network===true]])if(!$(id).disabled)$(id).checked=value;
   $("network_bind").textContent="http://"+network.bind_host+":"+network.bind_port+(network.lan_address?" · http://"+network.lan_address+":"+network.bind_port:"");
   $("network_browser").textContent=location.origin;
   const count=data.decks.length;
   $("deck_summary").textContent=count?tr("Подключено: {0}",[count]):tr("Пока не подключены");
   $("deck_summary").className="card-status "+(count?"ok":"idle");
   $("network_isolate_row").hidden=$("network_isolate_hint").hidden=!count;
+  $("share_network_row").hidden=$("share_network_hint").hidden=!count;
   if($("settings_dlg").open){loadContainers();loadLan();loadNear()}else renderContainers();
   renderDeckDiscovery(data.discovery);
   if(editorInUse($("deck_editor")))return;
@@ -7348,6 +7351,15 @@ async function saveAutoTitles(){
   const input=$("auto_titles");input.disabled=true;
   const stored=deckDirectory.network||{};
   try{await saveNetworkSettings(stored.isolate_terminals===true,{name:stored.name||deckDirectory.name,public_url:stored.public_url||"",auto_titles:input.checked});toast(tr("Настройки сохранены"),"success");loadSessions()}catch(e){input.checked=!input.checked;toast(e.message)}finally{input.disabled=false}
+}
+
+async function saveShareNetwork(){
+  const input=$("share_network");input.disabled=true;
+  const stored=deckDirectory.network||{};
+  try{
+    await saveNetworkSettings(stored.isolate_terminals===true,{name:stored.name||deckDirectory.name,public_url:stored.public_url||"",share_network:input.checked});
+    toast(input.checked?tr("Компьютеры получают подключения друг к другу; через минуту обновите их панели"):tr("Настройки сохранены"),"success");
+  }catch(e){input.checked=!input.checked;toast(e.message)}finally{input.disabled=false}
 }
 
 async function saveScreenDigests(){

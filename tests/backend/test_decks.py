@@ -158,7 +158,7 @@ class RemoteDeckTests(PanelCase):
     def test_network_settings_persist_privately_and_reject_credential_urls(self):
         settings = NetworkSettings(self.home)
         value = settings.save({'name':'Main server','public_url':'https://deck.example.com/'})
-        self.assertEqual(value, {'name':'Main server','public_url':'https://deck.example.com','isolate_terminals':False,'show_results':True,'lan':False,'near':True,'auto_titles':True,'screen_digests':False,'sleep_days':3,'daily_restart':True})
+        self.assertEqual(value, {'name':'Main server','public_url':'https://deck.example.com','isolate_terminals':False,'show_results':True,'lan':False,'near':True,'auto_titles':True,'screen_digests':False,'sleep_days':3,'daily_restart':True,'share_network':False})
         self.assertEqual(NetworkSettings(self.home).get(), value)
         self.assertEqual(settings.path.stat().st_mode & 0o777, 0o600)
         for url in ('https://user:secret@deck.example.com','https://deck.example.com/path','https://deck.example.com?secret=x','javascript:alert(1)','https://deck.example.com:wrong'):
@@ -212,7 +212,7 @@ class RemoteDeckTests(PanelCase):
 
     def test_secret_values_and_skill_contents_never_go_to_the_page_through_the_proxy(self):
         service=self.enterContext(patch.object(self.panel,'remote_decks'))
-        for action in ('vault_take','skill_take'):
+        for action in ('vault_take','skill_take','decks_import'):
             handler=self.handler('POST');handler.path='/deck/'+ID+'/api/'+action
             handler.headers.update({'Content-Type':'application/json','Content-Length':'2'});handler.rfile=io.BytesIO(b'{}')
             handler.post_request()
