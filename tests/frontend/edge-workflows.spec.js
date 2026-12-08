@@ -33,6 +33,8 @@ test('commit pagination, worktree selection and group diff work',async({app,page
  });
  await page.route('**/api/git/group_diff?*',r=>{groupRequests.push(new URL(r.request().url()).searchParams.get('shas'));return r.fulfill({json:{files:files.map(f=>({...f,changes:[{...f,short:'aaaaaaa',subject:'First page'}]}))}})});
  await app.open({width:1280,height:900});await page.locator('#b_project').click();
+ await expect(page.locator('#project_tabs [data-tab="decisions"]')).toHaveAttribute('aria-selected','true');  // Questions open first.
+ await page.locator('#project_tabs [data-tab="changes"]').click();
  await page.locator('.git-tree').selectOption('/work/feature');await expect.poll(()=>requests.some(p=>p.includes('tree=%2Fwork%2Ffeature'))).toBe(true);
  await page.locator('#project_tabs [data-tab="commits"]').click();await page.locator('.git-more').click();await expect(page.locator('#git_body')).toContainText('Second page');await expect(page.locator('.git-row')).toHaveCount(2);
  await page.locator('#project_tabs [data-tab="groups"]').click();await page.locator('.git-group').click();await expect(page.locator('#git_body .diff-file')).toContainText('app.js');expect(groupRequests).toEqual([sha]);

@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.22
+
+- The right panel opens on Questions (what agents wait for) by default; a tab you chose on a wide screen is still remembered.
+
 ## 2.3.21
 
 - Links without Tailscale (Settings → Server → Other computers): a computer dials the server's public https address itself (port 443, a WebSocket upgrade any reverse proxy passes) and keeps a few connections open; the server reaches it through them. Neither Tailscale nor an open port is needed, and to a national filter it is ordinary TLS to a web site. An already connected computer gets its link from its menu ("Link without Tailscale"); a new one pastes a one-time code (30 minutes, once) made on the server. The server signs in over the link with a pair key the computer gives when it joins, never a password; a link is one more address of the computer, tried after Tailscale and the local network. An optional entry point (host:port of a forwarder in your own country) is dialled instead while the certificate is still checked against the server's name. Removing the computer on the server ends its link.

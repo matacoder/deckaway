@@ -5989,7 +5989,7 @@ if(typeof module!=="undefined")module.exports={quickChips,quickRows,laterWhen,de
 // open while sessions switch (remembered in this browser), a full-screen dialog on phones. Each tab keeps
 // its own state and scroll; a tab loads for the open session only when shown.
 const PROJECT_TABS=["changes","commits","groups","files","decisions"];
-const project={tab:"changes",moving:false};
+const project={tab:"decisions",moving:false};  // Questions first: what agents wait for.
 const projectDocked=()=>!isMobile();
 function savedProjectTab(){try{const tab=localStore.getItem("cc.project");return PROJECT_TABS.includes(tab)?tab:""}catch(e){return ""}}
 function rememberProject(tab){try{localStore.setItem("cc.project",tab)}catch(e){}}
