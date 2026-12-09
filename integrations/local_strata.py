@@ -197,7 +197,7 @@ function Stage-StrataModel($Data, [string]$Folder, [string]$Stage) {
 }
 
 function Start-Strata($Data, [string]$Folder, [string]$Key) {
-    $null = Windows-Port -Port $Data.port
+    $Data.port = Usable-Port $Data $Folder
     $python, $entry = Strata-Python $Folder
     $arguments = @('-E', '-s', '-X', 'utf8', $entry, 'launch', '--model-path', (Join-Path $Folder 'model'),
                    '--custom-label', $Data.label) + @($Data.args) +
@@ -240,6 +240,6 @@ function Run-StrataOperation($Data, [string]$Folder, [string]$Stage) {
     if ($key -cnotmatch '^[a-f0-9]{64}$') { throw 'DECKAWAY:The Windows model key file is invalid' }
     if (-not $process) { $process = Start-Strata $Data $Folder $key }
     Test-NativeModel $process $Data.port $key $Data.model $Data.smoke $true
-    return @{running=$true;key=$key}
+    return @{running=$true;key=$key;port=$Data.port}
 }
 """

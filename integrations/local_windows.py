@@ -413,18 +413,34 @@ function Start-Native([string]$Exe, [string[]]$Arguments, [string]$Folder, [stri
 }
 
 function Windows-Port([int[]]$Reserved = @(), [int]$Port = 0) {
-    for ($attempt = 0; $attempt -lt 20; $attempt++) {
-        $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, $Port)
+    for ($attempt = 0; $attempt -lt 40; $attempt++) {
+        # Below the dynamic range (49152+): WSL's mirrored networking reserves a random block of it at each boot.
+        $candidate = if ($Port) { $Port } else { Get-Random -Minimum 20000 -Maximum 49000 }
+        $listener = New-Object Net.Sockets.TcpListener([Net.IPAddress]::Loopback, $candidate)
         $listener.ExclusiveAddressUse = $true
         try {
             $listener.Start()
-            $allocated = ([Net.IPEndPoint]$listener.LocalEndpoint).Port
-            if ($allocated -notin $Reserved) { return $allocated }
+            if ($candidate -notin $Reserved) { return $candidate }
         } catch [Net.Sockets.SocketException] {
-            throw 'DECKAWAY:The Windows model loopback port is already in use'
+            if ($Port) { throw 'DECKAWAY:The Windows model loopback port is already in use' }
         } finally { $listener.Stop() }
     }
     throw 'DECKAWAY:Windows could not reserve a loopback port for the model'
+}
+
+function Usable-Port($Data, [string]$Folder) {
+    # A saved port nobody listens on but Windows refuses was reserved after a reboot (WSL takes a random
+    # block): the release moves to another port and the panel learns it from the answer.
+    try { return Windows-Port -Port $Data.port }
+    catch {
+        $listening = @(Get-NetTCPConnection -State Listen -LocalPort $Data.port -ErrorAction SilentlyContinue)
+        if ($listening.Count) { throw }
+    }
+    $path = Join-Path $Folder 'release.json'
+    $manifest = Read-NativeJson $path
+    $manifest.port = Windows-Port @($Data.reserved)
+    Write-NativeText $path ($manifest | ConvertTo-Json -Compress)
+    return $manifest.port
 }
 
 function Native-Exe([string]$Folder) {
@@ -651,7 +667,7 @@ function Run-WindowsOperation($Data) {
     $key = [IO.File]::ReadAllText($keyPath).Trim()
     if ($key -cnotmatch '^[a-f0-9]{64}$') { throw 'DECKAWAY:The Windows model key file is invalid' }
     if (-not $process) {
-        $null = Windows-Port -Port $Data.port
+        $Data.port = Usable-Port $Data $folder
         $arguments = @('--host', '127.0.0.1', '--port', [string]$Data.port, '--model', (Join-Path $folder 'model.gguf'),
                        '--alias', $Data.model, '--api-key-file', $keyPath) + @($Data.args)
         $process = Start-Native $exe $arguments $folder $Data.gpu
@@ -661,7 +677,7 @@ function Run-WindowsOperation($Data) {
         } catch { Stop-OwnedProcess $process; throw }
     }
     Test-NativeModel $process $Data.port $key $Data.model $Data.smoke
-    return @{running=$true;key=$key}
+    return @{running=$true;key=$key;port=$Data.port}
 }
 
 __STRATA__
@@ -871,13 +887,19 @@ class WindowsLocalInference(LocalInference):
                 raise InferenceError(GPU_BUSY)
         recipe = self._recipe(release['recipe_id'])
         minutes = recipe.get('start_minutes', 12)
+        with self.lock:
+            taken = sorted({item['port'] for item in self.state['releases'].values()
+                            if item['id'] != release['id'] and item['port']})
         started = self._native('start', release, timeout=(minutes + 10) * 60 + 30, model=release['model'],
                                args=recipe['args'], gpu=release['gpu_id'], smoke=smoke,
-                               label=recipe['model'].get('label', ''), minutes=minutes)
+                               label=recipe['model'].get('label', ''), minutes=minutes, reserved=taken)
         key = started.get('key')
         if (started.get('running') is not True or not isinstance(key, str)
                 or not re.fullmatch(r'[a-f0-9]{64}', key)):
             raise InferenceError('Windows did not prove ownership of the model endpoint')
+        port = started.get('port', release['port'])
+        if port != release['port']:
+            self._move(release, port, taken, key, recipe)
         if not unshadowed(release['port']):
             raise InferenceError('The Windows model port is shadowed inside WSL. Close the WSL listener and retry')
         try:
@@ -891,6 +913,18 @@ class WindowsLocalInference(LocalInference):
         with self.lock:
             self._health[release['id']] = time.monotonic(), True
         return key
+
+    def _move(self, release, port, taken, key, recipe):
+        """Windows reserved the saved port after a reboot (WSL takes a random block); the model now serves on
+        another one, so the release and its profile follow it."""
+        if type(port) is not int or not 1 <= port <= 65535 or port in taken:
+            raise InferenceError('Windows did not reserve a valid model loopback port')
+        release.update(port=port, url=f'http://{LOOPBACK}:{port}')
+        with self.switch_lock, self.lock:
+            self._record(dict(release))
+            if release['profile_id']:
+                self.register(release['id'], release['name'], release['url'], release['model'], key,
+                              recipe['parameters']['context'])
 
     def _stop_process(self, release):
         self._native('stop', release)

@@ -201,6 +201,43 @@ class ManagerTests(unittest.TestCase):
         self.assertEqual((status['active'], status['previous'], status['running']), (active['id'], None, True))
         self.service.unregister.assert_called_once_with(previous['id'], previous['profile_id'])
 
+    def test_a_start_on_a_port_reserved_after_reboot_moves_the_release_and_its_profile(self):
+        active = self.tracked('a', 56324)
+        other = self.tracked('b', 8701, 'e' * 24)
+        self.service._save(active=active['id'], wanted=True)
+        key = 'c' * 64
+        with patch.object(self.service, 'scan', return_value=self.scan), patch.object(
+            local, 'unshadowed', return_value=True
+        ), patch.object(self.service, '_native', side_effect=[
+            {'owned': False}, {'running': True, 'key': key, 'port': 48324}
+        ]) as native, patch.object(local, 'model_request', return_value={'data': [{'id': active['model']}]}) as request:
+            self.service.job = {}
+            self.service._launch(dict(active))
+        self.assertEqual(native.call_args_list[1].kwargs['reserved'], [other['port']])
+        moved = self.service.state['releases'][active['id']]
+        self.assertEqual((moved['port'], moved['url']), (48324, 'http://127.0.0.1:48324'))
+        request.assert_called_once_with(48324, '/v1/models', key)
+        self.register.assert_called_once_with(active['id'], active['name'], 'http://127.0.0.1:48324',
+                                               active['model'], key, self.recipe['parameters']['context'])
+
+    def test_a_moved_port_that_another_release_holds_is_refused(self):
+        active = self.tracked('a', 56324)
+        self.tracked('b', 8701, 'e' * 24)
+        with patch.object(self.service, 'scan', return_value=self.scan), patch.object(
+            local, 'unshadowed', return_value=True
+        ), patch.object(self.service, '_native', side_effect=[
+            {'owned': False}, {'running': True, 'key': 'c' * 64, 'port': 8701}
+        ]), self.assertRaisesRegex(local.InferenceError, 'valid model loopback port'):
+            self.service.job = {}
+            self.service._launch(dict(active))
+        self.assertEqual(self.service.state['releases'][active['id']]['port'], 56324)
+
+    def test_the_script_picks_ports_below_the_range_wsl_reserves(self):
+        script = local._SCRIPT
+        self.assertIn('Get-Random -Minimum 20000 -Maximum 49000', script)
+        self.assertEqual(script.count('Usable-Port $Data'), 2)
+        self.assertIn("return @{running=$true;key=$key;port=$Data.port}", script)
+
     def test_unowned_listener_cannot_serve_managed_profile(self):
         active = self.tracked('a', 8700)
         self.service._save(active=active['id'], wanted=True)

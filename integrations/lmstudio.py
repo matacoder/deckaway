@@ -170,7 +170,8 @@ class LMStudio:
         identity = hashlib.sha256(('deckaway-local:' + release_id).encode()).hexdigest()[:24]
         with self.lock:
             old = self.profiles.get(identity)
-            if old and (old.get('managed_release') != release_id or old['url'] != url
+            # The url may change: a Windows model moves off a port reserved after a reboot.
+            if old and (old.get('managed_release') != release_id
                         or [item['id'] for item in old['models']] != [model]):
                 raise ValueError('Saved local model profile differs from its release')
             profile = dict(old or {}, id=identity, name=name, url=url, key=key, managed_release=release_id,

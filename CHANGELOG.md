@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.24
+
+- A local model on Windows starts again after a reboot that left its port inside the block WSL reserves (mirrored networking takes a random block of the dynamic ports at each boot; the start said "The Windows model loopback port is already in use"): when nothing listens there, the model moves to another port and its profile follows. New models get ports below 49152, outside that range.
+
 ## 2.3.23
 
 - Sharing the network ("One network from any computer") works: the server's request that gives each computer the others was refused by its own proxy rules since 2.3.20, so a computer's own panel (↗, or opened at its local address) showed neither the server nor the other computers and their local models.

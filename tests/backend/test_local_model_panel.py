@@ -40,7 +40,11 @@ class LocalModelPanelTests(PanelCase):
             with self.assertRaisesRegex(ValueError, 'Manage this model'):
                 operation({'id': self.profile, **data})
         with self.assertRaisesRegex(ValueError, 'differs from its release'):
-            self.panel.register_local_model(self.release, 'Qwen', 'http://127.0.0.1:42000', self.model, 'new-secret', self.context)
+            self.panel.register_local_model(self.release, 'Qwen', self.url, 'another-model', 'new-secret', self.context)
+        # A Windows model that moved off a port reserved after a reboot keeps its profile at the new port.
+        self.assertEqual(self.profile, self.panel.register_local_model(
+            self.release, 'Qwen', 'http://127.0.0.1:42000', self.model, 'new-secret', self.context))
+        self.assertEqual(self.panel.model_service().profiles[self.profile]['url'], 'http://127.0.0.1:42000')
 
     def test_orphan_managed_profile_is_hidden_and_cannot_reach_the_upstream(self):
         self.runtime.status.return_value = {'active': None, 'running': False, 'releases': []}
