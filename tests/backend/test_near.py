@@ -1,5 +1,9 @@
 import http.client
 import json
+import shutil
+import ssl
+import tempfile
+from pathlib import Path
 import socket
 import subprocess
 import threading
@@ -127,7 +131,8 @@ class ListenerTests(unittest.TestCase):
 
     def test_off_by_default_and_on_with_a_certificate(self):
         listener, serve, _ = self.listener(enabled=False)
-        self.assertEqual(listener.sync(), {'near': False, 'address': None, 'error': None, 'port': near.PORT, 'pending': False, 'step': None})
+        self.assertEqual(listener.sync(), {'near': False, 'address': None, 'error': None, 'port': near.PORT, 'pending': False,
+                                           'step': None, 'panel': None, 'panel_error': None})
         serve.assert_not_called()
         listener, serve, _ = self.listener()
         self.assertEqual(listener.sync()['address'], f'https://mac.tail1.ts.net:{near.PORT}')
@@ -192,6 +197,21 @@ class ListenerTests(unittest.TestCase):
             threading.Event().wait(0.02)
         self.assertEqual(listener.status()['step'], None)
         self.assertEqual(listener.status()['address'], f'https://mac.tail1.ts.net:{near.PORT}')
+
+    def test_the_whole_panel_gets_its_own_https_door_with_the_same_certificate(self):
+        listener, serve, certificate = self.listener()
+        panel = Mock(return_value=Mock())
+        listener.panel = panel
+        status = listener.sync()
+        self.assertEqual(status['panel'], f'https://mac.tail1.ts.net:{near.PANEL_PORT}')
+        self.assertEqual(panel.call_args[0][:2], ('100.70.0.5', near.PANEL_PORT))
+        self.assertEqual(serve.call_args[0][:2], ('100.70.0.5', near.PORT))  # Terminals keep their own door.
+        busy, serve, certificate = self.listener()
+        busy.panel = Mock(side_effect=OSError())
+        status = busy.sync()
+        self.assertTrue(status['address'])
+        self.assertIsNone(status['panel'])
+        self.assertIn(str(near.PANEL_PORT), status['panel_error'])
 
     def test_a_panel_off_tailscale_has_no_door(self):
         listener, serve, _ = self.listener(host='192.168.1.5')
@@ -312,3 +332,45 @@ class NearHTTPTests(PanelCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@unittest.skipUnless(shutil.which('openssl'), 'needs openssl to make a certificate')
+class SecurePanelTests(PanelCase):
+    """The whole panel over real TLS: its pages and API, a Secure cookie, never treated as our proxy."""
+    def setUp(self):
+        folder = Path(tempfile.mkdtemp())  # Before the case mocks external commands.
+        self.addCleanup(shutil.rmtree, folder)
+        cert, key = folder / 'cert.pem', folder / 'key.pem'
+        subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=mac.test',
+                        '-addext', 'subjectAltName=DNS:mac.test', '-keyout', str(key), '-out', str(cert)],
+                       input=b'', capture_output=True, check=True)
+        super().setUp()
+        self.enterContext(patch.object(self.panel.Handler, 'log_message'))
+        context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+        context.load_cert_chain(str(cert), str(key))
+        self.server = self.panel.serve_near('127.0.0.1', 0, context, self.panel.SecureServer)
+        thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(lambda: (self.server.shutdown(), self.server.server_close(), thread.join(5)))
+        self.client = ssl.create_default_context(cafile=str(cert))
+
+    def request(self, path, headers=None):
+        connection = http.client.HTTPSConnection('mac.test', self.server.server_address[1], context=self.client, timeout=5)
+        connection.sock = self.client.wrap_socket(socket.create_connection(self.server.server_address, 5),
+                                                  server_hostname='mac.test')
+        try:
+            connection.request('GET', path, headers=headers or {})
+            response = connection.getresponse()
+            return response.status, response.read()
+        finally:
+            connection.close()
+
+    def test_serves_the_panel_and_its_api_not_the_terminal_door(self):
+        self.assertEqual(self.request('/api/hello')[0], 200)
+        self.assertEqual(self.request('/api/sessions')[0], 401)
+        self.assertNotEqual(self.request(near.PING)[0], 204)  # The panel's own routes, not the terminal door's.
+        handler = self.panel.Handler.__new__(self.panel.Handler)
+        handler.server, handler.client_address, handler.headers = self.server, ('100.70.0.9', 1), {'X-Forwarded-For': '1.2.3.4'}
+        self.assertTrue(handler.is_https())
+        self.assertFalse(handler.via_proxy())
+        self.assertIn('; Secure', handler.sign_in_cookie())

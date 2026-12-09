@@ -1393,6 +1393,7 @@
     "«{0}» теперь связан и без Tailscale": "“{0}” is now linked without Tailscale too",
     "Связать без Tailscale": "Link without Tailscale",
     "связь через интернет сейчас не установлена": "the link over the internet is not up right now",
-    "Подключиться": "Connect"
+    "Подключиться": "Connect",
+    "Терминал {0} · панель {1}": "Terminal {0} · panel {1}"
   }
 }

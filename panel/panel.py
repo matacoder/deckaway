@@ -3191,15 +3191,16 @@ def serve_lan(address):
 lan_listener = lan.Listener(lambda: network_settings.get().get('lan') is True, serve_lan, BIND_HOST)
 
 
-def serve_near(address, port, context):
-    server = NearServer((address, port), Handler)
+def serve_near(address, port, context, kind=None):
+    server = (kind or NearServer)((address, port), Handler)
     server.daemon_threads = True
     server.context = context
     return server
 
 
 near_listener = near.Listener(lambda: network_settings.get().get('near') is True, serve_near, BIND_HOST,
-                              near.Certificate(os.path.expanduser('~/.config/cc-panel/tls')))
+                              near.Certificate(os.path.expanduser('~/.config/cc-panel/tls')),
+                              panel=lambda address, port, context: serve_near(address, port, context, SecureServer))
 
 
 def action_near_save(d):
@@ -4013,7 +4014,8 @@ ACTIONS.update(file_save=action_file_save, file_mkdir=action_file_mkdir, open_fo
                telegram_config=lambda d: {'telegram': telegram_service().save(d)},
                telegram_pair=lambda d: {'telegram': telegram_service().pair()},
                answer=action_answer, fetch_picture=pictures.action,
-               direct_link=lambda d: {'token': direct_links.create(), 'lan': own_lan_address()},
+               direct_link=lambda d: {'token': direct_links.create(), 'lan': own_lan_address(),
+                                      'https': near_listener.status()['panel']},
                decks_direct=lambda d: {'url': remote_decks.direct(d.get('id'))},
                leftovers_stop=lambda d: leftovers_service().stop(d.get('pids')),
                upkeep_save=action_upkeep_save,
@@ -4086,6 +4088,12 @@ class NearServer(PanelHTTPServer):
             request.close()  # The plain socket it wraps is detached; this one holds the descriptor.
 
 
+class SecureServer(NearServer):
+    """The whole panel over HTTPS on the Tailscale name: a browser gives the microphone only to a secure page."""
+    near = False
+    secure = True
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "cc-panel/1.0"
     protocol_version = "HTTP/1.1"
@@ -4115,7 +4123,8 @@ class Handler(BaseHTTPRequestHandler):
             addr = ipaddress.ip_address(self.client_address[0])
         except ValueError:
             return False
-        if getattr(getattr(self, 'server', None), 'lan', False) or getattr(getattr(self, 'server', None), 'near', False) is True:
+        server = getattr(self, 'server', None)
+        if getattr(server, 'lan', False) or getattr(server, 'near', False) is True or getattr(server, 'secure', False) is True:
             # Every local network client has a private address: there it is a stranger, not our proxy.
             return False
         # a proxy on this host (Caddy) connects from our own Tailscale address; tailnet peers have other IPs
@@ -4133,7 +4142,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def is_https(self):
         # Traefik marks secure WebSocket upgrades as wss; their Origin remains https.
-        if getattr(getattr(self, 'server', None), 'near', False) is True:
+        server = getattr(self, 'server', None)
+        if getattr(server, 'near', False) is True or getattr(server, 'secure', False) is True:
             return True
         return self.via_proxy() and self.headers.get("X-Forwarded-Proto", "").lower() in ("https", "wss")
 
@@ -5028,7 +5038,7 @@ class Handler(BaseHTTPRequestHandler):
             self.close_connection = True
             try:
                 while True:
-                    readable,_,_ = select.select([self.connection,backend],[],[],300)
+                    readable = ready_sockets([self.connection, backend], 300)
                     if not readable:break
                     for connection in readable:
                         chunk = connection.recv(65536)
@@ -5148,10 +5158,7 @@ class Handler(BaseHTTPRequestHandler):
         head = b"" if frame and not upgrade else None
         try:
             while True:
-                pending = isinstance(backend, ssl.SSLSocket) and backend.pending()
-                readable, _, _ = select.select(socks, [], [], 0 if pending else 300)
-                if pending and backend not in readable:
-                    readable.append(backend)
+                readable = ready_sockets(socks, 300)
                 if not readable:
                     break
                 for s in readable:
@@ -5170,6 +5177,13 @@ class Handler(BaseHTTPRequestHandler):
             pass
         finally:
             backend.close()
+
+
+def ready_sockets(socks, timeout):
+    """select() that also counts bytes TLS has already decrypted: the HTTPS door and a tunnel hold such sockets."""
+    pending = [s for s in socks if isinstance(s, ssl.SSLSocket) and s.pending()]
+    readable = select.select(socks, [], [], 0 if pending else timeout)[0]
+    return readable + [s for s in pending if s not in readable]
 
 
 def open_tty_backend():

@@ -81,6 +81,13 @@ class RemoteDeckTests(PanelCase):
             self.assertEqual(self.decks.direct(ID), URL + '/direct#' + token + '@192.168.1.20:8790')
             self.transport.return_value = (200, {}, json.dumps({'token': token, 'lan': 'evil.example:80'}).encode())
             self.assertEqual(self.decks.direct(ID), URL + '/direct#' + token)
+            # Its HTTPS door wins, so the page gets the microphone; only a Tailscale name is followed.
+            secure = 'https://mac.tail1.ts.net:8792'
+            self.transport.return_value = (200, {}, json.dumps({'token': token, 'lan': '192.168.1.20:8790', 'https': secure}).encode())
+            self.assertEqual(self.decks.direct(ID), secure + '/direct#' + token)
+            for odd in ('https://evil.example:8792', 'http://mac.tail1.ts.net:8792', secure + '/x', 'https://ts.net:1'):
+                self.transport.return_value = (200, {}, json.dumps({'token': token, 'https': odd}).encode())
+                self.assertEqual(self.decks.direct(ID), URL + '/direct#' + token)
             self.transport.return_value = (404, {}, b'{"error":"not found"}')
             with self.assertRaisesRegex(ValueError, 'Update DeckAway'):
                 self.decks.direct(ID)

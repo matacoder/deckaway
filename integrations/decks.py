@@ -56,6 +56,9 @@ def unpacked(result, limit):
     return status, {k: v for k, v in headers.items() if k.lower() not in ('content-encoding', 'content-length')}, plain
 
 
+SECURE_PANEL = re.compile(r'https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+ts\.net:\d{1,5}')
+
+
 class RemoteDecks(Discovery):
     def __init__(self, directory, local_url, instance=lambda: '', local_address=lambda: lan.lan_address()):
         self.directory = Path(directory)
@@ -399,13 +402,16 @@ class RemoteDecks(Discovery):
             status, _, body = transport.http_request(profile['url'], 'POST', '/api/direct_link', b'{}',
                 {'Cookie': cookie, 'Origin': transport.origin(profile['url']), 'Content-Type': 'application/json'}, timeout=10, limit=65536)
             answer = json.loads(body) if status == 200 else {}
-            token, local = answer.get('token'), answer.get('lan')
+            token, local, secure = answer.get('token'), answer.get('lan'), answer.get('https')
         except (OSError, http.client.HTTPException, ValueError, AttributeError):
             raise ValueError('Remote DeckAway did not respond; retry') from None
         if status == 404:
             raise ValueError('Update DeckAway on that computer first: this version cannot be opened directly')
         if not isinstance(token, str) or not re.fullmatch(r'[0-9a-f]{64}', token):
             raise ValueError('The computer did not give a sign-in link; reconnect it and retry')
+        # Its own HTTPS door (Tailscale's name and certificate) comes first: only a secure page gets the microphone.
+        if isinstance(secure, str) and SECURE_PANEL.fullmatch(secure):
+            return secure + '/direct#' + token
         # Its local network address rides along: a browser in that network continues there (`direct.PAGE`).
         local = '@' + local if isinstance(local, str) and re.fullmatch(r'\d{1,3}(?:\.\d{1,3}){3}:\d{1,5}', local) else ''
         return self.get(identity)['url'] + '/direct#' + token + local

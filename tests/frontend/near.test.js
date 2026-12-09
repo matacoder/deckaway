@@ -21,6 +21,8 @@ test("the settings row says what the computer does",()=>{
   expect(nearMeta({state:"ok",near:true,step:"issue"},t)).toBe("Получаю сертификат через Tailscale, первый раз до минуты…");
   expect(nearMeta({state:"ok",near:true,address:"https://mac.tail1.ts.net:8791"},t)).toBe("https://mac.tail1.ts.net:8791");
   expect(nearMeta({state:"ok",near:true,error:"Turn on HTTPS Certificates"},t)).toBe("Turn on HTTPS Certificates");
+  expect(nearMeta({state:"ok",near:true,address:"https://mac.tail1.ts.net:8791",panel:"https://mac.tail1.ts.net:8792"},t))
+    .toBe("Терминал https://mac.tail1.ts.net:8791 · панель https://mac.tail1.ts.net:8792");
 });
 
 function answers({link=LINK,ping=true,status=200}={}){

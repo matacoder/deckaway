@@ -8271,7 +8271,8 @@ async function nearTerminalSrc(deck,name){
 function nearMeta(machine,translate){
   if(machine.state==="offline")return translate("Не отвечает");
   if(machine.state==="old")return translate("Нужна новая версия панели");
-  if(machine.near&&machine.address)return machine.address;
+  // The whole panel's HTTPS address too: there the browser gives it the microphone.
+  if(machine.near&&machine.address)return machine.panel?translate("Терминал {0} · панель {1}",[machine.address,machine.panel]):machine.address;
   if(machine.near&&machine.error)return machine.error;
   if(!machine.near)return translate("Выключено");
   // What the computer is doing right now, so a first certificate (up to a minute) does not look like a hang.

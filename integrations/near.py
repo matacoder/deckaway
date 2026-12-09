@@ -21,6 +21,7 @@ import time
 from pathlib import Path
 
 PORT = 8791
+PANEL_PORT = 8792
 TTL = 12 * 3600
 REFRESH = 24 * 3600
 RETRY = 600
@@ -38,6 +39,12 @@ PEM = re.compile(rb'-----BEGIN ([A-Z ]+)-----\r?\n.+?-----END \1-----\r?\n?', re
 def port():
     raw = os.environ.get('AGENT_DECK_NEAR_PORT', '')
     return int(raw) if raw.isdigit() and 0 < int(raw) < 65536 else PORT
+
+
+def panel_port():
+    """The whole panel over HTTPS with the same certificate, so a browser gives it the microphone."""
+    raw = os.environ.get('AGENT_DECK_HTTPS_PORT', '')
+    return int(raw) if raw.isdigit() and 0 < int(raw) < 65536 else PANEL_PORT
 
 
 def tailscale_binary():
@@ -155,11 +162,12 @@ class Certificate:
 
 class Listener:
     """The HTTPS door, open while its switch is on and a certificate is at hand; renewed once a day."""
-    def __init__(self, enabled, serve, host, certificate, clock=time.time, pause=60):
+    def __init__(self, enabled, serve, host, certificate, clock=time.time, pause=60, panel=None):
         self.enabled, self.serve, self.host, self.certificate = enabled, serve, host, certificate
-        self.clock, self.pause = clock, pause
+        self.clock, self.pause, self.panel = clock, pause, panel
         self.lock, self.refreshing, self.step = threading.Lock(), threading.Lock(), None
         self.server, self.name, self.error, self.checked, self.stamp, self.started = None, None, None, 0, None, False
+        self.panel_server, self.panel_error = None, None
 
     def usable_host(self):
         if self.host in ('0.0.0.0', '::'):
@@ -168,10 +176,11 @@ class Listener:
         return self.host if is_tailnet(self.host) else None
 
     def close(self):
-        if self.server:
-            self.server.shutdown()
-            self.server.server_close()
-        self.server, self.name = None, None
+        for server in (self.server, self.panel_server):
+            if server:
+                server.shutdown()
+                server.server_close()
+        self.server, self.panel_server, self.name, self.panel_error = None, None, None, None
 
     def sync(self, force=False):
         """Opens, renews or closes the door. The certificate is fetched outside the lock: the first one can
@@ -219,6 +228,8 @@ class Listener:
         name = name or self.name  # A failed renewal keeps the certificate in use; the next day tries again.
         stamp = self.certificate.stamp()
         if self.server and stamp == self.stamp and name == self.name:
+            if not self.panel_server:
+                self.open_panel()  # Its port was busy the last time.
             return self.status_locked()
         self.close()
         try:
@@ -229,7 +240,20 @@ class Listener:
         self.name, self.stamp = name, stamp
         threading.Thread(target=self.server.serve_forever, name='agent-deck-near', daemon=True).start()
         print(f'cc-panel terminals also on https://{name}:{port()}', flush=True)
+        self.open_panel()
         return self.status_locked()
+
+    def open_panel(self):
+        # A second door: terminals keep theirs, which has no API, cookie or sign-in.
+        if not self.panel:
+            return
+        try:
+            self.panel_server = self.panel(self.usable_host(), panel_port(), self.certificate.context())
+        except (OSError, ssl.SSLError) as failure:
+            self.panel_error = f'Port {panel_port()} could not be opened ({type(failure).__name__})'
+            return
+        threading.Thread(target=self.panel_server.serve_forever, name='agent-deck-https', daemon=True).start()
+        print(f'cc-panel also on https://{self.name}:{panel_port()}', flush=True)
 
     def sync_later(self):
         """The switch answers at once; the certificate follows and the page asks again."""
@@ -239,8 +263,10 @@ class Listener:
 
     def status_locked(self):
         address = f'https://{self.name}:{port()}' if self.server and self.name else None
+        panel = f'https://{self.name}:{panel_port()}' if self.panel_server and self.name else None
         return {'near': self.enabled() is True, 'address': address, 'error': self.error, 'port': port(),
-                'pending': self.refreshing.locked(), 'step': self.step if self.refreshing.locked() else None}
+                'pending': self.refreshing.locked(), 'step': self.step if self.refreshing.locked() else None,
+                'panel': panel, 'panel_error': self.panel_error}
 
     def status(self):
         with self.lock:

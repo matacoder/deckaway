@@ -1393,6 +1393,7 @@
     "«{0}» теперь связан и без Tailscale": "«{0}» artık Tailscale olmadan da bağlı",
     "Связать без Tailscale": "Tailscale olmadan bağla",
     "связь через интернет сейчас не установлена": "internet üzerinden bağlantı şu an kurulu değil",
-    "Подключиться": "Bağlan"
+    "Подключиться": "Bağlan",
+    "Терминал {0} · панель {1}": "Terminal {0} · panel {1}"
   }
 }

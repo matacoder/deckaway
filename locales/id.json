@@ -1393,6 +1393,7 @@
     "«{0}» теперь связан и без Tailscale": "“{0}” kini juga tertaut tanpa Tailscale",
     "Связать без Tailscale": "Tautkan tanpa Tailscale",
     "связь через интернет сейчас не установлена": "tautan lewat internet sedang tidak aktif",
-    "Подключиться": "Hubungkan"
+    "Подключиться": "Hubungkan",
+    "Терминал {0} · панель {1}": "Terminal {0} · panel {1}"
   }
 }

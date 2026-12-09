@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.27
+
+- A computer's own panel over HTTPS: with "Terminal directly" on (the default), the panel also listens at `https://<its Tailscale name>:8792` with the same Tailscale certificate (`AGENT_DECK_HTTPS_PORT` to change the port), so dictation and other features a browser keeps for secure pages work there. ↗ opens that address when the computer has it, ahead of the local network address (Tailscale between two devices on the same Wi-Fi goes directly over it). Settings → Terminal directly shows the address. The terminal door on 8791 still serves terminals only.
+
 ## 2.3.26
 
 - Claude Code 2.1.340's form of several questions is a question again on every step, including the last one ("Submit answers / Cancel"): it shows a tab row ("Ask  Size ✔  Color  Submit") instead of "Question 1/2" and no longer writes "Ready to submit your answers?". The tab row is no longer part of a question's title.
