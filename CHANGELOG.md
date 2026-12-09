@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.26
+
+- Claude Code 2.1.340's form of several questions is a question again on every step, including the last one ("Submit answers / Cancel"): it shows a tab row ("Ask  Size ✔  Color  Submit") instead of "Question 1/2" and no longer writes "Ready to submit your answers?". The tab row is no longer part of a question's title.
+
 ## 2.3.25
 
 - Claude Code's permission questions are seen again (answer buttons on the page, in notifications and in Telegram): Claude Code 2.1.340 moved "Esc to cancel" to the end of the dialog's footer ("Tab to amend · ctrl+x r to report unwanted prompt · Esc to cancel"), and DeckAway looked for it only at the start of the line.

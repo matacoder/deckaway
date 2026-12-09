@@ -58,6 +58,9 @@ COUNTDOWN = re.compile(r"\bautomatically\b.*\bin \d+:\d\d\b", re.I)
 READY = re.compile(r"^Ready to submit your answers\?$", re.I)
 BOX = re.compile(r"^\[([ xX✓✔])\]\s*")
 TABS = re.compile(r"^←.*→$")
+# Claude Code 2.1.340's form of several questions: a tab row instead of "Question 1/2" and, on its last tab,
+# instead of "Ready to submit your answers?".
+ASK_TABS = re.compile(r"^Ask\s{2,}\S.*\sSubmit$")
 ACTION = re.compile(r"^[›❯>]?\s*(?:Next|Submit)$")
 REVIEW_TAB = re.compile(r"^←.*[✓✔]\s+Submit\s+→$")
 REVIEW_RULE = re.compile(r"^[─━═]{4,}(?:\s+[^\s─━═]+(?:\s+[─━═]+)?)?$")
@@ -117,13 +120,14 @@ def parse_question(session, agent, instance, screen):
     if any("to clear notes" in line.lower() for line in lines[max(0, end - 2):end + 2]):
         return None  # Notes focus requires a different adapter, never send selection keys there.
     start = max(0, end - 60)
-    headers = [i for i in range(start, end) if re.match(r"^Question \d+/\d+", lines[i])]
+    headers = [i for i in range(start, end) if re.match(r"^Question \d+/\d+", lines[i]) or ASK_TABS.match(lines[i])]
     queued = [i for i in range(start, end) if 'Queued follow-up inputs' in lines[i]]
     async_form = bool(queued and end < len(lines) and re.search(r'shift\+\s*→\s+main prompt', lines[end], re.I))
     progress = ""
     if headers:
         start = headers[-1] + 1
-        progress = re.match(r"Question \d+/\d+", lines[headers[-1]])[0]
+        counted = re.match(r"Question \d+/\d+", lines[headers[-1]])
+        progress = counted[0] if counted else ""
     elif async_form:
         start = queued[-1] + 1
     rows = [(i, OPTION.match(lines[i])) for i in range(start, end) if OPTION.match(lines[i])]

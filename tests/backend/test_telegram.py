@@ -95,6 +95,18 @@ enter submit   ctrl+] skip   shift+→ main prompt
         self.assertIn('touch /tmp/qtest/x.txt', parsed.title)
         self.assertIn('Do you want to proceed?', parsed.title)
 
+    def test_claude_2_1_340_form_of_several_questions_has_a_tab_row_and_no_ready_line(self):
+        # Captured from Claude Code 2.1.340: a tab row replaces "Question 1/2" and "Ready to submit your answers?".
+        keys = '\n  ↑/↓ to navigate · ←/→ to switch · Enter to select · Esc to cancel\n'
+        top = '❯ Use the AskUserQuestion tool\n' + '─' * 60 + '\n'
+        first = parse_question('demo', 'claude', '%1:1', top + '  Ask  Size   Color   Submit\n\n  Which size?\n\n'
+                               '  ❯ 1. Small\n       Small size\n    2. Large\n       Large size\n    3. Type something else\n' + keys)
+        self.assertEqual((first.title, first.options, first.selected), ('Which size?', ('Small', 'Large', 'Type something else'), 0))
+        submit = parse_question('demo', 'claude', '%1:1', top + '  Ask  Size ✔   Color ✔   Submit\n\n  Size:   Small\n  Color:  Blue\n\n'
+                                '  ❯ 1. Submit answers\n    2. Cancel\n' + keys)
+        self.assertEqual((submit.title, submit.options, submit.selected), ('Size:   Small\nColor:  Blue', ('Submit answers', 'Cancel'), 0))
+        self.assertNotEqual(first.fingerprint, submit.fingerprint)
+
     def test_codex_approval_asks_above_a_long_command(self):
         # Shape of Codex's approval dialog: the question, then a command longer than the usual few lines.
         command = '\n'.join(f"  Get-Content 'C:\\Users\\demo\\logs\\{i}.log' -Tail 12" for i in range(12))
