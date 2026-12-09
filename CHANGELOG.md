@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.23
+
+- Sharing the network ("One network from any computer") works: the server's request that gives each computer the others was refused by its own proxy rules since 2.3.20, so a computer's own panel (↗, or opened at its local address) showed neither the server nor the other computers and their local models.
+
 ## 2.3.22
 
 - The right panel opens on Questions (what agents wait for) by default; a tab you chose on a wide screen is still remembered.

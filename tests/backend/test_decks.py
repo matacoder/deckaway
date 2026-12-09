@@ -61,9 +61,10 @@ class RemoteDeckTests(PanelCase):
         self.assertEqual(deck_url('http://192.168.1.20:8790'),'http://192.168.1.20:8790')  # The local network.
         for invalid in ('http://127.0.0.1:8790','http://8.8.8.8:8790','http://169.254.1.1','http://example.com','http://100.68.39.62/path',URL+'?a=b',URL+'#x','http://user:pass@100.68.39.62','file:///tmp/x','https://100.68.39.62:8790'):
             with self.subTest(url=invalid), self.assertRaises(ValueError):deck_url(invalid)
-        for path in ('/api/sessions?preview=demo','/api/github/repos?refresh=1','/t/ws','/t/?arg=%3Dcc-demo'):
+        # The gateway's own call that shares the network (the page proxy refuses it by name).
+        for path in ('/api/sessions?preview=demo','/api/github/repos?refresh=1','/t/ws','/t/?arg=%3Dcc-demo','/api/decks_import'):
             self.assertEqual(remote_path(path),path)
-        for invalid in ('//evil/api/x','https://evil/api/x','/login','/deck/x/api/x','/api/decks','/api/network','/t/../login','/t/%2e%2e/login','/t/ws\r\nHost: evil',
+        for invalid in ('//evil/api/x','https://evil/api/x','/login','/deck/x/api/x','/api/decks','/api/decks_save','/api/decks_direct','/api/network','/t/../login','/t/%2e%2e/login','/t/ws\r\nHost: evil',
                         '/t/?arg=_keep&arg=%3B&arg=run-shell&arg=id','/t/ws?arg=%3Dcc-demo&arg=x','/t/?arg=cc-a%3Bb'):
             with self.subTest(path=invalid), self.assertRaises(ValueError):remote_path(invalid)
         self.transport.assert_not_called()

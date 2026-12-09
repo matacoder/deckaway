@@ -107,7 +107,8 @@ def remote_path(raw):
         raise ValueError('Only DeckAway API and terminal paths may be proxied')
     # A key or a link for signing in without the password is asked for only by the gateway itself
     # (`RemoteDecks.pair`, `RemoteDecks.direct`), never by a page through it.
-    if decoded.startswith(('/api/decks', '/api/network', '/api/pair', '/api/direct')):
+    # `decks_import` is the gateway's own call (`spread_network`); the page proxy refuses it by name.
+    if decoded != '/api/decks_import' and decoded.startswith(('/api/decks', '/api/network', '/api/pair', '/api/direct')):
         raise ValueError('Nested gateway configuration is not supported')
     if decoded in PROVIDER_ROUTES:
         raise ValueError('Model streams require a saved paired-model binding')
