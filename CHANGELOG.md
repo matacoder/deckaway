@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.25
+
+- Claude Code's permission questions are seen again (answer buttons on the page, in notifications and in Telegram): Claude Code 2.1.340 moved "Esc to cancel" to the end of the dialog's footer ("Tab to amend · ctrl+x r to report unwanted prompt · Esc to cancel"), and DeckAway looked for it only at the start of the line.
+
 ## 2.3.24
 
 - A local model on Windows starts again after a reboot that left its port inside the block WSL reserves (mirrored networking takes a random block of the dynamic ports at each boot; the start said "The Windows model loopback port is already in use"): when nothing listens there, the model moves to another port and its profile follows. New models get ports below 49152, outside that range.

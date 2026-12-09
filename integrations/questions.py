@@ -45,8 +45,9 @@ class Question:
 
 OPTION = re.compile(r"^\s*([›❯>●]?)\s*(\d{1,2})[.)]\s+(.+)$")
 FOOTER = re.compile(r"(?:enter|return|⏎)\s+(?:to\s+)?(?:submit(?: (?:answer|all))?|select|confirm|continue|proceed)\b"
-                    # Claude Code's permission dialog since 2.1 names no Enter key: "Esc to cancel · Tab to amend".
-                    r"|^esc to cancel\b", re.I)
+                    # Claude Code's permission dialog since 2.1 names no Enter key: "Esc to cancel · Tab to amend",
+                    # later "Tab to amend · ctrl+x r to report unwanted prompt · Esc to cancel".
+                    r"|(?:^|·\s*)esc to cancel\b", re.I)
 SOLID = re.compile(r"^[─━═╭╰┌└][─━═╌┄╭╰┌└┐┘╮╯\s]*$")
 RULE = re.compile(r"^[─━═╌┄╭╰┌└][─━═╌┄╭╰┌└┐┘╮╯\s]*$")
 # The last tab of Claude Code's form of several questions names no keys under its options.

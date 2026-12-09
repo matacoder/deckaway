@@ -83,6 +83,18 @@ enter submit   ctrl+] skip   shift+→ main prompt
         self.assertNotIn('automatically deny', first.title)
         self.assertIn('Do you want to proceed?', first.title)
 
+    def test_claude_2_1_340_names_esc_last_in_its_permission_footer(self):
+        # Captured from Claude Code 2.1.340: "Esc to cancel" moved to the end of the footer.
+        rule = '╌' * 60
+        screen = ('─' * 60 + '\n Bash command\n\n Create empty file x.txt\n\n' + rule + '\n touch /tmp/qtest/x.txt\n' + rule +
+                  '\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, and always allow access to /tmp/qtest from this project\n'
+                  '   3. Yes, and switch to auto mode · auto mode handles these prompts for you\n   4. No\n\n'
+                  ' Tab to amend · ctrl+x r to report unwanted prompt · Esc to cancel\n')
+        parsed = parse_question('demo', 'claude', '%1:1', screen)
+        self.assertEqual((parsed.options[0], parsed.options[-1], parsed.selected), ('Yes', 'No', 0))
+        self.assertIn('touch /tmp/qtest/x.txt', parsed.title)
+        self.assertIn('Do you want to proceed?', parsed.title)
+
     def test_codex_approval_asks_above_a_long_command(self):
         # Shape of Codex's approval dialog: the question, then a command longer than the usual few lines.
         command = '\n'.join(f"  Get-Content 'C:\\Users\\demo\\logs\\{i}.log' -Tail 12" for i in range(12))
