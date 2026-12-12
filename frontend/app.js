@@ -379,6 +379,7 @@ function renderTitle(){
   document.body.classList.toggle("is-codex",!!s&&agentOf(s)==="codex");
   $("msg").placeholder=s&&!isLocal(s)?tr("Сообщение в ")+(s.source?.kind==="provider"&&s.source.label?s.source.label:agentLabel(s))+"…":tr("Сообщение агенту…");
   $("bar_tools").hidden=!s;
+  renderTalkWorking(s);
   if(!s){t.textContent=isMobile()?"DeckAway":"";t.title="";return}
   const tag=sessionRuntimeTag(s,currentHost);
   const shownPath=sessionDisplayPath(s);

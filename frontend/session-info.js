@@ -100,6 +100,12 @@ function renderConversation(data,failed){
 // answer can be read and replied to at once.
 let conversationSeq=0,conversationStartLatest=false;
 const conversationOpen=()=>!$("talk_view").hidden;
+// Only that the agent is busy, under the conversation: what it does is on the screen.
+function renderTalkWorking(s){
+  const working=!!s&&agentOf(s)!=="shell"&&state(s)==="busy";
+  $("talk_working").hidden=!working;
+  $("talk_working_text").textContent=working?stateText(s):"";
+}
 function closeConversation(){conversationSeq++;conversationStartLatest=false;$("talk_view").hidden=true}
 async function openConversation(latest=false){
   if(!active)return;

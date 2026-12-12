@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.4.4
+
+- The conversation view shows a line with three dots under the messages while the agent works ("Claude is working…"), and hides it once the agent waits. What it does stays on the screen.
+
 ## 2.4.3
 
 - Select text on the screen, in the terminal or in the conversation and a "Quote the selection" button puts it into the message field as a quote, with room for your comment under it. Nothing is sent until you send it.
