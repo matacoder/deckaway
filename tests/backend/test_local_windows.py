@@ -181,6 +181,11 @@ class ManagerTests(unittest.TestCase):
         self.assertIn("'--sections-from', $base", build)
         self.assertIn("'-I', (Join-Path $Root 'tools\\convert\\convert.py')", build)
         self.assertLess(build.index('$convert.ExitCode'), build.index('Test-Pinned $Pack'))
+        pinned = script[script.index('function Save-Pinned'):script.index('function Basalt-ModelSpace')]
+        self.assertLess(pinned.index('CreateDirectory($Folder)'), pinned.index('Save-Download'))
+        # A failure the script did not name reports the innermost .NET type and the function, never its text.
+        self.assertIn("'^at ([A-Za-z-]+)'", local._BOOTSTRAP)
+        self.assertNotIn('$inner.Message', local._BOOTSTRAP)
 
     def test_the_basalt_script_keeps_its_key_in_a_file_and_the_engine_behind_the_gate(self):
         script = local._SCRIPT

@@ -2,6 +2,12 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.4.3
+
+- Select text on the screen, in the terminal or in the conversation and a "Quote the selection" button puts it into the message field as a quote, with room for your comment under it. Nothing is sent until you send it.
+- Windows Basalt recipes: the install no longer fails at once with "MethodInvocationException" (the engine and Python downloads went into folders that were not created yet).
+- A Windows model failure DeckAway did not foresee names the innermost error type and the function it happened in.
+
 ## 2.4.2
 
 - Windows local models on Basalt now come as the source's menu of three: Qwen4 35B-A3B Heretic (first, the default: no refusals, the same quality, 150-176 tok/s), Qwen4 35B-A3B and Qwen3.8 Flash-Next for hard tasks (one answer at a time, needs ~95 GB of free RAM).

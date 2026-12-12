@@ -1505,6 +1505,7 @@ body.board-dragging .tile-grip{cursor:grabbing}
           </div>
           <div id="quick_prompts" class="quick-prompts" role="group" aria-label="Быстрые сообщения" hidden></div>
           <button type="button" id="suggest_chip" class="suggest-chip" onclick="useSuggestion()" aria-label="Вставить подсказку Claude в сообщение" hidden><svg class="ui-icon"><use href="#i-chat"/></svg><span id="suggest_text"></span></button>
+          <button type="button" id="quote_chip" class="suggest-chip quote-chip" onpointerdown="event.preventDefault()" onclick="useQuote()" hidden><svg class="ui-icon"><use href="#i-chat"/></svg><span>Цитировать выделенное</span></button>
           <div id="answer_refs" class="answer-refs" role="group" aria-label="Пути и команды из ответа" hidden></div>
           <div id="attachments" aria-label="Приложенные файлы"></div>
           <input type="file" id="image_files" multiple hidden>
@@ -9020,6 +9021,55 @@ function watchScreenCopy(){
 }
 
 if(typeof module!=="undefined")module.exports={sourceOf,cleanCopied};
+// Text selected on the screen, in the terminal or in the conversation becomes a button over the message field
+// that puts it there as a quote ("> " lines) with room for the owner's comment below. Bundled before app.js;
+// nothing runs at load time.
+const quote={name:"",text:""};
+const QUOTE_MAX=4000;
+// The selection as Markdown quote lines followed by an empty line. Pure for tests.
+function quoteText(text){
+  let body=String(text||"").replace(/\r\n?/g,"\n").replace(/[ \t ]+$/gm,"").replace(/^\n+|\s+$/g,"");
+  if(!body)return "";
+  if(body.length>QUOTE_MAX)body=body.slice(0,QUOTE_MAX).replace(/\s+\S*$/,"")+" …";
+  return body.split("\n").map(line=>line?"> "+line:">").join("\n")+"\n\n";
+}
+function showQuote(name,text){
+  const chip=$("quote_chip");if(!chip)return;
+  Object.assign(quote,{name,text:String(text||"").trim()?text:""});
+  chip.hidden=!quote.text||name!==active;
+}
+// The Screen view and the conversation are page text; the selection there is checked as it changes.
+function watchQuotes(){
+  document.addEventListener("selectionchange",()=>{
+    const selection=getSelection(),node=selection?.anchorNode;
+    const inScreen=node&&$("pre").contains(node),inTalk=node&&$("talk_list")?.contains(node);
+    if(selection&&!selection.isCollapsed&&(inScreen||inTalk)){
+      const text=String(selection);
+      showQuote(active,inScreen?copiedFromScreen(text):text);
+    }else if(quote.text&&!quote.terminal)showQuote(active,"");
+  });
+}
+// ttyd's terminal keeps its own selection, outside the page's.
+function hookTerminalQuote(w,name,tries=0){
+  const t=w.term;
+  if(!t?.onSelectionChange){if(tries<100)setTimeout(()=>hookTerminalQuote(w,name,tries+1),100);return}
+  if(t._ccQuote)return;t._ccQuote=true;
+  t.onSelectionChange(()=>{
+    if(name!==active)return;
+    const text=t.hasSelection()?t.getSelection():"";
+    quote.terminal=!!text;showQuote(name,text&&copiedFromScreen(text));
+  });
+}
+function useQuote(){
+  const {name,text}=quote,box=$("msg"),quoted=quoteText(text);
+  if(!quoted||name!==active)return;
+  box.value=box.value.trim()?box.value.replace(/\s*$/,"\n\n")+quoted:quoted;
+  box.dispatchEvent(new Event("input"));
+  box.focus();box.setSelectionRange(box.value.length,box.value.length);
+  quote.terminal=false;showQuote(name,"");
+}
+
+if(typeof module!=="undefined")module.exports={quoteText};
 // Speech is recorded as plain 16 kHz samples and cut into pieces at pauses, so a piece never splits a word,
 // fits one request to the computer that recognises it, and a long dictation is never one fragile upload.
 const VOICE_RATE=16000,VOICE_PIECE_MIN=10,VOICE_PIECE_MAX=18,VOICE_WINDOW=VOICE_RATE/10;
@@ -9775,7 +9825,7 @@ function openFrame(f,name,src){
       const doc=f.contentDocument,terminal=f.contentWindow;
       if(!doc)return; // An isolated or near terminal is a document of another origin and styles itself.
       darkScrollbars(doc);keepPageFocus(terminal);terminal.addEventListener("keydown",hotkeys,true);
-      watchFileDrops(terminal);hookClipboard(terminal);hookTerminalLinks(terminal,name);
+      watchFileDrops(terminal);hookClipboard(terminal);hookTerminalLinks(terminal,name);hookTerminalQuote(terminal,name);
       attachDrawerSwipe(doc,drawerSwipe);attachDrawerSwipe(doc,projectSwipe);
     }catch(e){}
   };
@@ -9840,7 +9890,7 @@ function activate(name){
   if(name===active)return;
   closeConversation();
   if(active)messageDrafts.set(active,$("msg").value);
-  active=name;attention.delete(name);
+  active=name;attention.delete(name);quote.terminal=false;showQuote(name,"");
   $("msg").value=messageDrafts.get(name)||"";$("msg").style.height="";
   $("msg").dispatchEvent(new Event("input"));
   try{if(name)deckLocalStorage.setItem("cc.active",name);else deckLocalStorage.removeItem("cc.active")}catch(e){}
@@ -10769,7 +10819,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden){loadInbox
 // Last: everything above is declared. What this browser showed before is on screen before the first answer.
 applyTheme();showRemembered();showRememberedDecks();renderTabs();show();renderInteg();
 if(boardStored("on",false)===true)setBoard(true);
-addEventListener("pagehide",keepScreens);watchRichPaste();watchScreenCopy();watchVoice();
+addEventListener("pagehide",keepScreens);watchRichPaste();watchScreenCopy();watchQuotes();watchVoice();
 // A row that appears above or below the screen (summary, context, a question) makes it shorter: text that
 // was being followed stays followed instead of losing its last lines.
 {

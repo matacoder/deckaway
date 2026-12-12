@@ -27,6 +27,7 @@ function Stop-Basalt([string]$Folder) {
 
 function Save-Pinned($Artifacts, [string]$Folder) {
     $paths = @()
+    $null = [IO.Directory]::CreateDirectory($Folder)
     foreach ($artifact in @($Artifacts)) {
         $path = Join-Path $Folder ([string]$paths.Count + '.zip')
         Save-Download $artifact $path
