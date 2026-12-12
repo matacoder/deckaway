@@ -15,3 +15,8 @@ test('a focused box with its cursor over the first letter and other colour codes
   expect(promptSuggestion(box('\x1b[39m❯\u00a0\x1b[2;38;5;246mpush\x1b[0m \x1b[2mit\x1b[0m'))).toBe('push it');
   expect(promptSuggestion(box('\x1b[39m❯\u00a0\x1b[7mc\x1b[27mommit'))).toBe('');
 });
+
+test('Claude Code in Windows marks its prompt with ">"',()=>{
+  expect(promptSuggestion(box('\x1b[39m>\u00a0\x1b[2mну что, загрузился?\x1b[0m'))).toBe('ну что, загрузился?');
+  expect(promptSuggestion(box('\x1b[38;2;153;153;153m>\u00a0\x1b[39m'))).toBe('');
+});

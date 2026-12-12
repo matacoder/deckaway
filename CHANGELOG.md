@@ -2,6 +2,11 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.29
+
+- Claude's suggested next prompt is found for an agent in Windows too (its prompt mark is ">" there, not "❯").
+- Tapping the suggestion puts it into the message field, after any text already typed, to be edited or sent; it is no longer sent at once.
+
 ## 2.3.28
 
 - The screen of an agent in Windows no longer scrolls sideways with empty space on a phone: Windows' console clears every row with spaces to its end, so tmux took each row as wrapped and the screen joined unrelated lines with a row of spaces between them. Screens, the live screen, search, board tiles and pictures of such sessions read the rows as they are.

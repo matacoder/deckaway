@@ -871,7 +871,7 @@
     "Тёмная": "Dark",
     "Светлая": "Light",
     "Как в системе": "Same as system",
-    "Отправить подсказку Claude": "Send Claude's suggestion",
+    "Вставить подсказку Claude в сообщение": "Put Claude's suggestion into the message",
     "Пути и команды из ответа": "Paths and commands from the answer",
     "Команда": "Command",
     "Папка": "Folder",

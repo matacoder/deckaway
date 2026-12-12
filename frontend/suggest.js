@@ -1,5 +1,5 @@
 // The next step Claude Code suggests in its empty input box (dim text after the prompt mark, gone once
-// anything is typed) as a button that sends it. Bundled before app.js.
+// anything is typed) as a button that puts it into the message field, to be edited or sent. Bundled before app.js.
 const suggestion={name:"",text:""};
 const SUGGESTING=["claude","claude-kimi","claude-provider"];
 // The suggestion on a screen captured with its colours, or "". Typed text is not dim, and an empty box's own
@@ -24,7 +24,8 @@ function suggestionText(rest){
 function promptSuggestion(ansi){
   const lines=String(ansi||"").split("\n").slice(-30);
   for(let i=lines.length-1;i>=0;i--){
-    const match=lines[i].match(/^(?:\x1b\[[0-9;]*m)*❯[\u00a0 ](.{0,600})$/);
+    // Claude Code in Windows draws its prompt mark as ">".
+    const match=lines[i].match(/^(?:\x1b\[[0-9;]*m)*[❯>][\u00a0 ](.{0,600})$/);
     if(!match)continue;
     const text=suggestionText(match[1]);
     return text&&!/^Try "/.test(text)?text:"";
@@ -39,11 +40,12 @@ function renderSuggestion(s){
   chip.hidden=!text;
   $("suggest_text").textContent=text;chip.title=text;
 }
-async function sendSuggestion(){
-  const {name,text}=suggestion;
+function useSuggestion(){
+  const {name,text}=suggestion,box=$("msg");
   if(!text||name!==active)return;
-  $("suggest_chip").hidden=true;
-  await post("/api/send",{name,text});
+  box.value=box.value.trim()?box.value.replace(/\s*$/," ")+text:text;
+  box.dispatchEvent(new Event("input"));
+  box.focus();box.setSelectionRange(box.value.length,box.value.length);
 }
 
 if(typeof module!=="undefined")module.exports={promptSuggestion};
