@@ -1,4 +1,4 @@
-# Local model: Qwen4-35B-A3B 256K on Windows (Basalt)
+# Local models on Windows (Basalt): Qwen4 heretic, Qwen4, Flash-Next
 
 Source: matacoder/3090-ai-recepts @ 807a6b6, `findings/basalt.md` (the owner's default since 2026-12-12).
 Measured there on one RTX 3090: 115-152 tok/s, prompt ~5,200 tok/s, 8 cached conversations, 3 generations at once.
@@ -13,5 +13,12 @@ Measured there on one RTX 3090: 115-152 tok/s, prompt ~5,200 tok/s, 8 cached con
 - Same manager as the other recipes: private release folder, probe with an Anthropic message and a tool call
   (thinking disabled), rollback, removal. A `.basalt` pack found by the inventory (`BASALTMF` header) is reused.
 
+- Menu from the source @ 70f7035: Qwen4 heretic first (the owner's default), Qwen4, Flash-Next (gate limit 1,
+  `max-running` 4, resident experts). One Basalt model on the card at a time; the existing Qwen4 recipe is unchanged.
+- Heretic Qwen4 has no published sm_86 pack: built from the pinned GGUF by Basalt's converter (`tools/convert/*` of the
+  same commit, pinned) with `--sections-from` the stock pack and `--compat-bf16`, then checked against the SHA-256 of
+  the pack the source built. The 40x256 expert profile is the shipped 41x256 one under that name.
+
 ## Not verified yet
+- That the converter output is byte-identical on another computer (the install stops if it is not).
 - Windows PowerShell 5.1 staging and start on the 3090 computer (first real install).

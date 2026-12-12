@@ -127,6 +127,38 @@ class RecipeCatalogTests(unittest.TestCase):
         self.assertEqual(recipe['parameters']['context'], recipe['basalt']['model']['max-context'])
         self.assertNotIn('port', recipe['basalt']['engine'])
 
+    def test_the_windows_menu_offers_the_heretic_qwen4_first_then_qwen4_and_flash_next(self):
+        ids = [recipe['id'] for recipe in recipes(platform='windows')]
+        self.assertEqual(ids[:3], ['qwen4-35b-a3b-heretic-basalt-256k-v1', 'qwen4-35b-a3b-basalt-256k-v1',
+                                   'qwen38-flash-next-basalt-256k-v1'])
+        flash = get_recipe('qwen38-flash-next-basalt-256k-v1', platform='windows')
+        # Flash-Next's engine falls over on parallel requests: one at a time, experts kept in RAM.
+        self.assertEqual((flash['basalt']['limit'], flash['basalt']['model']['max-running']), (1, 4))
+        self.assertTrue(flash['basalt']['engine']['resident-experts'])
+        self.assertIn('/resolve/04e6599c57eb043058f1514ce4491f0b730601f3/Qwen3.8-FN-UD-IQ4_XS.basalt', flash['model']['url'])
+
+    def test_the_heretic_qwen4_pack_is_built_from_pinned_inputs_and_checked_against_a_pinned_result(self):
+        from integrations import local_basalt_recipes, local_recipes
+        self.assertEqual(local_basalt_recipes.MIN_VRAM_MIB, local_recipes.MIN_VRAM_MIB)
+        recipe = get_recipe('qwen4-35b-a3b-heretic-basalt-256k-v1', platform='windows')
+        model, build, runtime = recipe['model'], recipe['model']['build'], recipe['runtime']
+        self.assertEqual(model['files'], [{'name': 'Qwen4-35B-A3B-Heretic-Q4_K_M-MTP.basalt', 'url': '',
+                                           'sha256': model['sha256'], 'size': 37515665304}])
+        self.assertRegex(model['sha256'], r'^[0-9a-f]{64}$')
+        self.assertIn('/resolve/92d5a6c6dd014ae2b13dfb5a29a1e192dcf483f5/Qwen4-35B-A3B-Heretic-Q4_K_M.gguf', build['source']['url'])
+        self.assertEqual(build['base'], get_recipe('qwen4-35b-a3b-basalt-256k-v1', platform='windows')['model']['files'][0])
+        self.assertIn('--compat-bf16', build['args'])
+        for option in ('--gguf', '--sections-from', '--out', '--name', '--force'):
+            self.assertNotIn(option, build['args'])
+        paths = [item['path'] for item in runtime['files']]
+        self.assertIn('tools/convert/convert.py', paths)
+        self.assertIn('tools/convert/arch/qwen4exp.py', paths)
+        self.assertFalse(any('/test_' in path or '/testdata/' in path for path in paths))
+        self.assertEqual(len(paths), len(set(paths)))
+        self.assertEqual(runtime['profiles'], [{'from': 'qwen4exp-41x256.prof', 'to': 'qwen4exp-40x256.prof'}])
+        self.assertIn('data/profiles/qwen4exp-41x256.prof', paths)
+        self.assertEqual((recipe['basalt']['limit'], recipe['basalt']['model']['max-running']), (3, 8))
+
     def test_macos_pins_the_32k_metal_profile(self):
         recipe_id = 'qwen35-9b-q4-k-m-32k-macos-v1'
         recipe = get_recipe(recipe_id, platform='macos')

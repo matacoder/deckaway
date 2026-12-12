@@ -19,6 +19,8 @@ python3 /path/to/deck-local/scripts/local.py run < /path/to/task.txt
 Get-Content -Raw -Encoding UTF8 'C:\path\to\task.txt' | & 'C:\path\to\deck-local\scripts\local.ps1' run
 ```
 
+Independent tasks can run as several workers at once, up to eight, each with its own task file and receipt. Start them together (background jobs or separate terminals) when their edits do not touch the same files; work that depends on another's result waits for it. A Qwen4 model on Basalt (`qwen4-35b-a3b-basalt`, `qwen4-35b-a3b-heretic-basalt`) answers three at a time and keeps eight conversations cached, so up to eight workers stay fast. Flash-Next on Basalt and the Strata and llama.cpp models answer one at a time: more workers there only queue, so run them one by one.
+
 Grant `--allow-write` for authorized edits. Grant `--allow-bash` only when the task needs shell commands that are within the owner's authorization and the session's limits. The worker inherits your computer user's filesystem access. A model request never grants extra permission for a command, external message, or deployment.
 
 Wait for the receipt and read the worker's output. For edits, inspect the actual diff and run the warranted checks before reporting success. Clean up the temporary task file. If the helper reports a missing harness, inaccessible model, or incomplete task, explain what happened and resolve it within scope. Use a local worker for the delegated work and get the owner's agreement before switching to a cloud model.

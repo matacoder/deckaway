@@ -112,6 +112,8 @@ function Get-ModelFile($Artifact, [string]$Destination, $Paths, [bool]$Patched) 
             if ([IO.File]::Exists($Destination)) { [IO.File]::Delete($Destination) }
         }
     }
+    # A pack built on the computer has no address: its caller builds it when no copy matched.
+    if (-not $Artifact.url) { return '' }
     Save-Download $Artifact $Destination
     return 'downloaded'
 }

@@ -161,6 +161,27 @@ class ManagerTests(unittest.TestCase):
         self.register.assert_called_once_with(status['active'], recipe['name'], 'http://127.0.0.1:8702',
                                                recipe['model']['alias'], key, 262144)
 
+    def test_the_heretic_basalt_recipe_offers_the_built_pack_and_its_sources_for_reuse(self):
+        recipe = local.get_recipe('qwen4-35b-a3b-heretic-basalt-256k-v1', 'windows')
+        build = recipe['model']['build']
+        items = [recipe['model']['files'][0], build['source'], build['base']]
+        found = [{'path': 'C:\\m\\' + item['name'], 'name': item['name'], 'size': item['size']} for item in items]
+        found.append({'path': 'C:\\m\\other', 'name': items[0]['name'], 'size': 1})
+        self.assertEqual(local.reusable(recipe, found), {item['name']: ['C:\\m\\' + item['name']] for item in items})
+
+    def test_the_basalt_script_builds_a_pack_only_when_no_pinned_copy_exists(self):
+        script = local._SCRIPT
+        fetch = script[script.index('function Get-ModelFile'):script.index('function Invoke-Patcher')]
+        self.assertLess(fetch.index('if (-not $Artifact.url) { return' ), fetch.index('Save-Download $Artifact'))
+        stage = script[script.index('function Stage-BasaltModel'):script.index('function Write-BasaltConfig')]
+        self.assertIn('if (-not (Get-ModelFile $model $pack', stage)
+        self.assertIn('Build-BasaltPack $Data $Stage $root $pack', stage)
+        self.assertIn("Join-Path $root 'data\\profiles'", stage)
+        build = script[script.index('function Build-BasaltPack'):script.index('function Stage-BasaltModel')]
+        self.assertIn("'--sections-from', $base", build)
+        self.assertIn("'-I', (Join-Path $Root 'tools\\convert\\convert.py')", build)
+        self.assertLess(build.index('$convert.ExitCode'), build.index('Test-Pinned $Pack'))
+
     def test_the_basalt_script_keeps_its_key_in_a_file_and_the_engine_behind_the_gate(self):
         script = local._SCRIPT
         self.assertLess(script.index('function Run-BasaltOperation'), script.index('if ($DeckAwayPayload) {'))

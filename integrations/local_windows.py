@@ -47,7 +47,8 @@ def reusable(recipe, candidates):
     """Paths of model files found on the computer that may be this recipe's: the same name and size.
     Windows checks each by SHA-256 before using it."""
     model = recipe['model']
-    wanted = [*model.get('files', []), *([model['patch']['file']] if model.get('patch') else [])]
+    wanted = [*model.get('files', []), *([model['patch']['file']] if model.get('patch') else []),
+              *([model['build']['source'], model['build']['base']] if model.get('build') else [])]
     return {item['name']: [found['path'] for found in candidates
                            if found.get('size') == item['size'] and str(found.get('name', '')).lower() == item['name'].lower()][:4]
             for item in wanted}

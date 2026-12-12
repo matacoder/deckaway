@@ -35,6 +35,44 @@ function Save-Pinned($Artifacts, [string]$Folder) {
     return $paths
 }
 
+function Basalt-ModelSpace($Data, $Model, [string]$Volume) {
+    # A copy the owner already has on this volume is hard-linked and takes no space. A pack built here needs its
+    # sources beside it while the converter runs.
+    $parts = @($Model)
+    $build = $Data.recipe.model.build
+    if ($build -and -not (Local-Copy $Data $Model $Volume)) { $parts += @($build.source, $build.base) }
+    $needed = 0L
+    foreach ($part in $parts) { if (-not (Local-Copy $Data $part $Volume)) { $needed += [long]$part.size } }
+    return $needed
+}
+
+function Local-Copy($Data, $Artifact, [string]$Volume) {
+    return [bool]@(@($Data.reuse.($Artifact.name)) | Where-Object { $_ -is [string] -and [IO.Path]::GetPathRoot($_) -ieq $Volume }).Count
+}
+
+function Build-BasaltPack($Data, [string]$Stage, [string]$Root, [string]$Pack) {
+    $build = $Data.recipe.model.build
+    if (-not $build) { throw 'DECKAWAY:The Basalt model has no download address' }
+    $work = Join-Path $Stage 'build'
+    $null = [IO.Directory]::CreateDirectory($work)
+    $source = Join-Path $work 'source.gguf'
+    $base = Join-Path $work 'base.basalt'
+    $null = Get-ModelFile $build.source $source $Data.reuse.($build.source.name) $false
+    $null = Get-ModelFile $build.base $base $Data.reuse.($build.base.name) $false
+    Write-NativeProgress 'convert_basalt'
+    # --sections-from copies the MTP head byte for byte from the official pack; the converter writes a partial file
+    # beside the output and renames it when done.
+    $arguments = @('-I', (Join-Path $Root 'tools\convert\convert.py'), '--gguf', $source, '--sections-from', $base,
+                   '--out', $Pack, '--name', [string]$build.name) + @($build.args)
+    $convert = Start-Native (Basalt-Python $Stage) $arguments $Stage $Data.gpu @{PYTHONUTF8='1'}
+    if (-not $convert.WaitForExit(7200000)) { Stop-OwnedProcess $convert; throw 'DECKAWAY:The Basalt model conversion timed out' }
+    if ($convert.ExitCode -ne 0 -or -not [IO.File]::Exists($Pack)) { throw 'DECKAWAY:Basalt could not convert the model' }
+    Remove-Item -LiteralPath $work -Force -Recurse
+    if (-not (Test-Pinned $Pack @($Data.recipe.model.files)[0])) {
+        throw 'DECKAWAY:The converted Basalt model differs from the pinned one. Nothing was installed'
+    }
+}
+
 function Stage-BasaltModel($Data, [string]$Folder, [string]$Stage) {
     New-PrivateFolder $Stage
     $script:ProgressPath = Join-Path $Stage 'progress.json'
@@ -44,11 +82,10 @@ function Stage-BasaltModel($Data, [string]$Folder, [string]$Stage) {
         $needed = 0L
         foreach ($part in @($runtime.artifacts) + @($runtime.python) + @($runtime.wheels)) { $needed += 3 * [long]$part.size }
         $volume = [IO.Path]::GetPathRoot($Stage)
-        # A copy the owner already has on this volume is hard-linked and takes no space.
-        $local = @(@($Data.reuse.($model.name)) | Where-Object { $_ -is [string] -and [IO.Path]::GetPathRoot($_) -ieq $volume })
-        if (-not $local.Count) { $needed += [long]$model.size }
+        $needed += Basalt-ModelSpace $Data $model $volume
         if ((New-Object IO.DriveInfo($volume)).AvailableFreeSpace -lt $needed) {
-            throw 'DECKAWAY:The Windows inference volume does not have enough free space (the model needs about 36 GB)'
+            $gb = [Math]::Ceiling($needed / 1GB)
+            throw ('DECKAWAY:The Windows inference volume does not have enough free space (the model needs about ' + $gb + ' GB)')
         }
         $downloads = Join-Path $Stage 'downloads'
         $runtimeFolder = Join-Path $Stage 'runtime'
@@ -71,6 +108,13 @@ function Stage-BasaltModel($Data, [string]$Folder, [string]$Stage) {
             $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
             Save-Download $file $target
         }
+        foreach ($profile in @($runtime.profiles)) {
+            if (-not $profile) { continue }
+            $profiles = Join-Path $root 'data\profiles'
+            $target = Join-Path $profiles (Safe-ZipPath $profile.to)
+            if ([IO.File]::Exists($target)) { throw 'DECKAWAY:The Basalt archive changed: it already has a file DeckAway adds' }
+            [IO.File]::Copy((Join-Path $profiles (Safe-ZipPath $profile.from)), $target)
+        }
         # The embeddable package reads its search path from this file only: site-packages holds the unpacked wheels,
         # and Basalt runs `python -m serve.server`, which an embedded Python finds only on this path, not in the cwd.
         $paths = @('python313.zip', '.', 'Lib\site-packages', ('..\' + (Safe-ZipPath $runtime.root)), 'import site')
@@ -82,7 +126,8 @@ function Stage-BasaltModel($Data, [string]$Folder, [string]$Stage) {
         if ($check.ExitCode -ne 0) { throw 'DECKAWAY:The Basalt Python could not load its packages. Install the x64 Microsoft Visual C++ Redistributable' }
         $models = Join-Path $Stage 'model'
         $null = [IO.Directory]::CreateDirectory($models)
-        $null = Get-ModelFile $model (Join-Path $models (Safe-ZipPath $model.name)) $Data.reuse.($model.name) $false
+        $pack = Join-Path $models (Safe-ZipPath $model.name)
+        if (-not (Get-ModelFile $model $pack $Data.reuse.($model.name) $false)) { Build-BasaltPack $Data $Stage $root $pack }
         Write-NativeText (Join-Path $Stage 'basalt_gate.py') ([string]$Data.gate)
         $port = Windows-Port $Data.reserved
         $manifest = @{engine='basalt';executable=$exe.Substring($Stage.Length + 1);model=('model\' + (Safe-ZipPath $model.name));port=$port}

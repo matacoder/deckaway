@@ -4,15 +4,33 @@ DeckAway installs these from Settings → Local models, on the computer chosen t
 started on a private port with its own key and shown to agents only after a tool-use test. They then appear in
 `models.py list` as `DeckAway:` rows.
 
+## Qwen4 35B-A3B Heretic · Basalt · 256K (Windows, NVIDIA Ampere)
+
+- The owner's default local model since 2026-12-12, first in the Windows menu. The Qwen4 below without refusals
+  (XSTest unsafe: 6 of 40 refused, the stock pack 40), the same quality (AIME 28/30, MMLU-Pro 120/140), a little faster:
+  150-176 tok/s.
+- Built on the computer from synthetic0x's heretic GGUF with Basalt's converter, the MTP head taken from the stock
+  pack: a ~36 GB GGUF and the ~34 GiB stock pack are downloaded (or reused), converted in a few minutes and removed.
+  The result must match the pinned checksum. A pack already converted the same way is reused.
+- Like the stock one: three answers at once, eight conversations cached, so several agents or `deck-local` workers
+  can work in parallel. Model id: `qwen4-35b-a3b-heretic-basalt`.
+
 ## Qwen4 35B-A3B · Basalt · 256K (Windows, NVIDIA Ampere)
 
 - Qwen4-35B-A3B with its MTP head (UD-Q4_K_M, ~34 GiB) on Basalt, ildargiv's build for RTX 30xx (sm_86): the owner's
-  everyday local model since 2026-12-12. 115-152 tok/s, a long prompt read at ~5,000 tok/s, 256K context.
+  everyday local model on 2026-12-12 before the heretic one. 115-152 tok/s, a long prompt read at ~5,000 tok/s, 256K context.
 - Up to three answers at once, more wait their turn; eight conversations stay cached, so an agent's next turn
   starts in about a second even at 100K of context. Thinks before answering unless told not to.
 - Needs one 24 GB card, little system memory. The first answer after a start takes ~30 s (warm-up).
 - A pack already in `%USERPROFILE%\basalt\models` or `%USERPROFILE%\models` is reused when its checksum is the pinned one.
 - Model id: `qwen4-35b-a3b-basalt`. Weaker than Flash-Next on hard first-try code and on facts; censored.
+
+## Qwen3.8 Flash-Next · Basalt · 256K (Windows, NVIDIA Ampere)
+
+- For hard tasks: Qwen3.8 Flash-Next (UD-IQ4_XS, ~91 GiB) on Basalt, 58-71 tok/s (faster than on Strata), stock
+  (censored), experts kept in system memory: needs ~95 GB of free RAM and one 24 GB card.
+- One answer at a time (parallel requests crash its engine), four conversations cached. Starting takes minutes.
+- Model id: `qwen3.8-flash-next-basalt`. Only one Basalt model runs on the card at a time.
 
 ## Qwen3.8 Flash-Next Heretic · 256K (Windows, NVIDIA)
 

@@ -2,6 +2,12 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.4.2
+
+- Windows local models on Basalt now come as the source's menu of three: Qwen4 35B-A3B Heretic (first, the default: no refusals, the same quality, 150-176 tok/s), Qwen4 35B-A3B and Qwen3.8 Flash-Next for hard tasks (one answer at a time, needs ~95 GB of free RAM).
+- The heretic pack is built on the computer: the pinned heretic GGUF is converted by Basalt's own converter with the MTP head of the stock pack, and the result must match the pinned checksum. A pack already converted the same way is reused, and so are a GGUF or stock pack already on the computer.
+- The `deck-local` skill runs independent tasks as several workers at once on a Qwen4 Basalt model (three answer at once, eight stay cached).
+
 ## 2.4.1
 
 - Basalt recipe: the embedded Python also searches Basalt's own folder, since Basalt starts its server as `python -m serve.server`; the install checks that import before it downloads the model.
