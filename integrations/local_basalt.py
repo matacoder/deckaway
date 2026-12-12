@@ -71,10 +71,12 @@ function Stage-BasaltModel($Data, [string]$Folder, [string]$Stage) {
             $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
             Save-Download $file $target
         }
-        # The embeddable package reads its search path from this file only; site-packages holds the unpacked wheels.
-        Write-NativeText (Join-Path $python (Safe-ZipPath $runtime.python.pth)) ("python313.zip`r`n.`r`nLib\site-packages`r`nimport site`r`n")
+        # The embeddable package reads its search path from this file only: site-packages holds the unpacked wheels,
+        # and Basalt runs `python -m serve.server`, which an embedded Python finds only on this path, not in the cwd.
+        $paths = @('python313.zip', '.', 'Lib\site-packages', ('..\' + (Safe-ZipPath $runtime.root)), 'import site')
+        Write-NativeText (Join-Path $python (Safe-ZipPath $runtime.python.pth)) (($paths -join "`r`n") + "`r`n")
         Write-NativeProgress 'preflight'
-        $imports = 'import numpy, jinja2, markupsafe, regex, yaml, tqdm, PIL, pypdf, psutil'
+        $imports = 'import numpy, jinja2, markupsafe, regex, yaml, tqdm, PIL, pypdf, psutil, serve'
         $check = Start-Native (Basalt-Python $Stage) @('-I', '-c', $imports) $Stage $Data.gpu
         if (-not $check.WaitForExit(120000)) { Stop-OwnedProcess $check; throw 'DECKAWAY:The Basalt Python check timed out' }
         if ($check.ExitCode -ne 0) { throw 'DECKAWAY:The Basalt Python could not load its packages. Install the x64 Microsoft Visual C++ Redistributable' }

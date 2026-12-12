@@ -172,6 +172,9 @@ class ManagerTests(unittest.TestCase):
         config = script[script.index('function Write-BasaltConfig'):script.index('function Start-Basalt')]
         self.assertIn("host='127.0.0.1';port=$Inner", config)
         self.assertNotIn('api', config.lower().replace('$data', ''))
+        stage = script[script.index('function Stage-BasaltModel'):script.index('function Write-BasaltConfig')]
+        self.assertIn("('..\\' + (Safe-ZipPath $runtime.root))", stage)  # `python -m serve.server` finds Basalt's package
+        self.assertIn('psutil, serve', stage)
 
     def test_the_windows_script_carries_strata_and_never_puts_its_key_on_a_command_line(self):
         script = local._SCRIPT
