@@ -19,6 +19,10 @@ Measured there on one RTX 3090: 115-152 tok/s, prompt ~5,200 tok/s, 8 cached con
   same commit, pinned) with `--sections-from` the stock pack and `--compat-bf16`, then checked against the SHA-256 of
   the pack the source built. The 40x256 expert profile is the shipped 41x256 one under that name.
 
+## Verified
+- 2026-12-12, RTX 3090 computer (Windows PowerShell 5.1): the heretic recipe staged with the owner's converted pack
+  reused after its SHA-256, started behind the gate and passed the tool-call probe.
+
 ## Not verified yet
 - That the converter output is byte-identical on another computer (the install stops if it is not).
 - Windows PowerShell 5.1 staging and start on the 3090 computer (first real install).
