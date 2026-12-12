@@ -406,7 +406,7 @@ function openFrame(f,name,src){
       const doc=f.contentDocument,terminal=f.contentWindow;
       if(!doc)return; // An isolated or near terminal is a document of another origin and styles itself.
       darkScrollbars(doc);keepPageFocus(terminal);terminal.addEventListener("keydown",hotkeys,true);
-      watchFileDrops(terminal);hookClipboard(terminal);hookTerminalLinks(terminal,name);
+      watchFileDrops(terminal);hookClipboard(terminal);hookTerminalLinks(terminal,name);hookTerminalQuote(terminal,name);
       attachDrawerSwipe(doc,drawerSwipe);attachDrawerSwipe(doc,projectSwipe);
     }catch(e){}
   };
@@ -471,7 +471,7 @@ function activate(name){
   if(name===active)return;
   closeConversation();
   if(active)messageDrafts.set(active,$("msg").value);
-  active=name;attention.delete(name);
+  active=name;attention.delete(name);quote.terminal=false;showQuote(name,"");
   $("msg").value=messageDrafts.get(name)||"";$("msg").style.height="";
   $("msg").dispatchEvent(new Event("input"));
   try{if(name)deckLocalStorage.setItem("cc.active",name);else deckLocalStorage.removeItem("cc.active")}catch(e){}
@@ -1400,7 +1400,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden){loadInbox
 // Last: everything above is declared. What this browser showed before is on screen before the first answer.
 applyTheme();showRemembered();showRememberedDecks();renderTabs();show();renderInteg();
 if(boardStored("on",false)===true)setBoard(true);
-addEventListener("pagehide",keepScreens);watchRichPaste();watchScreenCopy();watchVoice();
+addEventListener("pagehide",keepScreens);watchRichPaste();watchScreenCopy();watchQuotes();watchVoice();
 // A row that appears above or below the screen (summary, context, a question) makes it shorter: text that
 // was being followed stays followed instead of losing its last lines.
 {

@@ -37,7 +37,13 @@ try {
 } catch {
     $message = [string]$_.Exception.Message
     if ($message.StartsWith('DECKAWAY:')) { $message = $message.Substring(9) }
-    else { $message = 'Windows local inference failed (' + $_.Exception.GetType().Name + ')' }
+    else {
+        # The innermost type and the function name it failed in (never the error text, which may carry paths).
+        $inner = $_.Exception
+        while ($inner.InnerException) { $inner = $inner.InnerException }
+        $where = if ([string]$_.ScriptStackTrace -match '^at ([A-Za-z-]+)') { ', ' + $Matches[1] } else { '' }
+        $message = 'Windows local inference failed (' + $inner.GetType().Name + $where + ')'
+    }
     [Console]::WriteLine((@{error=$message} | ConvertTo-Json -Compress))
 }
 """

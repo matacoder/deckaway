@@ -57,6 +57,7 @@ SCRIPTS = (
     "live.js",
     "richpaste.js",
     "copytext.js",
+    "quote.js",
     "voice-audio.js",
     "voice.js",
 )
