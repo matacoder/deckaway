@@ -80,10 +80,11 @@ class Watch:
             proc.stdout.close()
 
 
-def capture_command(command, target, process=None):
-    """A capture of the last `lines` lines with colours, or None once the session is gone."""
+def capture_command(command, target, process=None, join=("-J",)):
+    """A capture of the last `lines` lines with colours, or None once the session is gone.
+    join: `join_rows` in panel.py (no -J for an agent in Windows)."""
     def capture(lines):
-        result = subprocess.run([*command, "capture-pane", "-p", "-e", "-J", "-t", target, "-S", f"-{lines}"],
+        result = subprocess.run([*command, "capture-pane", "-p", "-e", *join, "-t", target, "-S", f"-{lines}"],
                                 capture_output=True, encoding="utf-8", errors="replace", timeout=10, input="",
                                 **(process or {}))
         return None if result.returncode else result.stdout
@@ -129,7 +130,7 @@ def run(write, capture, watch, clock=time.monotonic, lifetime=LIFETIME):
     write(event("again"))
 
 
-def serve(handler, command, target, process=None, control=True):
+def serve(handler, command, target, process=None, control=True, join=("-J",)):
     """Answer the request on `handler` (a BaseHTTPRequestHandler) with the live screen of `target`."""
     handler.close_connection = True
     handler.send_response(200)
@@ -140,7 +141,7 @@ def serve(handler, command, target, process=None, control=True):
     handler.end_headers()
     watch = Watch(command, target, process, control)
     try:
-        run(handler.wfile.write, capture_command(command, target, process), watch)
+        run(handler.wfile.write, capture_command(command, target, process, join), watch)
     except (OSError, ValueError, subprocess.SubprocessError):
         pass  # the page went away, or tmux did: the stream simply ends
     finally:

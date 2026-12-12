@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.3.28
+
+- The screen of an agent in Windows no longer scrolls sideways with empty space on a phone: Windows' console clears every row with spaces to its end, so tmux took each row as wrapped and the screen joined unrelated lines with a row of spaces between them. Screens, the live screen, search, board tiles and pictures of such sessions read the rows as they are.
+
 ## 2.3.27
 
 - A computer's own panel over HTTPS: with "Terminal directly" on (the default), the panel also listens at `https://<its Tailscale name>:8792` with the same Tailscale certificate (`AGENT_DECK_HTTPS_PORT` to change the port), so dictation and other features a browser keeps for secure pages work there. ↗ opens that address when the computer has it, ahead of the local network address (Tailscale between two devices on the same Wi-Fi goes directly over it). Settings → Terminal directly shows the address. The terminal door on 8791 still serves terminals only.

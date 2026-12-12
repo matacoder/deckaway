@@ -49,9 +49,22 @@ class PanelScrollbackTests(PanelCase):
         with patch.object(self.panel, 'session_exists', return_value=True), patch.object(self.panel, 'tmux', tmux):
             data = self.panel.scrollback_payload({'name': ['work'], 'q': ['needle']})
         self.assertEqual(data['matches'][0]['text'], 'needle here')
-        self.assertEqual(calls[0][:3], ('capture-pane', '-p', '-J'))
-        self.assertIn('-S', calls[0])
-        self.assertEqual(calls[0][calls[0].index('-S') + 1], '-')
+        capture = next(c for c in calls if c[0] == 'capture-pane')
+        self.assertEqual(capture[:3], ('capture-pane', '-p', '-J'))
+        self.assertIn('-S', capture)
+        self.assertEqual(capture[capture.index('-S') + 1], '-')
+
+    def test_rows_of_an_agent_in_windows_are_not_joined(self):
+        # ConPTY pads every row with spaces to its end: tmux takes each as wrapped, -J glued unrelated lines.
+        calls = []
+        def tmux(*args, check=True):
+            calls.append(args)
+            return 'windows\n' if args[0] == 'show-options' else 'needle\n'
+        with patch.object(self.panel, 'session_exists', return_value=True), patch.object(self.panel, 'tmux', tmux):
+            self.panel.scrollback_payload({'name': ['work'], 'q': ['needle']})
+        self.assertNotIn('-J', next(c for c in calls if c[0] == 'capture-pane'))
+        self.assertEqual(self.panel.join_rows(''), ('-J',))
+        self.assertEqual(self.panel.join_rows('windows'), ())
 
     def test_a_stuck_tmux_is_a_clear_error_not_a_server_error(self):
         import subprocess

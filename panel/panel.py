@@ -782,6 +782,13 @@ def opt(name, key):
     return out or None
 
 
+def join_rows(runtime):
+    """`capture-pane -J` joins the rows a long line wrapped into. ConPTY (an agent in Windows) clears every row by
+    writing spaces up to its end, so tmux takes each full row as wrapped and -J glued unrelated lines with a row of
+    spaces between them, wider than any phone."""
+    return () if NATIVE_WINDOWS or runtime == "windows" else ("-J",)
+
+
 WINDOWS_PROJECT_RE = re.compile(r'^/mnt/[a-z]/(?:Users/[^/]+/(?:(?:dev|projects)/)?|(?:dev|projects)/)([^/]+)', re.I)
 
 
@@ -860,7 +867,7 @@ def list_sessions(preview_name=None, preview_revision=None, question_metadata=Fa
         if name == preview_name:
             if model := session_model(agent, sid):
                 item["model"] = model
-            preview_ansi = tmux("capture-pane", "-p", "-e", "-J", "-t", f"={sname}:", "-S", "-2000", check=False)
+            preview_ansi = tmux("capture-pane", "-p", "-e", *join_rows(runtime), "-t", f"={sname}:", "-S", "-2000", check=False)
             # Only the coloured copy: every page since 0.1.0 reads it first, and a plain one doubled each answer.
             revision = hashlib.sha256(preview_ansi.encode()).hexdigest()
             item["preview_revision"] = revision
@@ -3666,7 +3673,8 @@ def scrollback_payload(query):
     if not NAME_RE.fullmatch(name) or not session_exists(name):
         raise ValueError("сессия не найдена")
     try:
-        text = tmux("capture-pane", "-p", "-J", "-t", f"={PREFIX}{name}:", "-S", "-", "-E", "-", check=False)
+        text = tmux("capture-pane", "-p", *join_rows(opt(name, "@cc_runtime")), "-t", f"={PREFIX}{name}:", "-S", "-", "-E", "-",
+                    check=False)
     except subprocess.TimeoutExpired:
         raise ValueError("tmux не ответил за 10 секунд; попробуйте ещё раз") from None
     return scrollback.search(text, query.get("q", [""])[0])
@@ -3846,7 +3854,7 @@ def board_session(item, language, digest_on):
     screen digest when the owner turned digests on."""
     from integrations.board import screen_tail
     name, agent = item["name"], item["agent"]
-    screen = tmux("capture-pane", "-p", "-J", "-t", f"={PREFIX}{name}:", "-S", "-80", check=False)
+    screen = tmux("capture-pane", "-p", *join_rows(item.get("runtime")), "-t", f"={PREFIX}{name}:", "-S", "-80", check=False)
     tile = {**item, "tail": screen_tail(screen)}
     sid = windows_codex_sid(name, agent, item.get("sid")) if item.get("runtime") == "windows" else item.get("sid")
     if agent in (*CLAUDE_FAMILY, "codex") and valid_sid(sid) and (path := transcript_path(agent, sid)):
@@ -4393,7 +4401,7 @@ class Handler(BaseHTTPRequestHandler):
         if not NAME_RE.fullmatch(name) or not session_exists(name):
             return self.send_json(404, {"error": "сессия не найдена"})
         target = f"={PREFIX}{name}:"
-        screen = tmux("capture-pane", "-p", "-J", "-t", target, "-S", "-2000", check=False)
+        screen = tmux("capture-pane", "-p", *join_rows(opt(name, "@cc_runtime")), "-t", target, "-S", "-2000", check=False)
         cwd = tmux("display-message", "-p", "-t", target, "#{pane_current_path}", check=False).strip()
         cache = os.path.expanduser("~/.cache/agent-deck/thumbnails") if query.get("thumb") == ["1"] else None
         try:
@@ -4884,7 +4892,8 @@ class Handler(BaseHTTPRequestHandler):
         if not session_exists(name):
             return self.send_json(404, {"error": "session not found"})
         from integrations import screen_stream
-        screen_stream.serve(self, TMUX_COMMAND, f"={PREFIX}{name}:", TMUX_PROCESS, control=not NATIVE_WINDOWS)
+        screen_stream.serve(self, TMUX_COMMAND, f"={PREFIX}{name}:", TMUX_PROCESS, control=not NATIVE_WINDOWS,
+                           join=join_rows(opt(name, "@cc_runtime")))
 
     def proxy_screen_stream(self, identity, path):
         """A computer's live screen, passed through as it comes (never through the request slots)."""

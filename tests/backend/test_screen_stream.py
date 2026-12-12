@@ -136,6 +136,22 @@ class ControlModeTests(unittest.TestCase):
             subprocess.run([*command, "kill-server"], capture_output=True)
         self.assertIsNone(screen_stream.capture_command(command, "=w:")(50))
 
+    def test_rows_padded_to_the_edge_stay_apart_without_joining(self):
+        # ConPTY (an agent in Windows) clears each row with spaces up to its end; -J would glue the rows.
+        socket_name = "deck-test-" + uuid.uuid4().hex[:8]
+        command = ["tmux", "-L", socket_name]
+        subprocess.run([*command, "-f", "/dev/null", "new-session", "-d", "-s", "w", "-x", "40", "-y", "10",
+                        "printf 'first%35s' ''; printf 'second%34s' ''; sleep 30"], check=True)
+        try:
+            deadline, text = time.monotonic() + 5, ""
+            while time.monotonic() < deadline and "second" not in text:
+                time.sleep(0.1)
+                text = screen_stream.capture_command(command, "=w:", join=())(50) or ""
+            self.assertEqual(text.split("\n")[:2], ["first", "second"])
+            self.assertIn("first" + " " * 35 + "second", screen_stream.capture_command(command, "=w:")(50))
+        finally:
+            subprocess.run([*command, "kill-server"], capture_output=True)
+
 
 class RelayTests(unittest.TestCase):
     def test_the_stream_passes_through_until_the_page_leaves(self):
