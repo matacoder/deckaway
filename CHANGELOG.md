@@ -2,6 +2,11 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.4.0
+
+- New local model recipe for Windows with an NVIDIA RTX 30xx: Qwen4 35B-A3B · Basalt · 256K (Settings → Local models). Basalt, ildargiv's sm_86 build, serves Qwen4-35B-A3B with its MTP head at 115-152 tok/s, reads long prompts ~3.5x faster than llama.cpp and keeps eight conversations cached; a gate admits three answers at once, the rest wait. Everything is pinned and stays in the release folder: the engine, the files its archive lacks, an embedded Python with the server's packages, the model. A `.basalt` pack already on the computer is reused after its checksum.
+- Windows model discovery also finds Basalt model packs and looks in `%USERPROFILE%\basalt\models`.
+
 ## 2.3.29
 
 - Claude's suggested next prompt is found for an agent in Windows too (its prompt mark is ">" there, not "❯").

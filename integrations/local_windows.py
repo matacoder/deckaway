@@ -11,6 +11,7 @@ import time
 
 from .local_inference import InferenceError, LocalInference, LOOPBACK, RELEASE_ID, has_model, model_request, valid_retirement
 from .local_recipes import get_recipe
+from .local_basalt import GATE, SCRIPT as BASALT_SCRIPT
 from .local_strata import PATCHER, SCRIPT as STRATA_SCRIPT
 from .windows import Windows, encoded, interop
 from .windows_inventory import inventory
@@ -188,8 +189,8 @@ function Remove-NativeRelease($Data, [string]$Releases, [string]$Folder) {
     Assert-PrivatePath ([IO.Path]::GetDirectoryName($Releases)) $true $true
     Assert-PrivatePath $Releases $true $false
     Assert-PrivatePath $Folder $true $true
-    if ((Release-Engine $Folder) -eq 'strata') {
-        if ((Strata-Processes $Folder).Count) { throw 'DECKAWAY:The managed release process is still running' }
+    if ((Release-Engine $Folder) -ne 'llama') {
+        if ((Release-Processes $Folder).Count) { throw 'DECKAWAY:The managed release process is still running' }
     } else {
         $exe = Native-Exe $Folder
         if (Owned-Process $Folder $exe) { throw 'DECKAWAY:The managed release process is still running' }
@@ -639,6 +640,7 @@ function Run-WindowsOperation($Data) {
     Assert-Ordinary $stage
     if ($Data.action -eq 'stage') {
         if ($Data.recipe.engine -eq 'strata') { return Stage-StrataModel $Data $folder $stage }
+        if ($Data.recipe.engine -eq 'basalt') { return Stage-BasaltModel $Data $folder $stage }
         return Stage-WindowsModel $Data $folder $stage
     }
     if ($Data.action -eq 'progress') {
@@ -646,7 +648,9 @@ function Run-WindowsOperation($Data) {
         if ($progress) { return $progress }
         return @{phase='download';done=0;total=0}
     }
-    if ((Release-Engine $folder) -eq 'strata') { return Run-StrataOperation $Data $folder $stage }
+    $engine = Release-Engine $folder
+    if ($engine -eq 'strata') { return Run-StrataOperation $Data $folder $stage }
+    if ($engine -eq 'basalt') { return Run-BasaltOperation $Data $folder $stage }
     $exe = Native-Exe $folder
     $process = Owned-Process $folder $exe
     if ($Data.action -eq 'inspect') { return @{running=(Owns-WindowsListener $process $Data.port);owned=[bool]$process} }
@@ -707,7 +711,7 @@ if ($DeckAwayPayload) {
 """
 
 
-_SCRIPT = _SCRIPT.replace('__STRATA__', STRATA_SCRIPT, 1)
+_SCRIPT = _SCRIPT.replace('__STRATA__', STRATA_SCRIPT + BASALT_SCRIPT, 1)
 
 
 class WindowsLocalInference(LocalInference):
@@ -852,11 +856,12 @@ class WindowsLocalInference(LocalInference):
         progress.start()
         try:
             try:
-                strata = recipe.get('engine') == 'strata'
-                staged = self._native('stage', release, timeout=12 * 3600 if strata else 8 * 3600, recipe=recipe,
-                                      gpu=gpu, candidate=candidate['path'] if candidate else '', reserved=reserved,
-                                      key=secrets.token_hex(32),
-                                      **({'patcher': PATCHER, 'reuse': reusable(recipe, found)} if strata else {}))
+                engine = recipe.get('engine')
+                extra = {'strata': {'patcher': PATCHER, 'reuse': reusable(recipe, found)},
+                         'basalt': {'gate': GATE, 'reuse': reusable(recipe, found)}}.get(engine, {})
+                staged = self._native('stage', release, timeout=12 * 3600 if engine == 'strata' else 8 * 3600,
+                                      recipe=recipe, gpu=gpu, candidate=candidate['path'] if candidate else '',
+                                      reserved=reserved, key=secrets.token_hex(32), **extra)
             finally:
                 finished.set()
                 progress.join()
@@ -892,7 +897,8 @@ class WindowsLocalInference(LocalInference):
                             if item['id'] != release['id'] and item['port']})
         started = self._native('start', release, timeout=(minutes + 10) * 60 + 30, model=release['model'],
                                args=recipe['args'], gpu=release['gpu_id'], smoke=smoke,
-                               label=recipe['model'].get('label', ''), minutes=minutes, reserved=taken)
+                               label=recipe['model'].get('label', ''), minutes=minutes, reserved=taken,
+                               **({'basalt': recipe['basalt']} if recipe.get('engine') == 'basalt' else {}))
         key = started.get('key')
         if (started.get('running') is not True or not isinstance(key, str)
                 or not re.fullmatch(r'[a-f0-9]{64}', key)):

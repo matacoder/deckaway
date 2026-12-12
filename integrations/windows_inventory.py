@@ -114,8 +114,10 @@ function Get-ModelCandidate([string]$Path, [string]$Name, [string]$Source) {
     try {
         $stream = [IO.File]::Open($Path, 'Open', 'Read', 'ReadWrite, Delete')
         try {
-            $prefix = Read-Prefix $stream 4
-            if ($prefix.count -ne 4 -or [Text.Encoding]::ASCII.GetString($prefix.bytes) -ne 'GGUF') { return }
+            $prefix = Read-Prefix $stream 8
+            $magic = [Text.Encoding]::ASCII.GetString($prefix.bytes, 0, $prefix.count)
+            # A Basalt model pack starts with BASALTMF.
+            if (!$magic.StartsWith('GGUF') -and !($Name.EndsWith('.basalt', [StringComparison]::OrdinalIgnoreCase) -and $magic -eq 'BASALTMF')) { return }
             $length = $stream.Length
         } finally { $stream.Dispose() }
         $metadata = [IO.FileInfo]::new($Path)
@@ -171,7 +173,8 @@ function Find-RootModels([string]$Root, [string]$Source) {
                             $candidate = Get-ModelCandidate $blob $tag $Source
                             if ($candidate) { break }
                         }
-                    } elseif ($name.EndsWith('.gguf', [StringComparison]::OrdinalIgnoreCase)) {
+                    } elseif ($name.EndsWith('.gguf', [StringComparison]::OrdinalIgnoreCase) -or
+                              $name.EndsWith('.basalt', [StringComparison]::OrdinalIgnoreCase)) {
                         $target = $path
                         if ($Source -eq 'huggingface') { $target = Get-HubBlob $path $Root }
                         if ($target) { $candidate = Get-ModelCandidate $target $name $Source }
@@ -301,6 +304,8 @@ if ($env:OLLAMA_MODELS) { $roots.Add(@{path=$env:OLLAMA_MODELS; source='ollama'}
 if ($profileRoot) {
     $roots.Add(@{path=[IO.Path]::Combine($profileRoot,'.ollama','models'); source='ollama'})
     $roots.Add(@{path=[IO.Path]::Combine($profileRoot,'models'); source='models'})
+    # Where the Basalt recipe (3090-ai-recepts findings/basalt.md) keeps its model packs.
+    $roots.Add(@{path=[IO.Path]::Combine($profileRoot,'basalt','models'); source='models'})
 }
 foreach ($root in @($DeckAwayPayload.roots) | Select-Object -First 8) {
     if ($root -is [string]) { $roots.Add(@{path=$root; source='custom'}) }

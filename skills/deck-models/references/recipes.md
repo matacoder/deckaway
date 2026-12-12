@@ -4,6 +4,16 @@ DeckAway installs these from Settings → Local models, on the computer chosen t
 started on a private port with its own key and shown to agents only after a tool-use test. They then appear in
 `models.py list` as `DeckAway:` rows.
 
+## Qwen4 35B-A3B · Basalt · 256K (Windows, NVIDIA Ampere)
+
+- Qwen4-35B-A3B with its MTP head (UD-Q4_K_M, ~34 GiB) on Basalt, ildargiv's build for RTX 30xx (sm_86): the owner's
+  everyday local model since 2026-12-12. 115-152 tok/s, a long prompt read at ~5,000 tok/s, 256K context.
+- Up to three answers at once, more wait their turn; eight conversations stay cached, so an agent's next turn
+  starts in about a second even at 100K of context. Thinks before answering unless told not to.
+- Needs one 24 GB card, little system memory. The first answer after a start takes ~30 s (warm-up).
+- A pack already in `%USERPROFILE%\basalt\models` or `%USERPROFILE%\models` is reused when its checksum is the pinned one.
+- Model id: `qwen4-35b-a3b-basalt`. Weaker than Flash-Next on hard first-try code and on facts; censored.
+
 ## Qwen3.8 Flash-Next Heretic · 256K (Windows, NVIDIA)
 
 - Qwen3.8 Flash-Next 125B-A6B (Unsloth UD-Q4_K_XL, four shards, ~104 GiB) with huihui-ai's abliteration patch

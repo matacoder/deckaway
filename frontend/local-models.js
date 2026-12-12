@@ -15,7 +15,7 @@ const LOCAL_INVENTORY_REASONS={
 };
 const LOCAL_JOB_PHASES={
   install:"Подготовка установки…", inventory:"Проверка GPU и кэшей…", download:"Загрузка файлов…",
-  extract:"Распаковка llama.cpp…", unpack:"Распаковка Strata…", patch:"Применение патча heretic…", preflight:"Проверка CUDA…", verify:"Проверка файла модели…",
+  extract:"Распаковка llama.cpp…", unpack:"Распаковка Strata…", unpack_basalt:"Распаковка Basalt…", patch:"Применение патча heretic…", preflight:"Проверка CUDA…", verify:"Проверка файла модели…",
   stop:"Остановка модели…", start:"Запуск модели…", probe:"Проверка ответа и инструментов…",
   register:"Сохранение профиля…", rollback:"Откат модели…", restore:"Восстановление модели…",
   remove:"Удаление установленной модели…"

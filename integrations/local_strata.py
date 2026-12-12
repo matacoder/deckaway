@@ -13,11 +13,11 @@ PATCHER = (Path(__file__).with_name("gguf_patch.py")).read_text(encoding="ascii"
 SCRIPT = r"""
 function Release-Engine([string]$Folder) {
     $manifest = Read-NativeJson (Join-Path $Folder 'release.json')
-    if ($manifest -and $manifest.engine -eq 'strata') { return 'strata' }
+    if ($manifest -and $manifest.engine -in 'strata', 'basalt') { return [string]$manifest.engine }
     return 'llama'
 }
 
-function Strata-Processes([string]$Folder) {
+function Release-Processes([string]$Folder) {
     $prefix = $Folder.TrimEnd('\') + '\'
     return @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
         $path = $null
@@ -25,11 +25,11 @@ function Strata-Processes([string]$Folder) {
         $path -and $path.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) })
 }
 
-function Strata-Listener([string]$Folder, [int]$Port) {
+function Release-Listener([string]$Folder, [int]$Port) {
     $entries = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
     if ($entries.Count -ne 1 -or $entries[0].LocalAddress -ne '127.0.0.1') { return }
     $owner = [int]$entries[0].OwningProcess
-    return Strata-Processes $Folder | Where-Object { $_.Id -eq $owner } | Select-Object -First 1
+    return Release-Processes $Folder | Where-Object { $_.Id -eq $owner } | Select-Object -First 1
 }
 
 function Strata-Python([string]$Folder) {
@@ -49,7 +49,7 @@ function Strata-Environment([string]$Folder, [string]$Key) {
 }
 
 function Stop-Strata([string]$Folder, [string]$Gpu) {
-    $processes = Strata-Processes $Folder
+    $processes = Release-Processes $Folder
     if (-not $processes.Count) { return }
     try {
         $python, $entry = Strata-Python $Folder
@@ -57,10 +57,10 @@ function Stop-Strata([string]$Folder, [string]$Gpu) {
         $stopper = Start-Native $python @('-E', '-s', '-X', 'utf8', $entry, 'launch', '--stop') $Folder $Gpu (Strata-Environment $Folder '')
         if (-not $stopper.WaitForExit(60000)) { Stop-OwnedProcess $stopper }
     } catch {}
-    foreach ($process in Strata-Processes $Folder) {
+    foreach ($process in Release-Processes $Folder) {
         try { Stop-OwnedProcess $process } catch [InvalidOperationException], [ComponentModel.Win32Exception] {}
     }
-    if ((Strata-Processes $Folder).Count) { throw 'DECKAWAY:The Strata model did not stop' }
+    if ((Release-Processes $Folder).Count) { throw 'DECKAWAY:The Strata model did not stop' }
 }
 
 function Expected-Patches($Data, $File) {
@@ -205,7 +205,7 @@ function Start-Strata($Data, [string]$Folder, [string]$Key) {
     $launcher = Start-Native $python $arguments $Folder $Data.gpu (Strata-Environment $Folder $Key)
     $timer = [Diagnostics.Stopwatch]::StartNew()
     while ($timer.Elapsed.TotalMinutes -lt [int]$Data.minutes) {
-        $process = Strata-Listener $Folder $Data.port
+        $process = Release-Listener $Folder $Data.port
         if ($process) { return $process }
         if ($launcher.HasExited -and $launcher.ExitCode -ne 0) {
             Stop-Strata $Folder $Data.gpu
@@ -218,9 +218,9 @@ function Start-Strata($Data, [string]$Folder, [string]$Key) {
 }
 
 function Run-StrataOperation($Data, [string]$Folder, [string]$Stage) {
-    $process = Strata-Listener $Folder $Data.port
+    $process = Release-Listener $Folder $Data.port
     if ($Data.action -eq 'inspect') {
-        return @{running=[bool]($process -and (Owns-WindowsListener $process $Data.port));owned=[bool](Strata-Processes $Folder).Count}
+        return @{running=[bool]($process -and (Owns-WindowsListener $process $Data.port));owned=[bool](Release-Processes $Folder).Count}
     }
     if ($Data.action -in 'stop', 'cleanup') {
         Stop-Strata $Folder $Data.gpu

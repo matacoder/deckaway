@@ -49,7 +49,7 @@ class RecipeCatalogTests(unittest.TestCase):
 
     def test_windows_keeps_the_recipe_model_and_pins_the_native_runtime(self):
         linux = recipes()
-        windows = [value for value in recipes(platform='windows') if value.get('engine') != 'strata']
+        windows = [value for value in recipes(platform='windows') if not value.get('engine')]
         self.assertEqual([value['id'] for value in windows], [value['id'] for value in linux])
         for native, existing in zip(windows, linux):
             self.assertEqual(native, get_recipe(native['id'], platform='windows'))
@@ -95,6 +95,37 @@ class RecipeCatalogTests(unittest.TestCase):
         self.assertEqual(recipe['args'][recipe['args'].index('--context') + 1], '256k')
         for option in ('--port', '--api-key', '--api-key-env', '--model-path', '--access', '--host'):
             self.assertNotIn(option, recipe['args'])
+
+    def test_qwen4_on_basalt_is_windows_only_and_pins_every_download(self):
+        recipe_id = 'qwen4-35b-a3b-basalt-256k-v1'
+        recipe = get_recipe(recipe_id, platform='windows')
+        self.assertIn(recipe, recipes(platform='windows'))
+        for other in ('linux', 'macos'):
+            with self.assertRaisesRegex(ValueError, 'Unknown local model recipe'):
+                get_recipe(recipe_id, platform=other)
+        self.assertEqual(recipe['engine'], 'basalt')
+        self.assertIn('807a6b6d9c3b4e37c91e8da2e2fb50f3444ce6e5', recipe['source'])
+        runtime, model = recipe['runtime'], recipe['model']
+        self.assertEqual((runtime['name'], runtime['executable'], runtime['root']), ('Basalt', 'basalt.exe', 'basalt-0.6.2-sm86-win64'))
+        self.assertEqual(model['files'], [{'name': model['filename'], 'url': model['url'], 'sha256': model['sha256'], 'size': model['size']}])
+        self.assertIn(f'/resolve/{model["revision"]}/', model['url'])
+        downloads = [*model['files'], *runtime['artifacts'], runtime['python'], *runtime['wheels'], *runtime['files']]
+        for download in downloads:
+            self.assertEqual(urlsplit(download['url']).scheme, 'https')
+            self.assertRegex(download['sha256'], r'^[0-9a-f]{64}$')
+            self.assertTrue(download['url'].endswith('/' + download['name']))
+            self.assertGreater(download['size'], 0)
+        self.assertTrue(all(wheel['name'].endswith(('-none-any.whl', '-win_amd64.whl')) for wheel in runtime['wheels']))
+        self.assertTrue(all('cp313' in wheel['name'] or 'abi3' in wheel['name'] or '-none-' in wheel['name'] for wheel in runtime['wheels']))
+        paths = [item['path'] for item in runtime['files']]
+        self.assertIn('tools/model_file.py', paths)
+        self.assertIn('tools/tokenizer.py', paths)
+        self.assertTrue(any(path.startswith('data/profiles/qwen4') for path in paths))
+        self.assertTrue(all('0652bb27d5e3e84cc67dcd0e0e76ed940385108a/' + item['path'] in item['url'] for item in runtime['files']))
+        # The engine crashes with 4+ decodes; eight slots keep eight conversations cached.
+        self.assertEqual((recipe['basalt']['limit'], recipe['basalt']['model']['max-running']), (3, 8))
+        self.assertEqual(recipe['parameters']['context'], recipe['basalt']['model']['max-context'])
+        self.assertNotIn('port', recipe['basalt']['engine'])
 
     def test_macos_pins_the_32k_metal_profile(self):
         recipe_id = 'qwen35-9b-q4-k-m-32k-macos-v1'

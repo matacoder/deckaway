@@ -138,6 +138,41 @@ class ManagerTests(unittest.TestCase):
         self.register.assert_called_once_with(status['active'], recipe['name'], 'http://127.0.0.1:8701',
                                                recipe['model']['alias'], key, 262144)
 
+    def test_basalt_recipe_sends_the_gate_the_cached_pack_and_its_settings(self):
+        recipe = local.get_recipe('qwen4-35b-a3b-basalt-256k-v1', 'windows')
+        key = 'd' * 64
+        own = Mock(side_effect=[{'port': 8702}, {'owned': False}, {'running': True, 'key': key}])
+        pack = recipe['model']['files'][0]
+        found = [{'id': 'a', 'path': 'C:\\Users\\me\\basalt\\models\\' + pack['name'], 'name': pack['name'], 'size': pack['size']}]
+        with patch.object(self.service, 'scan', return_value=dict(self.scan, candidates=found)), patch.object(
+            local, 'unshadowed', return_value=True
+        ), patch.object(self.service, '_native', own), patch.object(
+            local, 'model_request', return_value={'data': [{'id': recipe['model']['alias']}]}
+        ):
+            self.service.install(recipe['id'], self.gpu)
+            status = self.finish()
+        stage, start = own.call_args_list[0], own.call_args_list[2]
+        self.assertEqual(stage.kwargs['recipe']['engine'], 'basalt')
+        self.assertIn('def handler(upstream, gate)', stage.kwargs['gate'])
+        self.assertEqual(stage.kwargs['reuse'], {pack['name']: [found[0]['path']]})
+        self.assertNotIn('patcher', stage.kwargs)
+        self.assertEqual(start.kwargs['basalt'], recipe['basalt'])
+        self.assertEqual(start.kwargs['minutes'], 10)
+        self.register.assert_called_once_with(status['active'], recipe['name'], 'http://127.0.0.1:8702',
+                                               recipe['model']['alias'], key, 262144)
+
+    def test_the_basalt_script_keeps_its_key_in_a_file_and_the_engine_behind_the_gate(self):
+        script = local._SCRIPT
+        self.assertLess(script.index('function Run-BasaltOperation'), script.index('if ($DeckAwayPayload) {'))
+        start = script[script.index('function Start-Basalt'):script.index('function Run-BasaltOperation')]
+        self.assertIn("'--api-key-file', (Join-Path $Folder 'api-key')", start)
+        self.assertNotIn("'--api-key',", start)
+        self.assertIn("'--listen', [string]$Data.port", start)
+        self.assertIn("$inner = Windows-Port (@($Data.reserved) + @($Data.port))", start)
+        config = script[script.index('function Write-BasaltConfig'):script.index('function Start-Basalt')]
+        self.assertIn("host='127.0.0.1';port=$Inner", config)
+        self.assertNotIn('api', config.lower().replace('$data', ''))
+
     def test_the_windows_script_carries_strata_and_never_puts_its_key_on_a_command_line(self):
         script = local._SCRIPT
         self.assertNotIn('__STRATA__', script)
@@ -235,7 +270,7 @@ class ManagerTests(unittest.TestCase):
     def test_the_script_picks_ports_below_the_range_wsl_reserves(self):
         script = local._SCRIPT
         self.assertIn('Get-Random -Minimum 20000 -Maximum 49000', script)
-        self.assertEqual(script.count('Usable-Port $Data'), 2)
+        self.assertEqual(script.count('Usable-Port $Data'), 3)
         self.assertIn("return @{running=$true;key=$key;port=$Data.port}", script)
 
     def test_unowned_listener_cannot_serve_managed_profile(self):
