@@ -65,8 +65,9 @@ class LoadTest(unittest.TestCase):
             {'phase': 'generating', 'chunks': 100, 'request_time_seconds': 12, 'time_to_first_token_seconds': 2, 'binding': 's1', 'model': 'm'},
             {'phase': 'waiting', 'chunks': 0, 'request_time_seconds': 1, 'binding': 's2', 'model': 'm'},
             {'phase': 'worker', 'binding': 'lease', 'model': 'm'},
+            {'phase': 'waiting', 'request_time_seconds': 1, 'binding': '', 'model': 'm'},
         ])
-        self.assertEqual(now, {'requests': 2, 'leases': 1, 'agents': 3, 'tokens_per_second': 10.0, 'models': ['m']})
+        self.assertEqual(now, {'requests': 3, 'leases': 1, 'agents': 4, 'tokens_per_second': 10.0, 'models': ['m']})
 
 
 if __name__ == '__main__':

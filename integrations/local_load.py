@@ -110,6 +110,7 @@ def live_now(activity):
     models = sorted({str(a.get('model', '')) for a in activity if a.get('model')})
     return {
         'requests': len(requests), 'leases': len(leases),
-        'agents': len({a.get('binding') for a in activity if a.get('binding')}),
+        # A request from another computer carries no session here; each is counted as its own agent.
+        'agents': len({a.get('binding') for a in activity if a.get('binding')}) + sum(1 for a in requests if not a.get('binding')),
         'tokens_per_second': round(rate, 1), 'models': models[:8],
     }
