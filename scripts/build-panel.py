@@ -45,6 +45,7 @@ SCRIPTS = (
     "hub-cards.js",
     "hub-models.js",
     "local-models.js",
+    "local-load.js",
     "containers.js",
     "windows.js",
     "lan.js",

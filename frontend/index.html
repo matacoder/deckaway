@@ -452,6 +452,17 @@ __PANEL_STYLE__</style></head><body>
           </div>
         </div>
       </div>
+      <div id="local_load_card" class="hub-card" hidden>
+        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-cpu"/></svg></span><div class="card-main"><h4>Нагрузка локальных моделей</h4><p id="local_load_status" class="card-status" role="status"></p></div>
+          <div class="load-range" role="group" aria-label="Период"><button type="button" data-range="60" aria-pressed="true" onclick="localLoadRange(60)">Час</button><button type="button" data-range="1440" aria-pressed="false" onclick="localLoadRange(1440)">Сутки</button></div></div>
+        <div id="local_load_tiles" class="load-tiles"></div>
+        <p class="load-title">Токенов в минуту</p>
+        <svg id="local_load_tokens" class="load-chart" role="img" aria-label="Токенов в минуту" onpointermove="localLoadPoint(event)" onpointerdown="localLoadPoint(event)"></svg>
+        <p class="load-title">Запросов одновременно</p>
+        <svg id="local_load_parallel" class="load-chart" role="img" aria-label="Запросов одновременно" onpointermove="localLoadPoint(event)" onpointerdown="localLoadPoint(event)"></svg>
+        <p class="load-axis-row"><span id="local_load_from"></span><span>Сейчас</span></p>
+        <p id="local_load_readout" class="card-meta" aria-live="polite"></p>
+      </div>
       <div id="local_search_card" class="hub-card" hidden>
         <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-search"/></svg></span><div class="card-main"><h4>Веб-поиск для локальных агентов</h4><p id="local_search_status" class="card-status" role="status"></p></div></div>
         <p class="hint">Claude Code и Pi смогут искать через SearXNG. Поисковая служба отправляет запросы настроенным поисковикам.</p>

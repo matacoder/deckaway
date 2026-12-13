@@ -345,6 +345,14 @@ def model_request(profile):
                 _local_requests[identity] -= 1
 
 
+def local_load_status():
+    """The relay's per-minute counts and what runs now, for the local model dashboard."""
+    from integrations import local_load
+    status = model_service().status()
+    activity = [sample for profile in status['profiles'] for sample in profile.get('activity', [])]
+    return {**_model_relay.load.snapshot(), 'now': local_load.live_now(activity)}
+
+
 def model_profiles():
     status = model_service().status()
     if any(profile.get('managed_release') for profile in status['profiles']):
@@ -4741,6 +4749,12 @@ class Handler(BaseHTTPRequestHandler):
             except (ImportError, ValueError, OSError) as error:
                 self.log_failure(error)
                 return self.send_json(503, {'error': 'Local model settings are unavailable'})
+        if self.path == '/api/local_load':
+            try:
+                return self.send_json(200, local_load_status())
+            except (ImportError, ValueError, OSError) as error:
+                self.log_failure(error)
+                return self.send_json(503, {'error': 'Local model load is unavailable'})
         if self.path == '/api/lmstudio':
             try:
                 return self.send_json(200, model_profiles())

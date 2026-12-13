@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.4.5
+
+- Settings → Local models has a "Local model load" card: tokens per second being generated now, requests and agents running at once, and bar charts of tokens per minute and requests at once over the last hour or day (tap a bar for its minute). The relay counts this per minute for a day in `local-load.json`: counts only, no prompts or answers. Requests from other computers to this computer's model are counted on this computer.
+
 ## 2.4.4
 
 - The conversation view shows a line with three dots under the messages while the agent works ("Claude is working…"), and hides it once the agent waits. What it does stays on the screen.

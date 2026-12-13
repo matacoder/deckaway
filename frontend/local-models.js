@@ -47,6 +47,7 @@ function resetLocalSetup(){
   $("local_search_card").hidden=true;
   $("local_running").textContent="";
   $("local_error").hidden=true;
+  resetLocalLoad();
   renderRemoteModels();
 }
 function localSetupInput(field){
@@ -377,6 +378,7 @@ function updateLocalSetup(data){
 }
 async function refreshLocalSetup(forceRemote=false){
   refreshRemoteModels(forceRemote);
+  refreshLocalLoad();
   if(!localSetupVisible()||localSetup.refreshing||localSetup.pending)return;
   const current=localSetup,revision=current.revision;
   current.refreshing=true;

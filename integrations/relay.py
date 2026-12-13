@@ -239,6 +239,8 @@ class Relay:
         self.config = self.directory / 'model-relay.json'
         self.server = None
         self.slots = threading.BoundedSemaphore(16)
+        from .local_load import Load
+        self.load = Load(self.directory)
         self.workers = None
         if worker_profiles is not None:
             from .local_worker import Workers
@@ -293,7 +295,7 @@ class Relay:
         if not self.slots.acquire(blocking=False):
             return error(503, 'Too many concurrent model requests')
         headers_sent = streaming = False
-        live_path = None
+        live_path = load_token = None
         try:
             try:
                 body = normalize_managed_effort(normalize_system_messages(payload), profile)
@@ -302,6 +304,7 @@ class Relay:
             measurement = Measurements(time.monotonic())
             if path == '/v1/messages':
                 live_path = self.directory / 'live-requests' / (secrets.token_hex(12) + '.json')
+                load_token = self.load.begin(binding_id)
 
             def publish():
                 if live_path:
@@ -335,6 +338,8 @@ class Relay:
                         measurement.feed(chunk)
                         if time.monotonic() - last_publish >= 0.25:
                             publish()
+                            if load_token:
+                                self.load.progress(load_token, measurement.chunks)
                             last_publish = time.monotonic()
                     elif len(collected) < 1024 * 1024:
                         collected.extend(chunk)
@@ -357,6 +362,8 @@ class Relay:
                     return error(failure.status, str(failure))
                 return error(502, 'Local model server did not respond; check that the saved server is reachable')
         finally:
+            if load_token:
+                self.load.end(load_token, measurement.result())
             if live_path:
                 try:
                     live_path.unlink(missing_ok=True)
