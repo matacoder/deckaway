@@ -1346,6 +1346,17 @@ body.board-dragging .tile-grip{cursor:grabbing}
 .load-grid{stroke:var(--bd-soft);stroke-dasharray:2 3}.load-base{stroke:var(--bd)}
 .load-axis{fill:var(--dim);font-size:10px;font-family:var(--mono)}
 .hub-card p.load-axis-row{display:flex;justify-content:space-between;margin:4px 0 0;font:10.5px var(--mono);color:var(--dim)}
+/* The comment field beside a selection: small, above the terminal, never in the way of copying. */
+.quote-pop{position:fixed;z-index:60;padding:8px 8px 6px 10px;background:var(--side);border:1px solid var(--bd-soft);border-radius:var(--r-md);box-shadow:var(--shadow-lg)}
+.quote-pop[hidden]{display:none}
+.hub-card p.quote-preview,.quote-preview{margin:0 0 6px;padding-left:8px;border-left:3px solid var(--acc-line);color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.quote-row{display:flex;align-items:flex-end;gap:6px}
+.quote-row textarea{flex:1;min-width:0;resize:none;max-height:30vh;padding:7px 9px;border:1px solid var(--bd);border-radius:var(--r-sm);background:var(--bg);color:var(--fg2);font:inherit;font-size:14px;line-height:1.35}
+.quote-row textarea:focus{outline:none;border-color:var(--acc-line)}
+.quote-acts{display:flex;gap:4px;align-items:center}
+.quote-acts .iconbtn{width:36px;height:36px;color:var(--mut)}.quote-acts .sendbtn{width:36px;height:36px}
+.quote-hint{margin:5px 0 0;color:var(--dim);font-size:11px}
+@media (max-width:760px){.quote-row textarea{font-size:16px}.quote-hint{display:none}}
 /* ---------- themes ---------- */
 /* A theme only sets the tokens of style.css; a token it leaves out keeps the dark value. Text keeps WCAG AA on every
    surface (tests/frontend/theme.test.js). Light is a warm, homely look: cream paper, white cards, a coral accent,
@@ -1526,7 +1537,6 @@ body.board-dragging .tile-grip{cursor:grabbing}
           </div>
           <div id="quick_prompts" class="quick-prompts" role="group" aria-label="Быстрые сообщения" hidden></div>
           <button type="button" id="suggest_chip" class="suggest-chip" onclick="useSuggestion()" aria-label="Вставить подсказку Claude в сообщение" hidden><svg class="ui-icon"><use href="#i-chat"/></svg><span id="suggest_text"></span></button>
-          <button type="button" id="quote_chip" class="suggest-chip quote-chip" onpointerdown="event.preventDefault()" onclick="useQuote()" hidden><svg class="ui-icon"><use href="#i-chat"/></svg><span>Цитировать выделенное</span></button>
           <div id="answer_refs" class="answer-refs" role="group" aria-label="Пути и команды из ответа" hidden></div>
           <div id="attachments" aria-label="Приложенные файлы"></div>
           <input type="file" id="image_files" multiple hidden>
@@ -1628,6 +1638,13 @@ body.board-dragging .tile-grip{cursor:grabbing}
     <button role="menuitem" id="s_help" onclick="sheet(false);openHelp()" hidden><svg class="ui-icon"><use href="#i-help"/></svg><span>Как это работает</span></button>
   </div>
 </div><button class="sheet-cancel" onclick="sheet(false)">Отмена</button></div>
+<div id="quote_pop" class="quote-pop" role="dialog" aria-label="Комментарий к выделенному" hidden>
+  <p id="quote_preview" class="quote-preview"></p>
+  <div class="quote-row"><textarea id="quote_comment" rows="2" placeholder="Комментарий агенту…" aria-label="Комментарий к выделенному" autocomplete="off"></textarea>
+    <div class="quote-acts"><button type="button" class="iconbtn" id="quote_to_msg" onpointerdown="event.preventDefault()" onclick="useQuote()" aria-label="В поле сообщения" title="В поле сообщения"><svg class="ui-icon"><use href="#i-pencil"/></svg></button>
+    <button type="button" class="sendbtn" id="quote_send" onpointerdown="event.preventDefault()" onclick="sendQuote()" aria-label="Отправить агенту" title="Enter — отправить агенту, Shift+Enter — новая строка"><svg class="ui-icon" style="stroke-width:2.6"><use href="#i-arrow-up"/></svg></button></div></div>
+  <p class="quote-hint">Enter — отправить агенту · Esc — закрыть</p>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="viewer" class="viewer" hidden role="dialog" aria-modal="true" aria-label="Просмотр картинки" onclick="if(event.target===this)closeViewer()">
   <img id="viewer_img" alt="">
@@ -5779,7 +5796,8 @@ function localUsage(profile){
 }
 /* ⌥1..9 — табы, ⌥↑/⌥↓ — пред./след., ⌥T — новая, ⌥K — быстрый переход (работает и внутри терминала) */
 function hotkeys(e){
-  if(!e.altKey&&!e.ctrlKey&&!e.metaKey&&(answerByDigit(e)||screenKey(e)))return;
+  // Keys typed while the comment field of a selection is open are the comment, not keys for the agent.
+  if(!e.altKey&&!e.ctrlKey&&!e.metaKey&&!quoteOpen()&&(answerByDigit(e)||screenKey(e)))return;
   // Ctrl+K is kill-line in a shell (and in Mac text fields), so inside the terminal only Alt+K opens the
   // switcher, and a Mac uses Cmd+K.
   const commandKey=/Mac|iPhone|iPad/.test(navigator.platform||"")?e.metaKey&&!e.ctrlKey:e.ctrlKey&&!e.metaKey;
@@ -9166,55 +9184,129 @@ function watchScreenCopy(){
 }
 
 if(typeof module!=="undefined")module.exports={sourceOf,cleanCopied};
-// Text selected on the screen, in the terminal or in the conversation becomes a button over the message field
-// that puts it there as a quote ("> " lines) with room for the owner's comment below. Bundled before app.js;
-// nothing runs at load time.
-const quote={name:"",text:""};
+// Text selected on the screen, in the terminal or in the conversation opens a comment field beside it:
+// Enter sends the selection as a quote ("> " lines) with the comment to the agent, a button puts both
+// into the message field instead. Bundled before app.js; nothing runs at load time.
+const quote={name:"",text:"",terminal:false,dragging:false,timer:0};
 const QUOTE_MAX=4000;
 // The selection as Markdown quote lines followed by an empty line. Pure for tests.
 function quoteText(text){
-  let body=String(text||"").replace(/\r\n?/g,"\n").replace(/[ \t ]+$/gm,"").replace(/^\n+|\s+$/g,"");
+  let body=String(text||"").replace(/\r\n?/g,"\n").replace(/[ \t ]+$/gm,"").replace(/^\n+|\s+$/g,"");
   if(!body)return "";
   if(body.length>QUOTE_MAX)body=body.slice(0,QUOTE_MAX).replace(/\s+\S*$/,"")+" …";
   return body.split("\n").map(line=>line?"> "+line:">").join("\n")+"\n\n";
 }
-function showQuote(name,text){
-  const chip=$("quote_chip");if(!chip)return;
-  Object.assign(quote,{name,text:String(text||"").trim()?text:""});
-  chip.hidden=!quote.text||name!==active;
+function quoteMessage(text,comment){return (quoteText(text)+String(comment||"").trim()).trim()}
+function quoteOpen(){return !$("quote_pop").hidden}
+// A typed comment is kept: focusing its field ends the page's own selection, and a stray tap must not lose it.
+function quoteBusy(){
+  const pop=$("quote_pop");
+  return quoteOpen()&&(pop.contains(document.activeElement)||Boolean($("quote_comment").value.trim()));
 }
-// The Screen view and the conversation are page text; the selection there is checked as it changes.
+function closeQuote(){
+  clearTimeout(quote.timer);
+  Object.assign(quote,{text:"",terminal:false});
+  $("quote_pop").hidden=true;$("quote_comment").value="";
+}
+// Below the selection, or above it near the bottom of the window; never past an edge.
+function placeQuote(rect){
+  const pop=$("quote_pop"),margin=8,width=Math.min(420,innerWidth-2*margin);
+  pop.style.width=width+"px";
+  const height=pop.offsetHeight||96;
+  const below=rect.bottom+margin,top=below+height<=innerHeight-margin?below:Math.max(margin,rect.top-height-margin);
+  pop.style.left=Math.min(Math.max(margin,rect.left),innerWidth-width-margin)+"px";
+  pop.style.top=top+"px";
+}
+function showQuote(name,text,rect){
+  if(!$("quote_pop"))return;
+  if(!String(text||"").trim()||name!==active||!rect){if(!quoteBusy())closeQuote();return}
+  Object.assign(quote,{name,text});
+  const first=text.trim().split("\n")[0];
+  localText("quote_preview",first.length>80?first.slice(0,80)+"…":first);
+  $("quote_pop").hidden=false;
+  placeQuote(rect);
+}
+function pageSelection(){
+  const selection=getSelection(),node=selection?.anchorNode;
+  if(!selection||selection.isCollapsed||!node||!selection.rangeCount)return null;
+  const inScreen=$("pre").contains(node),inTalk=$("talk_list")?.contains(node);
+  if(!inScreen&&!inTalk)return null;
+  const text=String(selection),rects=[...selection.getRangeAt(0).getClientRects()].filter(r=>r.width||r.height);
+  return rects.length?{text:inScreen?copiedFromScreen(text):text,rect:rects[rects.length-1]}:null;
+}
+function checkPageQuote(){
+  if(quote.dragging)return;
+  const found=pageSelection();
+  if(found){quote.terminal=false;showQuote(active,found.text,found.rect)}
+  else if(!quote.terminal&&!quoteBusy())closeQuote();
+}
+// The Screen view and the conversation are page text; the field opens once the pointer lets go.
 function watchQuotes(){
-  document.addEventListener("selectionchange",()=>{
-    const selection=getSelection(),node=selection?.anchorNode;
-    const inScreen=node&&$("pre").contains(node),inTalk=node&&$("talk_list")?.contains(node);
-    if(selection&&!selection.isCollapsed&&(inScreen||inTalk)){
-      const text=String(selection);
-      showQuote(active,inScreen?copiedFromScreen(text):text);
-    }else if(quote.text&&!quote.terminal)showQuote(active,"");
-  });
+  document.addEventListener("pointerdown",e=>{
+    if($("quote_pop").contains(e.target))return;
+    quote.dragging=true;
+    if(!quoteBusy())closeQuote();
+  },true);
+  document.addEventListener("pointerup",()=>{quote.dragging=false;setTimeout(checkPageQuote,0)},true);
+  // A keyboard selection (Shift+arrows) or a selection set by the page itself.
+  document.addEventListener("selectionchange",()=>{clearTimeout(quote.timer);quote.timer=setTimeout(checkPageQuote,250)});
+  document.addEventListener("keydown",quoteKey,true);
 }
-// ttyd's terminal keeps its own selection, outside the page's.
+// Typing right after selecting goes into the comment; copying still works, since nothing took the focus.
+function quoteKey(e){
+  if(!quoteOpen())return;
+  const field=$("quote_comment");
+  if(e.key==="Escape"){e.preventDefault();closeQuote();return}
+  if(document.activeElement===field){
+    if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing){e.preventDefault();sendQuote()}
+    return;
+  }
+  const editing=document.activeElement?.closest?.("input,textarea,select,[contenteditable]");
+  if(!editing&&e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey)field.focus({preventScroll:true});
+}
+// Where the end of xterm's selection is on the page: its row and column over the iframe it lives in.
+function terminalRect(t,w){
+  const position=t.getSelectionPosition?.(),screen=t.element?.querySelector(".xterm-screen"),frame=w.frameElement;
+  if(!position||!screen||!frame)return null;
+  const box=screen.getBoundingClientRect(),outer=frame.getBoundingClientRect();
+  const height=box.height/t.rows,width=box.width/t.cols,row=position.end.y-t.buffer.active.viewportY;
+  const top=outer.top+box.top+Math.min(Math.max(row,0),t.rows-1)*height,left=outer.left+box.left+Math.min(position.end.x,t.cols)*width;
+  return {top,bottom:top+height,left:Math.max(outer.left,left-160)};
+}
+// ttyd's terminal keeps its own selection, outside the page's; it settles a moment after the last move.
 function hookTerminalQuote(w,name,tries=0){
   const t=w.term;
   if(!t?.onSelectionChange){if(tries<100)setTimeout(()=>hookTerminalQuote(w,name,tries+1),100);return}
   if(t._ccQuote)return;t._ccQuote=true;
   t.onSelectionChange(()=>{
     if(name!==active)return;
-    const text=t.hasSelection()?t.getSelection():"";
-    quote.terminal=!!text;showQuote(name,text&&copiedFromScreen(text));
+    clearTimeout(quote.timer);
+    quote.timer=setTimeout(()=>{
+      const text=t.hasSelection()?t.getSelection():"";
+      if(!text){if(quote.terminal&&!quoteBusy())closeQuote();return}
+      quote.terminal=true;showQuote(name,copiedFromScreen(text),terminalRect(t,w));
+    },300);
   });
 }
 function useQuote(){
-  const {name,text}=quote,box=$("msg"),quoted=quoteText(text);
+  const {name,text}=quote,box=$("msg"),comment=$("quote_comment").value.trim();
+  const quoted=comment?quoteMessage(text,comment)+"\n":quoteText(text);
   if(!quoted||name!==active)return;
   box.value=box.value.trim()?box.value.replace(/\s*$/,"\n\n")+quoted:quoted;
   box.dispatchEvent(new Event("input"));
+  closeQuote();
   box.focus();box.setSelectionRange(box.value.length,box.value.length);
-  quote.terminal=false;showQuote(name,"");
+}
+// Its own message: the composer may hold another task and its attachments.
+async function sendQuote(){
+  const {name,text}=quote,comment=$("quote_comment").value;
+  if(!comment.trim()||name!==active)return;
+  if(isLocal(cur())&&!cur().running){toast(agentLabel(cur())+tr(" не запущен"));return}
+  closeQuote();
+  await sendQuick({text:quoteMessage(text,comment)});
 }
 
-if(typeof module!=="undefined")module.exports={quoteText};
+if(typeof module!=="undefined")module.exports={quoteText,quoteMessage};
 // Speech is recorded as plain 16 kHz samples and cut into pieces at pauses, so a piece never splits a word,
 // fits one request to the computer that recognises it, and a long dictation is never one fragile upload.
 const VOICE_RATE=16000,VOICE_PIECE_MIN=10,VOICE_PIECE_MAX=18,VOICE_WINDOW=VOICE_RATE/10;
@@ -10036,7 +10128,7 @@ function activate(name){
   if(name===active)return;
   closeConversation();
   if(active)messageDrafts.set(active,$("msg").value);
-  active=name;attention.delete(name);quote.terminal=false;showQuote(name,"");
+  active=name;attention.delete(name);closeQuote();
   $("msg").value=messageDrafts.get(name)||"";$("msg").style.height="";
   $("msg").dispatchEvent(new Event("input"));
   try{if(name)deckLocalStorage.setItem("cc.active",name);else deckLocalStorage.removeItem("cc.active")}catch(e){}

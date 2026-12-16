@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.4.8
+
+- Selecting text on the screen, in the terminal or in the conversation opens a small comment field right beside it. Start typing (or tap the field), press Enter, and the agent gets the selection as a quote with your comment; Esc closes it, the pencil puts both into the message field instead. Copying the selection still works, and what is typed in the message field stays there.
+
 ## 2.4.7
 
 - The status line under a session no longer draws the context over "Open folder" and the computer's name in a narrower window: the names are shortened instead. On a phone the context bar is left out (the number and its colour stay), so the context fits beside the buttons.

@@ -1332,3 +1332,14 @@ body.board-dragging .tile-grip{cursor:grabbing}
 .load-grid{stroke:var(--bd-soft);stroke-dasharray:2 3}.load-base{stroke:var(--bd)}
 .load-axis{fill:var(--dim);font-size:10px;font-family:var(--mono)}
 .hub-card p.load-axis-row{display:flex;justify-content:space-between;margin:4px 0 0;font:10.5px var(--mono);color:var(--dim)}
+/* The comment field beside a selection: small, above the terminal, never in the way of copying. */
+.quote-pop{position:fixed;z-index:60;padding:8px 8px 6px 10px;background:var(--side);border:1px solid var(--bd-soft);border-radius:var(--r-md);box-shadow:var(--shadow-lg)}
+.quote-pop[hidden]{display:none}
+.hub-card p.quote-preview,.quote-preview{margin:0 0 6px;padding-left:8px;border-left:3px solid var(--acc-line);color:var(--mut);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.quote-row{display:flex;align-items:flex-end;gap:6px}
+.quote-row textarea{flex:1;min-width:0;resize:none;max-height:30vh;padding:7px 9px;border:1px solid var(--bd);border-radius:var(--r-sm);background:var(--bg);color:var(--fg2);font:inherit;font-size:14px;line-height:1.35}
+.quote-row textarea:focus{outline:none;border-color:var(--acc-line)}
+.quote-acts{display:flex;gap:4px;align-items:center}
+.quote-acts .iconbtn{width:36px;height:36px;color:var(--mut)}.quote-acts .sendbtn{width:36px;height:36px}
+.quote-hint{margin:5px 0 0;color:var(--dim);font-size:11px}
+@media (max-width:760px){.quote-row textarea{font-size:16px}.quote-hint{display:none}}

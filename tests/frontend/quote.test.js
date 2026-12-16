@@ -12,3 +12,9 @@ test('a very long selection is cut at a word',()=>{
   expect(out.length).toBeLessThan(4100);
   expect(out.endsWith('слово …\n\n')).toBe(true);
 });
+
+test('a quote with a comment is one message',()=>{
+  const {quoteMessage}=require('../../frontend/quote');
+  expect(quoteMessage('строка\n','  почему?  ')).toBe('> строка\n\nпочему?');
+  expect(quoteMessage('строка','')).toBe('> строка');
+});

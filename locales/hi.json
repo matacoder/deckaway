@@ -1,6 +1,12 @@
 {
   "name": "हिन्दी",
   "messages": {
+      "Комментарий к выделенному": "Comment on the selection",
+      "Комментарий агенту…": "Comment for the agent…",
+      "В поле сообщения": "To the message field",
+      "Отправить агенту": "Send to the agent",
+      "Enter — отправить агенту, Shift+Enter — новая строка": "Enter — send to the agent, Shift+Enter — new line",
+      "Enter — отправить агенту · Esc — закрыть": "Enter — send to the agent · Esc — close",
       "Нагрузка локальных моделей": "Local model load",
       "Период": "Period",
       "Час": "Hour",

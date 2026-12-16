@@ -1,6 +1,7 @@
 /* ⌥1..9 — табы, ⌥↑/⌥↓ — пред./след., ⌥T — новая, ⌥K — быстрый переход (работает и внутри терминала) */
 function hotkeys(e){
-  if(!e.altKey&&!e.ctrlKey&&!e.metaKey&&(answerByDigit(e)||screenKey(e)))return;
+  // Keys typed while the comment field of a selection is open are the comment, not keys for the agent.
+  if(!e.altKey&&!e.ctrlKey&&!e.metaKey&&!quoteOpen()&&(answerByDigit(e)||screenKey(e)))return;
   // Ctrl+K is kill-line in a shell (and in Mac text fields), so inside the terminal only Alt+K opens the
   // switcher, and a Mac uses Cmd+K.
   const commandKey=/Mac|iPhone|iPad/.test(navigator.platform||"")?e.metaKey&&!e.ctrlKey:e.ctrlKey&&!e.metaKey;

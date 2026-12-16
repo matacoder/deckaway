@@ -120,7 +120,6 @@ __PANEL_STYLE__</style></head><body>
           </div>
           <div id="quick_prompts" class="quick-prompts" role="group" aria-label="Быстрые сообщения" hidden></div>
           <button type="button" id="suggest_chip" class="suggest-chip" onclick="useSuggestion()" aria-label="Вставить подсказку Claude в сообщение" hidden><svg class="ui-icon"><use href="#i-chat"/></svg><span id="suggest_text"></span></button>
-          <button type="button" id="quote_chip" class="suggest-chip quote-chip" onpointerdown="event.preventDefault()" onclick="useQuote()" hidden><svg class="ui-icon"><use href="#i-chat"/></svg><span>Цитировать выделенное</span></button>
           <div id="answer_refs" class="answer-refs" role="group" aria-label="Пути и команды из ответа" hidden></div>
           <div id="attachments" aria-label="Приложенные файлы"></div>
           <input type="file" id="image_files" multiple hidden>
@@ -222,6 +221,13 @@ __PANEL_STYLE__</style></head><body>
     <button role="menuitem" id="s_help" onclick="sheet(false);openHelp()" hidden><svg class="ui-icon"><use href="#i-help"/></svg><span>Как это работает</span></button>
   </div>
 </div><button class="sheet-cancel" onclick="sheet(false)">Отмена</button></div>
+<div id="quote_pop" class="quote-pop" role="dialog" aria-label="Комментарий к выделенному" hidden>
+  <p id="quote_preview" class="quote-preview"></p>
+  <div class="quote-row"><textarea id="quote_comment" rows="2" placeholder="Комментарий агенту…" aria-label="Комментарий к выделенному" autocomplete="off"></textarea>
+    <div class="quote-acts"><button type="button" class="iconbtn" id="quote_to_msg" onpointerdown="event.preventDefault()" onclick="useQuote()" aria-label="В поле сообщения" title="В поле сообщения"><svg class="ui-icon"><use href="#i-pencil"/></svg></button>
+    <button type="button" class="sendbtn" id="quote_send" onpointerdown="event.preventDefault()" onclick="sendQuote()" aria-label="Отправить агенту" title="Enter — отправить агенту, Shift+Enter — новая строка"><svg class="ui-icon" style="stroke-width:2.6"><use href="#i-arrow-up"/></svg></button></div></div>
+  <p class="quote-hint">Enter — отправить агенту · Esc — закрыть</p>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="viewer" class="viewer" hidden role="dialog" aria-modal="true" aria-label="Просмотр картинки" onclick="if(event.target===this)closeViewer()">
   <img id="viewer_img" alt="">

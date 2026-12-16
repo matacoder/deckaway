@@ -472,7 +472,7 @@ function activate(name){
   if(name===active)return;
   closeConversation();
   if(active)messageDrafts.set(active,$("msg").value);
-  active=name;attention.delete(name);quote.terminal=false;showQuote(name,"");
+  active=name;attention.delete(name);closeQuote();
   $("msg").value=messageDrafts.get(name)||"";$("msg").style.height="";
   $("msg").dispatchEvent(new Event("input"));
   try{if(name)deckLocalStorage.setItem("cc.active",name);else deckLocalStorage.removeItem("cc.active")}catch(e){}
