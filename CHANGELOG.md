@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.4.7
+
+- The status line under a session no longer draws the context over "Open folder" and the computer's name in a narrower window: the names are shortened instead. On a phone the context bar is left out (the number and its colour stay), so the context fits beside the buttons.
+
 ## 2.4.6
 
 - Local model load: a request from another computer counts as one more agent running now (it carries no session on the computer that owns the model).
