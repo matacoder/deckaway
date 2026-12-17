@@ -468,6 +468,8 @@ function toggleWrap(){
 }
 
 $("pre").addEventListener("scroll",()=>{updateJump(false);screenMore()},{passive:true});
+// A reader who scrolls right after jumping down is not pulled back to the bottom.
+for(const type of ["wheel","touchstart"])$("pre").addEventListener(type,()=>{screenView.stickUntil=0},{passive:true});
 function activate(name){
   if(name===active)return;
   closeConversation();

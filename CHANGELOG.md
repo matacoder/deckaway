@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.4.9
+
+- "To new output" goes straight to the bottom of the screen. It scrolled smoothly before, and a redraw of the live screen during that scroll could stop it halfway, which a phone showed as an empty screen. Redraws right after the tap keep the bottom in view; scrolling yourself cancels that.
+
 ## 2.4.8
 
 - Selecting text on the screen, in the terminal or in the conversation opens a small comment field right beside it. Start typing (or tap the field), press Enter, and the agent gets the selection as a quote with your comment; Esc closes it, the pencil puts both into the message field instead. Copying the selection still works, and what is typed in the message field stays there.

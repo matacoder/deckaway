@@ -344,7 +344,14 @@ function updateJump(fresh){
   j.classList.toggle("on",away);
   if(!away)j.classList.remove("fresh");else if(fresh)j.classList.add("fresh");
 }
-function jumpToLatest(){const p=$("pre");p.scrollTo({top:p.scrollHeight,behavior:"smooth"});$("jump").classList.remove("on","fresh")}
+// At once, not smoothly: a smooth scroll over 2000 lines was cut short by the next redraw, which kept the reader's
+// place, and Safari showed unpainted blank tiles on the way. Redraws in the next moment stay at the bottom too.
+function jumpToLatest(){
+  const p=$("pre"),go=()=>{p.scrollTop=p.scrollHeight};
+  screenView.stickUntil=Date.now()+1500;
+  go();requestAnimationFrame(()=>{go();requestAnimationFrame(go)});
+  $("jump").classList.remove("on","fresh");
+}
 // The live screen changes many times a second: only lines that differ are replaced, so a picture or a line
 // being read is not taken out and put back (a picture would blink). Lines that scrolled off the top go first.
 function screenReconcile(p,out){
@@ -366,7 +373,7 @@ function screenReconcile(p,out){
 }
 function updateScreen(s,force){
   renderSuggestion(s);
-  const p=$("pre"),stick=force||atBottom(p);
+  const p=$("pre"),stick=force||atBottom(p)||Date.now()<(screenView.stickUntil||0);
   screenView.shown=s;
   // Nothing known about this session's screen yet: keep the skeleton instead of a blank or stale view.
   if(s.preview===undefined&&s.preview_ansi===undefined){
