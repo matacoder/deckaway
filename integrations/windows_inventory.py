@@ -307,6 +307,10 @@ if ($profileRoot) {
     # Where the Basalt recipe (3090-ai-recepts findings/basalt.md) keeps its model packs.
     $roots.Add(@{path=[IO.Path]::Combine($profileRoot,'basalt','models'); source='models'})
 }
+# A `models` folder at the top of any internal drive: that is where big files go when the system drive is full.
+foreach ($drive in [IO.DriveInfo]::GetDrives()) {
+    try { if ($drive.DriveType -eq 'Fixed' -and $drive.IsReady) { $roots.Add(@{path=[IO.Path]::Combine($drive.Name,'models'); source='models'}) } } catch { }
+}
 foreach ($root in @($DeckAwayPayload.roots) | Select-Object -First 8) {
     if ($root -is [string]) { $roots.Add(@{path=$root; source='custom'}) }
 }

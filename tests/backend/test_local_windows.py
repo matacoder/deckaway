@@ -202,6 +202,43 @@ class ManagerTests(unittest.TestCase):
         self.assertIn("('..\\' + (Safe-ZipPath $runtime.root))", stage)  # `python -m serve.server` finds Basalt's package
         self.assertIn('psutil, serve', stage)
 
+    def test_seppia_recipe_sends_the_files_found_on_the_computer_and_its_own_arguments(self):
+        recipe = local.get_recipe('qwen4-35b-a3b-heretic-seppia-256k-v1', 'windows')
+        key = 'e' * 64
+        own = Mock(side_effect=[{'port': 8703}, {'owned': False}, {'running': True, 'key': key}])
+        file = recipe['model']['files'][0]
+        found = [{'id': 'a', 'path': 'E:\\models\\' + file['name'], 'name': file['name'], 'size': file['size']}]
+        with patch.object(self.service, 'scan', return_value=dict(self.scan, candidates=found)), patch.object(
+            local, 'unshadowed', return_value=True
+        ), patch.object(self.service, '_native', own), patch.object(
+            local, 'model_request', return_value={'data': [{'id': recipe['model']['alias']}]}
+        ):
+            self.service.install(recipe['id'], self.gpu)
+            status = self.finish()
+        stage, start = own.call_args_list[0], own.call_args_list[2]
+        self.assertEqual(stage.kwargs['reuse'], {file['name']: [found[0]['path']]})
+        self.assertNotIn('gate', stage.kwargs)
+        self.assertEqual(start.kwargs['args'], recipe['args'])
+        self.assertNotIn('basalt', start.kwargs)
+        self.register.assert_called_once_with(status['active'], recipe['name'], 'http://127.0.0.1:8703',
+                                               recipe['model']['alias'], key, 262144)
+
+    def test_the_seppia_script_serves_only_a_checked_file_and_keeps_its_key_off_the_command_line(self):
+        script = local._SCRIPT
+        self.assertIn("-in 'strata', 'basalt', 'seppia'", script)
+        self.assertLess(script.index('function Run-SeppiaOperation'), script.index('if ($DeckAwayPayload) {'))
+        start = script[script.index('function Start-Seppia'):script.index('function Run-SeppiaOperation')]
+        self.assertIn("'--api-key-file', (Join-Path $Folder 'api-key')", start)
+        self.assertNotIn("'--api-key',", start)
+        self.assertIn("'--host', '127.0.0.1'", start)
+        self.assertIn("'--cors-origin', 'off'", start)
+        self.assertLess(start.index('Seppia-Model $Folder $manifest'), start.index('Start-Native $exe'))
+        place = script[script.index('function Place-SeppiaModel'):script.index('function Seppia-Space')]
+        self.assertIn('(Test-Pinned $path $files[0]) -and (File-Stamp $path) -ceq $stamp', place)
+        model = script[script.index('function Seppia-Model'):script.index('function Start-Seppia')]
+        self.assertIn('(File-Stamp $path) -cne $Manifest.stamp', model)
+        self.assertTrue(script.isascii())
+
     def test_the_windows_script_carries_strata_and_never_puts_its_key_on_a_command_line(self):
         script = local._SCRIPT
         self.assertNotIn('__STRATA__', script)
@@ -299,7 +336,7 @@ class ManagerTests(unittest.TestCase):
     def test_the_script_picks_ports_below_the_range_wsl_reserves(self):
         script = local._SCRIPT
         self.assertIn('Get-Random -Minimum 20000 -Maximum 49000', script)
-        self.assertEqual(script.count('Usable-Port $Data'), 3)
+        self.assertEqual(script.count('Usable-Port $Data'), 4)
         self.assertIn("return @{running=$true;key=$key;port=$Data.port}", script)
 
     def test_unowned_listener_cannot_serve_managed_profile(self):

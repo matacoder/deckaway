@@ -1347,6 +1347,7 @@
     "Рецепт v{0} · {1} {2} · {3} ГиБ · контекст {4}": "Recipe v{0} · {1} {2} · {3} GiB · context {4}",
     "Распаковка Strata…": "Extracting Strata…",
     "Распаковка Basalt…": "Extraction de Basalt…",
+    "Распаковка Seppia…": "Extraction de Seppia…",
     "Конвертация модели для Basalt…": "Conversion du modèle pour Basalt…",
     "Цитировать выделенное": "Citer la sélection",
     "Применение патча heretic…": "Application du correctif heretic…",

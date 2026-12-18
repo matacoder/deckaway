@@ -68,6 +68,10 @@ class LoadTest(unittest.TestCase):
             {'phase': 'waiting', 'request_time_seconds': 1, 'binding': '', 'model': 'm'},
         ])
         self.assertEqual(now, {'requests': 3, 'leases': 1, 'agents': 4, 'tokens_per_second': 10.0, 'models': ['m']})
+        # An engine that sends many tokens at once is measured by what it wrote.
+        fast = live_now([{'phase': 'generating', 'chunks': 100, 'written': 4000, 'request_time_seconds': 12,
+                          'time_to_first_token_seconds': 2, 'binding': 's1', 'model': 'm'}])
+        self.assertEqual(fast['tokens_per_second'], 400.0)
 
 
 if __name__ == '__main__':

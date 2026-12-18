@@ -2,6 +2,12 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.6.0
+
+- Windows local models: Qwen4 35B-A3B Heretic and Qwen4 35B-A3B now also run on Seppia, two to three times faster than on Basalt on an RTX 3090 (the source measured 430-540 tok/s on code, about 160 on Russian text, 430-470 for four agents together). The heretic one is the new default of the install form; installed Basalt models stay as they are. Seppia needs NVIDIA driver 580 or later and is free for personal use and companies under $1M (BUSL-1.1).
+- A model file that already lies on another drive is used from there after its checksum, instead of being copied to the system drive. Removing the model in DeckAway leaves that file alone. A `models` folder at the top of any internal drive is searched by itself.
+- The live speed of a local model is right for engines that send several tokens at once; it was shown up to ten times too low.
+
 ## 2.5.1
 
 - Settings → Local models is half as long. Every installed model is one line with Start or Stop; any of them can be started in place of the current one (before, only the previous one, by "Roll back"), and deleting moved into its menu. The load card is one line and one chart of tokens per minute; tap a bar for its minute, with the requests at once. Installing a model, connecting a server and web search are closed lines at the bottom. Connected computers are listed only when they have a model to use. A model you stopped yourself no longer puts a yellow dot on the tab.

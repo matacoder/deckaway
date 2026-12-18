@@ -63,13 +63,13 @@ class Load:
             bucket[3] = max(bucket[3], len(self.active))
         return token
 
-    def progress(self, token, chunks):
+    def progress(self, token, written):
         with self.lock:
             request = self.active.get(token)
-            if request is None or chunks <= request['counted']:
+            if request is None or written <= request['counted']:
                 return
-            self._bucket()[1] += chunks - request['counted']
-            request['counted'] = chunks
+            self._bucket()[1] += written - request['counted']
+            request['counted'] = written
             self._save()
 
     def end(self, token, result):
@@ -81,7 +81,7 @@ class Load:
             bucket[0] += 1
             output = _count(result.get('output_tokens'))
             if output is not None:
-                # The usage is the truth; chunks were an estimate (a chunk may carry several tokens).
+                # The usage is the truth; the count while it ran was an estimate.
                 bucket[1] = max(0.0, bucket[1] + output - request['counted'])
             bucket[2] += _count(result.get('input_tokens')) or 0
             self._save(force=True)
@@ -103,10 +103,10 @@ def live_now(activity):
     leases = [a for a in activity if a.get('phase') == 'worker']
     rate = 0.0
     for sample in requests:
-        chunks, total = _count(sample.get('chunks')), _count(sample.get('request_time_seconds'))
+        written, total = _count(sample.get('written', sample.get('chunks'))), _count(sample.get('request_time_seconds'))
         first = _count(sample.get('time_to_first_token_seconds'))
-        if chunks and total is not None and first is not None and total - first > 0.5:
-            rate += chunks / (total - first)
+        if written and total is not None and first is not None and total - first > 0.5:
+            rate += written / (total - first)
     models = sorted({str(a.get('model', '')) for a in activity if a.get('model')})
     return {
         'requests': len(requests), 'leases': len(leases),

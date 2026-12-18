@@ -127,9 +127,34 @@ class RecipeCatalogTests(unittest.TestCase):
         self.assertEqual(recipe['parameters']['context'], recipe['basalt']['model']['max-context'])
         self.assertNotIn('port', recipe['basalt']['engine'])
 
-    def test_the_windows_menu_offers_the_heretic_qwen4_first_then_qwen4_and_flash_next(self):
+    def test_qwen4_on_seppia_is_windows_only_and_pins_every_download(self):
+        heretic, stock = (get_recipe(name, platform='windows') for name in (
+            'qwen4-35b-a3b-heretic-seppia-256k-v1', 'qwen4-35b-a3b-seppia-256k-v1'))
+        for recipe in (heretic, stock):
+            for other in ('linux', 'macos'):
+                with self.assertRaisesRegex(ValueError, 'Unknown local model recipe'):
+                    get_recipe(recipe['id'], platform=other)
+            self.assertEqual(recipe['engine'], 'seppia')
+            self.assertIn('dc166cce1e83f352977d613f6f353199521c8b5c', recipe['source'])
+            model = recipe['model']
+            self.assertEqual(model['size'], sum(file['size'] for file in model['files']))
+            for download in [*model['files'], *recipe['runtime']['artifacts'], *recipe['draft']]:
+                self.assertEqual(urlsplit(download['url']).scheme, 'https')
+                self.assertRegex(download['sha256'], r'^[0-9a-f]{64}$')
+                self.assertTrue(download['url'].endswith('/' + download['name']))
+            self.assertTrue(all(f'/resolve/{model["revision"]}/' in file['url'] for file in model['files']))
+            self.assertEqual(recipe['args'][recipe['args'].index('--ctx') + 1], str(recipe['parameters']['context']))
+            # The default queue of four turns away the sixth agent.
+            self.assertGreaterEqual(int(recipe['args'][recipe['args'].index('--max-queue') + 1]), 16)
+            for option in ('--port', '--host', '--api-key', '--api-key-file', '--model-id', '--drafter-path'):
+                self.assertNotIn(option, recipe['args'])
+        self.assertEqual(len(heretic['model']['files']), 1)  # one file may be served from another drive
+        self.assertEqual([file['name'][-19:] for file in stock['model']['files']], ['-00001-of-00002.gguf'[-19:], '-00002-of-00002.gguf'[-19:]])
+
+    def test_the_windows_menu_offers_seppia_first_then_the_basalt_models(self):
         ids = [recipe['id'] for recipe in recipes(platform='windows')]
-        self.assertEqual(ids[:3], ['qwen4-35b-a3b-heretic-basalt-256k-v1', 'qwen4-35b-a3b-basalt-256k-v1',
+        self.assertEqual(ids[:2], ['qwen4-35b-a3b-heretic-seppia-256k-v1', 'qwen4-35b-a3b-seppia-256k-v1'])
+        self.assertEqual(ids[2:5], ['qwen4-35b-a3b-heretic-basalt-256k-v1', 'qwen4-35b-a3b-basalt-256k-v1',
                                    'qwen38-flash-next-basalt-256k-v1'])
         flash = get_recipe('qwen38-flash-next-basalt-256k-v1', platform='windows')
         # Flash-Next's engine falls over on parallel requests: one at a time, experts kept in RAM.

@@ -23,6 +23,17 @@ class LocalActivityTests(unittest.TestCase):
         self.assertEqual(sample.chunks, 3)
         self.assertNotIn('private reasoning', json.dumps(sample.result()))
 
+    def test_a_chunk_of_many_tokens_counts_as_many_while_it_runs(self):
+        sample = Measurements(time.monotonic())
+        for _ in range(3):
+            sample.feed(b'data: {"type":"content_block_delta","delta":{"text":"' + b'word ' * 8 + b'"}}\n')
+        self.assertEqual((sample.chunks, sample.written), (3, 30))
+        single = Measurements(time.monotonic())
+        for _ in range(5):
+            single.feed(b'data: {"type":"content_block_delta","delta":{"text":"a"}}\n')
+        self.assertEqual(single.written, 5)
+        self.assertNotIn('written', sample.result())
+
     def test_status_reads_other_process_metrics_and_expires_stale_activity(self):
         with tempfile.TemporaryDirectory() as directory:
             service = LMStudio(directory)

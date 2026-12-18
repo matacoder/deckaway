@@ -128,11 +128,14 @@ class Bindings:
             private_write(self.path, data)
 
 
+CHARACTERS_PER_TOKEN = 4  # English and code; Russian has fewer, so a live count is rather low than high
+
+
 class Measurements:
     def __init__(self, started):
         self.started, self.first = started, None
         self.usage, self.buffer = {}, b''
-        self.phase, self.chunks = 'waiting', 0
+        self.phase, self.chunks, self.characters = 'waiting', 0, 0
 
     def event(self, data):
         if not isinstance(data, dict):
@@ -141,6 +144,7 @@ class Measurements:
             delta = data.get('delta', {})
             if isinstance(delta, dict) and any(delta.get(k) for k in ('text', 'thinking', 'partial_json')):
                 self.chunks += 1
+                self.characters += sum(len(delta[k]) for k in ('text', 'thinking', 'partial_json') if isinstance(delta.get(k), str))
                 self.phase = 'thinking' if delta.get('thinking') else 'tool' if delta.get('partial_json') else 'generating'
                 if self.first is None:
                     self.first = time.monotonic()
@@ -162,6 +166,11 @@ class Measurements:
                     self.event(json.loads(line[5:].strip()))
                 except (ValueError, UnicodeError, AttributeError):
                     pass
+
+    @property
+    def written(self):
+        """Tokens so far, until the usage tells: an engine that drafts (Seppia) sends many tokens in one chunk."""
+        return max(self.chunks, self.characters // CHARACTERS_PER_TOKEN)
 
     def result(self):
         now = time.monotonic()
@@ -311,7 +320,8 @@ class Relay:
                     try:
                         private_write(live_path, dict(measurement.result(), profile=profile['id'], model=model,
                                                       binding=binding_id, phase=measurement.phase,
-                                                      chunks=measurement.chunks, updated_at=time.time()))
+                                                      chunks=measurement.chunks, written=measurement.written,
+                                                      updated_at=time.time()))
                     except (OSError, ValueError):
                         pass
 
@@ -339,7 +349,7 @@ class Relay:
                         if time.monotonic() - last_publish >= 0.25:
                             publish()
                             if load_token:
-                                self.load.progress(load_token, measurement.chunks)
+                                self.load.progress(load_token, measurement.written)
                             last_publish = time.monotonic()
                     elif len(collected) < 1024 * 1024:
                         collected.extend(chunk)

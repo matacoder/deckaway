@@ -2,6 +2,7 @@
 from copy import deepcopy
 
 from . import local_basalt_recipes as basalt
+from . import local_seppia as seppia
 
 MIN_VRAM_MIB = 24000
 MIN_UNIFIED_MEMORY_MIB = 16 * 1024
@@ -211,6 +212,8 @@ _RECIPES = {
     recipe['id']: recipe
     for recipe in (
         # The first recipe of a platform is the one the page offers: on Windows, the source's default.
+        seppia.qwen4_heretic(),
+        seppia.qwen4(),
         basalt.qwen4_heretic(),
         basalt.qwen4(),
         basalt.flash_next(),

@@ -12,6 +12,7 @@ import time
 from .local_inference import InferenceError, LocalInference, LOOPBACK, RELEASE_ID, has_model, model_request, valid_retirement
 from .local_recipes import get_recipe
 from .local_basalt import GATE, SCRIPT as BASALT_SCRIPT
+from .local_seppia import SCRIPT as SEPPIA_SCRIPT
 from .local_strata import PATCHER, SCRIPT as STRATA_SCRIPT
 from .windows import Windows, encoded, interop
 from .windows_inventory import inventory
@@ -648,6 +649,7 @@ function Run-WindowsOperation($Data) {
     if ($Data.action -eq 'stage') {
         if ($Data.recipe.engine -eq 'strata') { return Stage-StrataModel $Data $folder $stage }
         if ($Data.recipe.engine -eq 'basalt') { return Stage-BasaltModel $Data $folder $stage }
+        if ($Data.recipe.engine -eq 'seppia') { return Stage-SeppiaModel $Data $folder $stage }
         return Stage-WindowsModel $Data $folder $stage
     }
     if ($Data.action -eq 'progress') {
@@ -658,6 +660,7 @@ function Run-WindowsOperation($Data) {
     $engine = Release-Engine $folder
     if ($engine -eq 'strata') { return Run-StrataOperation $Data $folder $stage }
     if ($engine -eq 'basalt') { return Run-BasaltOperation $Data $folder $stage }
+    if ($engine -eq 'seppia') { return Run-SeppiaOperation $Data $folder $stage }
     $exe = Native-Exe $folder
     $process = Owned-Process $folder $exe
     if ($Data.action -eq 'inspect') { return @{running=(Owns-WindowsListener $process $Data.port);owned=[bool]$process} }
@@ -718,7 +721,7 @@ if ($DeckAwayPayload) {
 """
 
 
-_SCRIPT = _SCRIPT.replace('__STRATA__', STRATA_SCRIPT + BASALT_SCRIPT, 1)
+_SCRIPT = _SCRIPT.replace('__STRATA__', STRATA_SCRIPT + BASALT_SCRIPT + SEPPIA_SCRIPT, 1)
 
 
 class WindowsLocalInference(LocalInference):
@@ -865,7 +868,8 @@ class WindowsLocalInference(LocalInference):
             try:
                 engine = recipe.get('engine')
                 extra = {'strata': {'patcher': PATCHER, 'reuse': reusable(recipe, found)},
-                         'basalt': {'gate': GATE, 'reuse': reusable(recipe, found)}}.get(engine, {})
+                         'basalt': {'gate': GATE, 'reuse': reusable(recipe, found)},
+                         'seppia': {'reuse': reusable(recipe, found)}}.get(engine, {})
                 staged = self._native('stage', release, timeout=12 * 3600 if engine == 'strata' else 8 * 3600,
                                       recipe=recipe, gpu=gpu, candidate=candidate['path'] if candidate else '',
                                       reserved=reserved, key=secrets.token_hex(32), **extra)

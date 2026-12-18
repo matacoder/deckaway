@@ -13,7 +13,7 @@ PATCHER = (Path(__file__).with_name("gguf_patch.py")).read_text(encoding="ascii"
 SCRIPT = r"""
 function Release-Engine([string]$Folder) {
     $manifest = Read-NativeJson (Join-Path $Folder 'release.json')
-    if ($manifest -and $manifest.engine -in 'strata', 'basalt') { return [string]$manifest.engine }
+    if ($manifest -and $manifest.engine -in 'strata', 'basalt', 'seppia') { return [string]$manifest.engine }
     return 'llama'
 }
 
