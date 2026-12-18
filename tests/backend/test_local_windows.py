@@ -350,6 +350,21 @@ class ManagerTests(unittest.TestCase):
             self.assertTrue(self.service.available('manual'))
         self.assertEqual(native.call_args_list, [call('inspect', active)])
 
+    def test_a_request_is_refused_by_the_state_alone_and_the_check_looks_at_one_process(self):
+        active = self.tracked('a', 8700)
+        with patch.object(self.service, '_native') as native:
+            self.assertFalse(self.service.selected('known'))
+            self.service._save(active=active['id'], wanted=True)
+            self.assertTrue(self.service.selected('known'))
+            self.assertFalse(self.service.selected('missing'))
+            self.service.transition = True
+            self.assertFalse(self.service.selected('known'))
+        native.assert_not_called()
+        listener = local._SCRIPT[local._SCRIPT.index('function Release-Listener'):local._SCRIPT.index('function Strata-Python')]
+        self.assertNotIn('Release-Processes', listener)
+        self.assertIn('StartsWith($Folder.TrimEnd', listener)
+        self.assertEqual(local._SCRIPT.count('owned=[bool]($process -or (Release-Processes $Folder).Count)'), 3)
+
     def test_native_state_refuses_remotely_addressed_release(self):
         active = self.tracked('a', 8700)
         state = dict(self.service.state, active=active['id'], releases={active['id']: dict(active, url='http://other:8700')})

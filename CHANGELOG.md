@@ -2,6 +2,11 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.6.1
+
+- Windows local models: an agent no longer loses about ten seconds on every request. Before each one DeckAway proves that the model's own program listens on its port; that looked through all Windows processes, two or three times, and held up other agents' requests meanwhile. It now looks at the one listening process, once, on every engine.
+- Qwen4 on Seppia answers agents again: Seppia drops a connection that stays silent for five seconds, which the slow check exceeded, so every request failed with "Local model server did not respond". A connection dropped during the check is now opened and checked again.
+
 ## 2.6.0
 
 - Windows local models: Qwen4 35B-A3B Heretic and Qwen4 35B-A3B now also run on Seppia, two to three times faster than on Basalt on an RTX 3090 (the source measured 430-540 tok/s on code, about 160 on Russian text, 430-470 for four agents together). The heretic one is the new default of the install form; installed Basalt models stay as they are. Seppia needs NVIDIA driver 580 or later and is free for personal use and companies under $1M (BUSL-1.1).

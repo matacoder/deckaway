@@ -17,7 +17,7 @@ import time
 from urllib.parse import urlsplit
 from . import lan
 from .lan import is_lan, neighbours
-from .relay import IDENTITY, paired_model_descriptor, private_write, read_json
+from .relay import IDENTITY, connect_verified, paired_model_descriptor, private_write, read_json
 
 TAILNET_IPV6 = ipaddress.ip_network('fd7a:115c:a1e0::/48')
 
@@ -47,8 +47,7 @@ def request(url, path, method='GET', body=None, key='', timeout=3, *, verify=Non
         headers.update({'Authorization': 'Bearer ' + key, 'x-api-key': key})
     try:
         if verify is not None:
-            connection.connect()
-            verify(connection.sock)
+            connect_verified(connection, verify)
         connection.request(method, parsed.path.rstrip('/') + path, json.dumps(body) if body is not None else None, headers)
         response = connection.getresponse()
         if response.status != 200:

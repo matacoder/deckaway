@@ -1,9 +1,14 @@
+import http.client
 import io
 import json
 from pathlib import Path
+import select
+import socket
+import threading
 from unittest.mock import Mock, patch
 
 from integrations.local_recipes import get_recipe
+from integrations.relay import connect_verified
 from support import PanelCase
 
 
@@ -48,7 +53,7 @@ class LocalModelPanelTests(PanelCase):
 
     def test_orphan_managed_profile_is_hidden_and_cannot_reach_the_upstream(self):
         self.runtime.status.return_value = {'active': None, 'running': False, 'releases': []}
-        self.runtime.available.return_value = False
+        self.runtime.available.return_value = self.runtime.selected.return_value = False
         self.assertEqual(self.panel.model_profiles()['profiles'], [])
         with patch('integrations.lmstudio.request') as request:
             data = {'id': self.profile, 'model': self.model}
@@ -144,7 +149,7 @@ class LocalModelPanelTests(PanelCase):
         handler.connection, handler.rfile, handler.wfile = Mock(), io.BytesIO(body), io.BytesIO()
         handler.headers = {'Authorization': 'Bearer ' + token, 'Content-Length': str(len(body))}
         handler.send_response, handler.send_header, handler.end_headers = Mock(), Mock(), Mock()
-        self.runtime.available.side_effect = [True, False]
+        self.runtime.available.side_effect = [False]
         with patch('integrations.relay.http.client.HTTPConnection') as upstream:
             handler_type.do_POST(handler)
         upstream.return_value.connect.assert_called_once_with()
@@ -154,6 +159,35 @@ class LocalModelPanelTests(PanelCase):
         self.assertIn('model is unavailable', json.loads(handler.wfile.getvalue())['error']['message'])
         self.assertFalse(self.panel.model_profile_in_use(self.profile))
 
+    def test_a_model_that_is_not_the_selected_one_is_refused_before_connecting(self):
+        self.runtime.selected.return_value = False
+        with patch('integrations.relay.http.client.HTTPConnection') as upstream:
+            with self.assertRaisesRegex(ValueError, 'local model is unavailable'):
+                with self.panel._model_relay._open(self.service.get(self.profile), '/v1/messages', {'model': self.model}, {}):
+                    self.fail('A stopped model must receive no request')
+        upstream.assert_not_called()
+
+    def test_a_connection_dropped_during_a_slow_check_is_opened_and_checked_again(self):
+        listener = socket.create_server(('127.0.0.1', 0))
+        self.addCleanup(listener.close)
+        kept, checks = [], []
+
+        def serve():
+            listener.accept()[0].close()  # too long silent
+            kept.append(listener.accept()[0])
+        threading.Thread(target=serve, daemon=True).start()
+        connection = http.client.HTTPConnection('127.0.0.1', listener.getsockname()[1], timeout=5)
+        self.addCleanup(connection.close)
+
+        def verify(sock):
+            checks.append(sock)
+            if len(checks) == 1:
+                select.select([sock], [], [], 5)
+        connect_verified(connection, verify)
+        self.assertEqual(len(checks), 2)
+        self.assertIs(connection.sock, checks[1])
+        self.assertEqual(connection.sock.gettimeout(), 5)
+
     def test_macos_relay_passes_the_connected_socket_to_ownership_validation(self):
         relay = self.panel._model_relay
         profile = self.service.get(self.profile)
@@ -161,7 +195,7 @@ class LocalModelPanelTests(PanelCase):
         with patch.object(self.panel.sys, 'platform', 'darwin'), patch(
             'integrations.relay.http.client.HTTPConnection'
         ) as upstream:
-            self.runtime.available.side_effect = [True, False]
+            self.runtime.available.side_effect = [False]
             with self.assertRaisesRegex(ValueError, 'local model is unavailable'):
                 with relay._open(profile, '/v1/messages', body, {}):
                     self.fail('The unverified peer must receive no request')
@@ -173,7 +207,7 @@ class LocalModelPanelTests(PanelCase):
         with patch.object(self.panel.sys, 'platform', 'darwin'), patch(
             'integrations.lmstudio.http.client.HTTPConnection'
         ) as upstream:
-            self.runtime.available.side_effect = [True, False]
+            self.runtime.available.side_effect = [False]
             with self.assertRaisesRegex(ValueError, 'Start the installed'):
                 self.panel.grouping_model(f'lmstudio:{self.profile}:{self.model}')['complete']('private prompt')
         self.runtime.available.assert_called_with(self.profile, managed=True, connected=upstream.return_value.sock)

@@ -332,7 +332,9 @@ def model_request(profile):
     identity = profile['id']
     with _local_switch_lock:
         if managed:
-            verify()
+            # Only the state here: the listener is proved on the connected socket, outside this lock.
+            if not local_model_service().selected(identity):
+                raise ValueError('Start the installed model in Settings → Local models')
         elif model_service().get(identity).get('paired_model') != descriptor:
             raise ValueError('The paired model profile has changed')
         _local_requests[identity] = _local_requests.get(identity, 0) + 1
@@ -378,9 +380,9 @@ def model_profiles():
     return status
 
 
-def published_models():
+def published_models(available=None):
     try:
-        return remote_models.active_models(model_service(), local_model_service().status(), local_profile_available)
+        return remote_models.active_models(model_service(), local_model_service().status(), available or local_profile_available)
     except (ImportError, OSError, ValueError):
         return [], None
 
@@ -4908,7 +4910,8 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get('Content-Length') or 0)
         if not 0 < length <= MODEL_REQUEST_LIMIT:
             return send_model_error(self, 413, 'Model request is too large or missing a body', response_headers)
-        models, profile = published_models()
+        # By the saved state: who listens is proved once, on the connected socket, before the prompt is sent.
+        models, profile = published_models(lambda row: local_model_service().selected(row['id']))
         if profile is None or profile['id'] != profiles[0]:
             return send_model_error(self, 503, 'The requested managed model is not active and verified', response_headers)
         try:

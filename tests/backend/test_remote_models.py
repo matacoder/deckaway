@@ -76,7 +76,7 @@ class RemoteModelsTests(PanelCase):
         self.release = {'id': RELEASE, 'profile_id': self.profile, 'url': self.model_url, 'model': MODEL}
         self.manager = SimpleNamespace(status=Mock(return_value={
             'active': RELEASE, 'running': True, 'releases': [self.release],
-        }), available=Mock(return_value=True))
+        }), available=Mock(return_value=True), selected=Mock(return_value=True))
         self.panel.local_model_service = Mock(return_value=self.manager)
         self.owner = {'Cookie': 'cc_auth=' + self.panel.make_token(), 'Origin': self.origin}
         self.pin = {**self.owner, INSTANCE_HEADER: self.instance, PROFILE_HEADER: self.profile}
@@ -178,8 +178,8 @@ class RemoteModelsTests(PanelCase):
         self.assertTrue(all(row['models'] == [] for row in rows))
 
     def test_managed_endpoint_must_still_be_owned_after_connecting(self):
-        # Catalog eligibility, then the lease before opening the socket, then the decisive check.
-        self.manager.available.side_effect = [True, True, False]
+        # The saved state picks the model; the one slow check is the decisive one, on the connected socket.
+        self.manager.available.side_effect = [False]
         status, headers, _ = self.request('POST', '/api/model_messages', {'model': MODEL}, self.pin)
         self.assertEqual((status, headers[INSTANCE_HEADER], headers[PROFILE_HEADER]),
                          (503, self.instance, self.profile))

@@ -28,8 +28,11 @@ function Release-Processes([string]$Folder) {
 function Release-Listener([string]$Folder, [int]$Port) {
     $entries = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue)
     if ($entries.Count -ne 1 -or $entries[0].LocalAddress -ne '127.0.0.1') { return }
-    $owner = [int]$entries[0].OwningProcess
-    return Release-Processes $Folder | Where-Object { $_.Id -eq $owner } | Select-Object -First 1
+    # Every request waits for this check: look at the one process that listens, not at all of them (seconds).
+    $process = Get-Process -Id ([int]$entries[0].OwningProcess) -ErrorAction SilentlyContinue
+    $path = $null
+    try { $path = $process.Path } catch {}
+    if ($path -and $path.StartsWith($Folder.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) { return $process }
 }
 
 function Strata-Python([string]$Folder) {
@@ -222,7 +225,7 @@ function Start-Strata($Data, [string]$Folder, [string]$Key) {
 function Run-StrataOperation($Data, [string]$Folder, [string]$Stage) {
     $process = Release-Listener $Folder $Data.port
     if ($Data.action -eq 'inspect') {
-        return @{running=[bool]($process -and (Owns-WindowsListener $process $Data.port));owned=[bool](Release-Processes $Folder).Count}
+        return @{running=[bool]($process -and (Owns-WindowsListener $process $Data.port));owned=[bool]($process -or (Release-Processes $Folder).Count)}
     }
     if ($Data.action -in 'stop', 'cleanup') {
         Stop-Strata $Folder $Data.gpu

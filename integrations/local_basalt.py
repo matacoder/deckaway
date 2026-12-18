@@ -186,7 +186,7 @@ function Start-Basalt($Data, [string]$Folder, [string]$Key) {
 function Run-BasaltOperation($Data, [string]$Folder, [string]$Stage) {
     $process = Release-Listener $Folder $Data.port
     if ($Data.action -eq 'inspect') {
-        return @{running=[bool]($process -and (Owns-WindowsListener $process $Data.port));owned=[bool](Release-Processes $Folder).Count}
+        return @{running=[bool]($process -and (Owns-WindowsListener $process $Data.port));owned=[bool]($process -or (Release-Processes $Folder).Count)}
     }
     if ($Data.action -in 'stop', 'cleanup') {
         Stop-Basalt $Folder

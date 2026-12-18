@@ -358,6 +358,12 @@ class LocalInference:
             return {'active': active, 'previous': self.state['previous'], 'releases': releases,
                     'running': running, 'job': dict(self.job) if self.job else None}
 
+    def selected(self, profile_id):
+        """Whether this profile's release is the one meant to run now, by the saved state alone."""
+        with self.lock:
+            active = self.state['releases'].get(self.state['active'])
+            return bool(active and active['profile_id'] == profile_id and self.state['wanted'] and not self.transition)
+
     def available(self, profile_id, *, managed=False, connected=None):
         """Gate the relay without probing HTTP or accidentally sending a key to a replaced listener."""
         with self.lock:

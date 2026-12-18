@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import socket
 import threading
 import time
 from urllib.parse import urlsplit
@@ -126,6 +127,31 @@ class Bindings:
             data = read_json(self.path, {})
             data.pop(identity, None)
             private_write(self.path, data)
+
+
+def hung_up(sock):
+    timeout = sock.gettimeout()
+    sock.settimeout(0)
+    try:
+        return sock.recv(1, socket.MSG_PEEK) == b''
+    except BlockingIOError:
+        return False
+    except OSError:
+        return True
+    finally:
+        sock.settimeout(timeout)
+
+
+def connect_verified(connection, verify):
+    """Connect, then prove who listens before anything is sent. The proof takes seconds on a busy Windows computer,
+    and a server may drop a silent connection meanwhile (Seppia after 5 s): then connect and prove again."""
+    for _ in range(3):
+        connection.connect()
+        verify(connection.sock)
+        if not hung_up(connection.sock):
+            return
+        connection.close()
+    raise ConnectionAbortedError('The model server closed the connection before the request')
 
 
 CHARACTERS_PER_TOKEN = 4  # English and code; Russian has fewer, so a live count is rather low than high
@@ -278,10 +304,11 @@ class Relay:
             klass = http.client.HTTPSConnection if upstream.scheme == 'https' else http.client.HTTPConnection
             connection = klass(upstream.hostname, upstream.port, timeout=min(UPSTREAM_IDLE_TIMEOUT, UPSTREAM_CONNECT_TIMEOUT))
             try:
-                connection.connect()
-                if verify is not None:
+                if verify is None:
+                    connection.connect()
+                else:
                     try:
-                        verify(connection.sock)
+                        connect_verified(connection, verify)
                     except ValueError:
                         raise PairedModelError(503, 'This local model is unavailable; check Local models in DeckAway Settings') from None
                 connection.sock.settimeout(UPSTREAM_IDLE_TIMEOUT)
