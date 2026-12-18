@@ -42,6 +42,7 @@ test('discovery adds an explicit editable profile and cancels without changing s
   app.lmstudio.discovery={phase:'running',checked:1,total:3,results:[{name:'Found Mac',url:'http://100.64.2.3:1234',status:'needs_key',models:[]}]};
   await app.open({width:320});await page.evaluate(()=>openSettings('models'));
   await expect(page.locator('#lm_progress')).toContainText('1 / 3');
+  await page.locator('#lm_connect>summary').click();
   await page.locator('#lm_results').getByRole('button',{name:'Добавить: Found Mac',exact:true}).click();
   await expect(page.locator('#lm_url')).toHaveValue('http://100.64.2.3:1234');
   await page.locator('#lm_key').fill('draft-only-secret');
@@ -81,6 +82,7 @@ test('phone settings scroll content inside a fixed header and short navigation b
  // The sheet slides in: measured before its animation ends, the header would seem to move on its own.
  await page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity).map(a=>a.finished)));
  const heading=await page.locator('#settings_dlg .hub-heading').boundingBox();
+ await page.locator('#lm_connect>summary').click();await page.locator('#local_setup>summary').click();
  await page.locator('.hub-content').evaluate(e=>e.scrollTop=e.scrollHeight);
  await expect(page.locator('#lm_ports')).toBeInViewport();
  expect((await page.locator('#settings_dlg .hub-heading').boundingBox()).y).toBe(heading.y);

@@ -18,28 +18,10 @@ function loadSeries(data,range){
 function loadTotals(bars){
   return bars.reduce((t,b)=>({requests:t.requests+b.requests,output:t.output+b.output,peak:Math.max(t.peak,b.peak)}),{requests:0,output:0,peak:0});
 }
-function loadTile(label,value,unit){
-  const tile=el("div","load-tile");
-  const number=el("span","load-value",value);
-  if(unit)number.append(el("small","",unit));
-  tile.append(number,el("span","load-label",label));
-  return tile;
-}
 function loadTime(minute){
   return new Intl.DateTimeFormat(I18N.language,{hour:"2-digit",minute:"2-digit"}).format(new Date(minute*60000));
 }
 function loadNumber(value){return compactTokens(Math.round(value),I18N.language)}
-function renderLoadTiles(now,totals){
-  const day=localLoad.range===1440;
-  $("local_load_tiles").replaceChildren(
-    loadTile(tr("Генерирует сейчас"),new Intl.NumberFormat(I18N.language,{maximumFractionDigits:0}).format(now.tokens_per_second||0),tr("ток/с")),
-    loadTile(tr("Запросов сейчас"),String(now.requests||0)),
-    loadTile(tr("Агентов сейчас"),String(now.agents||0)),
-    loadTile(tr(day?"Токенов за сутки":"Токенов за час"),loadNumber(totals.output)),
-    loadTile(tr(day?"Запросов за сутки":"Запросов за час"),loadNumber(totals.requests)),
-    loadTile(tr("Пик одновременно"),String(totals.peak))
-  );
-}
 // One single-series bar chart: bars from the baseline, the top value named once at the left.
 function loadChart(svg,bars,value,format){
   const width=Math.max(svg.clientWidth||svg.parentNode.clientWidth||300,120),height=72,top=12;
@@ -56,26 +38,36 @@ function loadChart(svg,bars,value,format){
   });
   svg.replaceChildren(...parts);
 }
-function renderLoadReadout(series){
+// Nothing picked: the whole range in one line, with the most requests at once.
+function renderLoadReadout(series,totals){
   const bar=series.bars[localLoad.pick];
-  if(!bar){localText("local_load_readout",tr("Наведите или нажмите на столбик, чтобы увидеть минуту."));return}
+  if(!bar){
+    localText("local_load_readout",[tr(localLoad.range===1440?"Токенов за сутки":"Токенов за час")+": "+loadNumber(totals.output),
+      tr("Пик одновременно")+": "+totals.peak].join(" · "));
+    return;
+  }
   const when=series.step>1?loadTime(bar.start)+"–"+loadTime(bar.start+series.step):loadTime(bar.start);
   localText("local_load_readout",tr("{0} · {1} ток/мин · {2} запросов · до {3} одновременно",
     [when,loadNumber(bar.perMinute),bar.requests,bar.peak]));
+}
+function loadNow(now){
+  if(!now.requests&&!now.leases)return tr("Сейчас простаивает");
+  const rate=new Intl.NumberFormat(I18N.language,{maximumFractionDigits:0}).format(now.tokens_per_second||0);
+  return rate+" "+tr("ток/с")+" · "+tr("Агентов сейчас")+": "+(now.agents||0);
 }
 function renderLocalLoad(){
   const data=localLoad.data,card=$("local_load_card");
   card.hidden=!data;
   if(!data)return;
-  const now=data.now||{},series=loadSeries(data,localLoad.range);
-  localText("local_load_status",now.requests||now.leases?tr("Работает: {0}",[(now.models||[]).join(", ")||"—"]):tr("Сейчас простаивает"));
+  const now=data.now||{},series=loadSeries(data,localLoad.range),totals=loadTotals(series.bars);
+  localText("local_load_status",loadNow(now));
   $("local_load_status").className="card-status "+(now.requests||now.leases?"ok":"idle");
   for(const b of card.querySelectorAll("[data-range]"))b.setAttribute("aria-pressed",String(Number(b.dataset.range)===localLoad.range));
-  renderLoadTiles(now,loadTotals(series.bars));
-  loadChart($("local_load_tokens"),series.bars,b=>b.perMinute,loadNumber);
-  loadChart($("local_load_parallel"),series.bars,b=>b.peak,String);
+  $("local_load_body").hidden=!totals.requests&&!totals.output;
+  if($("local_load_body").hidden)return;
+  loadChart($("local_load_tokens"),series.bars,b=>b.perMinute,value=>tr("Токенов в минуту")+": "+loadNumber(value));
   localText("local_load_from",loadTime(series.bars[0].start));
-  renderLoadReadout(series);
+  renderLoadReadout(series,totals);
 }
 function localLoadRange(range){localLoad.range=range;localLoad.pick=-1;renderLocalLoad()}
 function localLoadPoint(event){

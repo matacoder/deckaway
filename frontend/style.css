@@ -575,7 +575,6 @@ dialog:focus,dialog:focus-visible{outline:none}
 .hub-section-head p{grid-column:1/-1;margin:0;color:var(--mut);font-size:12.5px;line-height:1.5}
 .hub-section-head .pri{grid-row:1;grid-column:2;padding:8px 14px;border-radius:var(--r-btn);font-size:12.5px;background:var(--acc-soft);color:var(--acc-text)}
 .hub-section-title{margin:16px 0 4px}
-.hub-section-title.local-new{margin-top:22px;padding-top:14px;border-top:1px solid var(--bd)}
 .card-icon{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:var(--r);background:var(--side2);color:var(--fg2)}
 .card-icon .ui-icon,.card-icon svg{width:var(--icon-lg);height:var(--icon-lg)}
 .card-icon .ag{font-size:18px}.card-icon .telegram-glyph{display:grid;color:var(--telegram)}
@@ -604,6 +603,7 @@ dialog:focus,dialog:focus-visible{outline:none}
 .hub-row-info .card-status,.hub-row-info .card-meta{margin-top:3px}
 .hub-row-actions{display:flex;align-items:center;gap:6px;flex:none}
 .hub-row-actions>button{min-height:40px;padding:8px 14px;border:1px solid var(--bd);border-radius:var(--r-btn);background:var(--side2);font-size:12.5px;white-space:nowrap}
+.hub-row-actions .card-menu{top:calc(100% + 2px)}
 .hub-row-actions>button.danger{background:none;border-color:transparent;color:var(--bad-text)}
 .hub-empty{margin:0 0 12px;padding:16px;border:1px dashed var(--bd);border-radius:var(--r-md);color:var(--mut);font-size:12.5px;line-height:1.5}
 .hub-expand{margin-top:8px;padding:0;color:var(--acc-text);text-align:left;font-size:13px}
@@ -1164,6 +1164,7 @@ button.skill-chip{cursor:pointer}
   .hub-card{position:relative}.card-top:has(.card-tools .pri):has(.card-more) .card-main{padding-right:44px}
   .hub-card .acts button.danger{flex:1 1 100%;order:3;margin:4px 0 0}
   .hub-row-actions>button{min-height:var(--tap);font-size:14px}
+  #hub_models .hub-section-head{display:none}
   .card-more>summary{width:var(--tap);min-height:var(--tap)}
   .hub-section-head .pri{min-height:var(--tap);font-size:14px}
   .hub-card .acts button{flex:1;min-width:0;white-space:normal;font-size:15px}
@@ -1332,16 +1333,30 @@ body.board-dragging .tile-grip{cursor:grabbing}
 }
 #leftover_list .card-meta{font-family:var(--mono);font-size:12px;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 /* Local model load: stat tiles and two single-series bar charts over the same minutes. */
-#local_load_card .card-top{align-items:flex-start}
+.load-head{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
+.load-head .card-status{margin:0!important}
+#local_load_body{margin-top:10px}#local_load_body[hidden]{display:none}
+/* Occasional things (install, connect, web search) as closed lines of one card. */
+.hub-card.model-more{padding-top:4px;padding-bottom:4px}
+.model-more>details{margin:0}.model-more>details:not([hidden])~details{border-top:1px solid var(--bd)}
+.model-more>details[open]{padding-bottom:14px}
+.model-more>details>summary{display:flex;align-items:center;gap:8px;min-height:var(--tap);padding:8px 0;font-size:14px;color:var(--fg2);list-style:none}
+.model-more>details>summary::-webkit-details-marker{display:none}
+.model-more>details>summary::before{content:"";flex:none;width:7px;height:7px;margin-right:4px;border-right:1.5px solid var(--mut);border-bottom:1.5px solid var(--mut);transform:rotate(-45deg);transition:transform .15s}
+.model-more>details[open]>summary::before{transform:rotate(45deg)}
+.model-more summary .card-status{margin:0 0 0 auto;color:var(--mut);text-align:right}
+.hub-card[data-card="local-inference"] .hub-row:first-child{border-top:0}
+.hub-card[data-card="local-inference"]{padding-top:4px;padding-bottom:4px}
+.hub-card[data-card="local-inference"]>p.card-status{margin:10px 0}
+.hub-card[data-card="local-inference"]>p.card-status:empty{display:none}
+#local_releases .hub-row-actions>button{min-width:108px}
+/* The model in use has no menu: its button still stands in line with the others. */
+#local_releases:has(.card-more) .hub-row-actions:not(:has(.card-more))>button{margin-right:46px}
+@media (max-width:760px),(pointer:coarse) and (max-height:500px){#local_releases:has(.card-more) .hub-row-actions:not(:has(.card-more))>button{margin-right:calc(var(--tap) + 6px)}}
+#local_agents{border-top:1px solid var(--bd);padding:10px 0}
 .load-range{display:flex;gap:2px;margin-left:auto;padding:2px;border:1px solid var(--bd);border-radius:8px}
 .load-range button{border:0;background:none;color:var(--mut);font:inherit;font-size:12px;padding:4px 10px;border-radius:6px;min-height:28px}
 .load-range button[aria-pressed="true"]{background:var(--sel);color:var(--fg2)}
-.load-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin:12px 0 4px}
-.load-tile{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--card-tint)}
-.load-value{font-size:20px;font-weight:600;color:var(--fg2);font-variant-numeric:tabular-nums}
-.load-value small{font-size:12px;font-weight:400;color:var(--mut);margin-left:3px}
-.load-label{font-size:11.5px;color:var(--dim)}
-.hub-card p.load-title{margin:12px 0 4px;font-size:12px;color:var(--mut)}
 .load-chart{display:block;width:100%;touch-action:pan-y;cursor:crosshair}
 .load-bar{fill:var(--acc)}.load-bar.picked{fill:var(--acc-text)}
 .load-grid{stroke:var(--bd-soft);stroke-dasharray:2 3}.load-base{stroke:var(--bd)}

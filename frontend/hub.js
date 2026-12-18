@@ -203,7 +203,8 @@ function hubAttention(){
   const need=new Set(),version=panelVersion||{};
   if(lastAg.claude&&!["claude","codex"].some(a=>lastAg[a]?.logged_in))need.add("agents");
   if(pushState&&pushState.available&&!pushBlocker(pushEnvironment())&&pushReadyHere()===false)need.add("notifications");
-  if((lmData.profiles||[]).some(p=>["offline","needs_key"].includes(p.status)))need.add("models");
+  // A stopped managed model or a sleeping computer is a normal state; only a server added by hand is expected to answer.
+  if((lmData.profiles||[]).some(p=>!p.managed_release&&!p.paired_model&&["offline","needs_key"].includes(p.status)))need.add("models");
   if(fleetTargets(fleet.versions).length||deckDirectory.decks.some(d=>fleet.versions.has(d.id)&&!fleet.versions.get(d.id)))need.add("computers");
   if(backupStatus&&!backupStatus.configured)need.add("backups");
   if((version.update&&version.can_update)||version.job?.phase==="error")need.add("general");

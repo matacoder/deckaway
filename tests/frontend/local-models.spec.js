@@ -28,6 +28,7 @@ test('Apple Silicon setup shows unified memory and uses the matching GGUF and Me
   const device=page.getByLabel('Metal device');
   await expect(device).toHaveValue(metal.id);
   await expect(device.locator('option:checked')).toHaveText('Apple M1 · 16 GiB unified memory');
+  await page.getByText('Options',{exact:true}).click();
   await expect(page.locator('#local_root')).toHaveAttribute('placeholder','/Users/you/Models');
   await page.locator('#local_root').fill(root);
   app.localInventory.candidates=[file];
@@ -59,7 +60,8 @@ test('a Mac below the memory minimum can still connect another compatible model 
   await expect(page.locator('#local_inventory_status')).toContainText('at least 16 GiB of unified memory');
   await expect(page.locator('#local_inventory_status')).toContainText('Apple M1 · 8 GiB unified memory');
   await expect(page.locator('#local_install')).toBeHidden();
-  await page.getByRole('button',{name:'Add server',exact:true}).click();
+  await page.getByText('Connect a server',{exact:true}).click();
+  await page.getByRole('button',{name:'Add manually',exact:true}).click();
   await expect(page.locator('#lm_url')).toHaveValue('');
   await page.locator('#lm_name').fill(profile.name);
   await page.locator('#lm_url').fill(url);
@@ -79,6 +81,7 @@ test('managed model setup reuses a matching cache and shows install and rollback
   await app.open({width:390,height:844});
   await page.evaluate(()=>openSettings('models'));
   await expect(page.locator('#local_candidate')).toHaveValue(candidate.id);
+  await page.getByText('Options',{exact:true}).click();
   await expect(page.getByRole('link',{name:'Recipe source'})).toHaveAttribute('href',recipe.source);
   const input=page.getByLabel('Additional model directory');
   await input.fill('/mnt/models');
@@ -94,10 +97,12 @@ test('managed model setup reuses a matching cache and shows install and rollback
   Object.assign(state,{active:'new',previous:'old',running:true,job:{action:'install',state:'done'},
     releases:[{id:'new',name:recipe.name},{id:'old',name:'Previous Qwen'}]});
   await page.evaluate(()=>refreshLocalSetup());
-  await expect(page.locator('#local_running')).toHaveText('Qwen3.8 27B is running');
+  await expect(page.locator('#local_releases .hub-row').first()).toContainText('Qwen3.8 27BRunning');
   await expect(page.locator('#local_releases')).toContainText('Previous Qwen');
-  await page.getByRole('button',{name:'Roll back model'}).click();
-  await expect.poll(()=>app.localActions.at(-1)?.path).toBe('/api/local_rollback');
+  await page.getByRole('button',{name:'Start: Previous Qwen'}).click();
+  await expect(page.locator('#confirm_dlg')).toContainText('Qwen3.8 27B');
+  await page.locator('#confirm_ok').click();
+  await expect.poll(()=>app.localActions.at(-1)).toEqual({path:'/api/local_switch',data:{release:'old'}});
   expect(await page.locator('.hub-content').evaluate(e=>e.scrollWidth<=e.clientWidth)).toBe(true);
 });
 
@@ -107,8 +112,9 @@ test('removing an installed copy requires confirmation and identifies the rollba
     releases:[{id:'active',name:'Qwen Heretic'},{id:'previous',name:'Qwen Official'}]});
   await app.open();
   await page.evaluate(()=>openSettings('models'));
-  await expect(page.getByRole('button',{name:'Delete: Qwen Heretic'})).toHaveCount(0);
-  await page.getByRole('button',{name:'Delete: Qwen Official'}).click();
+  await expect(page.locator('#local_releases .card-more')).toHaveCount(1);
+  await page.locator('#local_releases .card-more>summary').click();
+  await page.locator('#local_releases .card-menu button').click();
   await expect(page.getByText('Rollback to this copy will be unavailable.',{exact:false})).toBeVisible();
   await page.getByRole('button',{name:'Delete',exact:true}).click();
   await expect.poll(()=>app.localActions.at(-1)).toEqual({path:'/api/local_remove',data:{
@@ -137,6 +143,7 @@ test('native Windows picks a saved model and can reuse detected model and search
   await expect(page.locator('#local_root')).toHaveAttribute('placeholder','D:\\models');
   await expect(page.locator('#local_search_status')).toContainText('Web search ready');
   await expect(page.locator('#local_search_stop')).toBeHidden();
+  await page.locator('#lm_connect>summary').click();
   await page.getByRole('button',{name:'Use server: '+endpoint}).click();
   await expect(page.locator('#lm_url')).toHaveValue(endpoint);
   await expect(page.locator('#lm_key')).toBeVisible();
@@ -208,6 +215,9 @@ test('an empty paired model catalog links to computer settings',async({app,page}
   await app.open();
   await page.evaluate(()=>openSettings('models'));
   const card=page.locator('#remote_models_card');
+  await expect(page.locator('#local_setup')).toBeVisible();
+  await expect(card).toBeHidden();  // Only someone choosing a model for a new session is told where none is.
+  await page.evaluate(()=>{$('settings_dlg').close();configureSource()});
   await expect(card).toContainText('Connect a computer running a DeckAway model.');
   await card.getByRole('button',{name:'Computer settings'}).click();
   await expect(page.locator('#tab_computers')).toHaveAttribute('aria-selected','true');
@@ -272,6 +282,7 @@ test('a failed install names the chosen recipe by the install button, not the in
     existing_servers:[{url:'http://127.0.0.1:1234',models:['qwen'],authentication_required:false}]};
   await app.open({width:390,height:844});
   await page.evaluate(()=>openSettings('models'));
+  await page.locator('#local_params>summary').click();
   await page.locator('#local_scan').click();
   await expect(page.locator('#local_install_error')).toContainText('Installing Qwen3.8 Flash-Next Heretic · 256K: ');
   await expect(page.locator('#local_install_error')).toContainText('held by the server at http://127.0.0.1:1234');

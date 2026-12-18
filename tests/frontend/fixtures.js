@@ -118,7 +118,7 @@ const test = base.extend({
         case '/api/local_inference': return json(app.localInference);
         case '/api/remote_models': return json({computers:[]});
         case '/api/local_inventory': return json({inventory:app.localInventory});
-        case '/api/local_install': case '/api/local_start': case '/api/local_stop': case '/api/local_rollback':
+        case '/api/local_install': case '/api/local_start': case '/api/local_stop': case '/api/local_rollback': case '/api/local_switch':
         case '/api/local_remove':
         case '/api/local_harnesses': {
           app.localActions.push({path:url.pathname,data:route.request().postDataJSON()});

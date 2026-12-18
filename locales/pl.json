@@ -1,6 +1,11 @@
 {
   "name": "Polski",
   "messages": {
+    "Веб-поиск": "Wyszukiwanie w sieci",
+    "Параметры": "Opcje",
+    "Подключить сервер": "Podłącz serwer",
+    "Запустить «{0}»?": "Uruchomić „{0}”?",
+    "Модель «{0}» остановится.": "„{0}” zostanie zatrzymany.",
     "Открыть в новой вкладке": "Otwórz w nowej karcie",
     "Это не HTML-страница": "This is not an HTML page",
     "Страница не может открыть этот файл": "The page cannot open this file",

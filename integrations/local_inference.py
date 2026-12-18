@@ -399,6 +399,18 @@ class LocalInference:
                 raise InferenceError('There is no previous managed local model')
             return self._begin('rollback', self._switch, release, name=release.get('name', ''))
 
+    def switch(self, identifier):
+        """Starts any installed model in place of the active one."""
+        if not isinstance(identifier, str) or not RELEASE_ID.fullmatch(identifier):
+            raise InferenceError('Installed managed model not found')
+        with self.lock:
+            if identifier == self.state['active']:
+                return self.start()
+            release = self.state['releases'].get(identifier)
+            if not release or 'retired_profile_id' in release:
+                raise InferenceError('Installed managed model not found')
+            return self._begin('start', self._switch, release, name=release.get('name', ''))
+
     def remove(self, identifier, lose_rollback=False):
         if (not isinstance(identifier, str) or not RELEASE_ID.fullmatch(identifier)
                 or type(lose_rollback) is not bool):

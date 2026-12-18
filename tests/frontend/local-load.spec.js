@@ -10,13 +10,13 @@ test('the local model load card shows what runs now and the tokens of the last h
  await page.locator('#b_settings').click();await page.locator('#tab_models').click();
  const card=page.locator('#local_load_card');
  await expect(card).toBeVisible();
- await expect(card.locator('.load-tile').first()).toContainText('412');
- await expect(card).toContainText('Работает: qwen4-35b-a3b-heretic-basalt');
+ await expect(page.locator('#local_load_status')).toHaveText('412 ток/с · Агентов сейчас: 5');
+ await expect(page.locator('#local_load_readout')).toContainText('Пик одновременно: 5');
  await expect(card.locator('#local_load_tokens rect')).toHaveCount(40);
  await card.locator('#local_load_tokens').click({position:{x:300,y:40}});
  await expect(page.locator('#local_load_readout')).toContainText('ток/мин');
  await card.screenshot({path:'test-results/local-load-hour.png'});
  await card.getByRole('button',{name:'Сутки',exact:true}).click();
- await expect(card.locator('.load-tile').nth(3)).toContainText('Токенов за сутки');
+ await expect(page.locator('#local_load_readout')).toContainText('Токенов за сутки');
  await card.screenshot({path:'test-results/local-load.png'});
 });

@@ -589,7 +589,6 @@ dialog:focus,dialog:focus-visible{outline:none}
 .hub-section-head p{grid-column:1/-1;margin:0;color:var(--mut);font-size:12.5px;line-height:1.5}
 .hub-section-head .pri{grid-row:1;grid-column:2;padding:8px 14px;border-radius:var(--r-btn);font-size:12.5px;background:var(--acc-soft);color:var(--acc-text)}
 .hub-section-title{margin:16px 0 4px}
-.hub-section-title.local-new{margin-top:22px;padding-top:14px;border-top:1px solid var(--bd)}
 .card-icon{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:var(--r);background:var(--side2);color:var(--fg2)}
 .card-icon .ui-icon,.card-icon svg{width:var(--icon-lg);height:var(--icon-lg)}
 .card-icon .ag{font-size:18px}.card-icon .telegram-glyph{display:grid;color:var(--telegram)}
@@ -618,6 +617,7 @@ dialog:focus,dialog:focus-visible{outline:none}
 .hub-row-info .card-status,.hub-row-info .card-meta{margin-top:3px}
 .hub-row-actions{display:flex;align-items:center;gap:6px;flex:none}
 .hub-row-actions>button{min-height:40px;padding:8px 14px;border:1px solid var(--bd);border-radius:var(--r-btn);background:var(--side2);font-size:12.5px;white-space:nowrap}
+.hub-row-actions .card-menu{top:calc(100% + 2px)}
 .hub-row-actions>button.danger{background:none;border-color:transparent;color:var(--bad-text)}
 .hub-empty{margin:0 0 12px;padding:16px;border:1px dashed var(--bd);border-radius:var(--r-md);color:var(--mut);font-size:12.5px;line-height:1.5}
 .hub-expand{margin-top:8px;padding:0;color:var(--acc-text);text-align:left;font-size:13px}
@@ -1178,6 +1178,7 @@ button.skill-chip{cursor:pointer}
   .hub-card{position:relative}.card-top:has(.card-tools .pri):has(.card-more) .card-main{padding-right:44px}
   .hub-card .acts button.danger{flex:1 1 100%;order:3;margin:4px 0 0}
   .hub-row-actions>button{min-height:var(--tap);font-size:14px}
+  #hub_models .hub-section-head{display:none}
   .card-more>summary{width:var(--tap);min-height:var(--tap)}
   .hub-section-head .pri{min-height:var(--tap);font-size:14px}
   .hub-card .acts button{flex:1;min-width:0;white-space:normal;font-size:15px}
@@ -1346,16 +1347,30 @@ body.board-dragging .tile-grip{cursor:grabbing}
 }
 #leftover_list .card-meta{font-family:var(--mono);font-size:12px;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 /* Local model load: stat tiles and two single-series bar charts over the same minutes. */
-#local_load_card .card-top{align-items:flex-start}
+.load-head{display:flex;align-items:center;justify-content:space-between;gap:8px 12px;flex-wrap:wrap}
+.load-head .card-status{margin:0!important}
+#local_load_body{margin-top:10px}#local_load_body[hidden]{display:none}
+/* Occasional things (install, connect, web search) as closed lines of one card. */
+.hub-card.model-more{padding-top:4px;padding-bottom:4px}
+.model-more>details{margin:0}.model-more>details:not([hidden])~details{border-top:1px solid var(--bd)}
+.model-more>details[open]{padding-bottom:14px}
+.model-more>details>summary{display:flex;align-items:center;gap:8px;min-height:var(--tap);padding:8px 0;font-size:14px;color:var(--fg2);list-style:none}
+.model-more>details>summary::-webkit-details-marker{display:none}
+.model-more>details>summary::before{content:"";flex:none;width:7px;height:7px;margin-right:4px;border-right:1.5px solid var(--mut);border-bottom:1.5px solid var(--mut);transform:rotate(-45deg);transition:transform .15s}
+.model-more>details[open]>summary::before{transform:rotate(45deg)}
+.model-more summary .card-status{margin:0 0 0 auto;color:var(--mut);text-align:right}
+.hub-card[data-card="local-inference"] .hub-row:first-child{border-top:0}
+.hub-card[data-card="local-inference"]{padding-top:4px;padding-bottom:4px}
+.hub-card[data-card="local-inference"]>p.card-status{margin:10px 0}
+.hub-card[data-card="local-inference"]>p.card-status:empty{display:none}
+#local_releases .hub-row-actions>button{min-width:108px}
+/* The model in use has no menu: its button still stands in line with the others. */
+#local_releases:has(.card-more) .hub-row-actions:not(:has(.card-more))>button{margin-right:46px}
+@media (max-width:760px),(pointer:coarse) and (max-height:500px){#local_releases:has(.card-more) .hub-row-actions:not(:has(.card-more))>button{margin-right:calc(var(--tap) + 6px)}}
+#local_agents{border-top:1px solid var(--bd);padding:10px 0}
 .load-range{display:flex;gap:2px;margin-left:auto;padding:2px;border:1px solid var(--bd);border-radius:8px}
 .load-range button{border:0;background:none;color:var(--mut);font:inherit;font-size:12px;padding:4px 10px;border-radius:6px;min-height:28px}
 .load-range button[aria-pressed="true"]{background:var(--sel);color:var(--fg2)}
-.load-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px;margin:12px 0 4px}
-.load-tile{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border:1px solid var(--bd);border-radius:8px;background:var(--card-tint)}
-.load-value{font-size:20px;font-weight:600;color:var(--fg2);font-variant-numeric:tabular-nums}
-.load-value small{font-size:12px;font-weight:400;color:var(--mut);margin-left:3px}
-.load-label{font-size:11.5px;color:var(--dim)}
-.hub-card p.load-title{margin:12px 0 4px;font-size:12px;color:var(--mut)}
 .load-chart{display:block;width:100%;touch-action:pan-y;cursor:crosshair}
 .load-bar{fill:var(--acc)}.load-bar.picked{fill:var(--acc-text)}
 .load-grid{stroke:var(--bd-soft);stroke-dasharray:2 3}.load-base{stroke:var(--bd)}
@@ -1843,82 +1858,30 @@ body.board-dragging .tile-grip{cursor:grabbing}
       </form>
     </section>
     <section id="hub_models" role="tabpanel" aria-labelledby="tab_models" hidden>
-      <header class="hub-section-head"><h3>Локальные модели</h3><p>Claude Code и Pi работают на локальных моделях без подписки.</p><button type="button" onclick="editLM()">Добавить сервер</button></header>
-      <div id="remote_models_card" class="hub-card" hidden>
-        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-monitor"/></svg></span><div class="card-main"><h4>Модели на подключённых компьютерах</h4></div></div>
-        <div id="remote_model_pair" hidden>
-          <p class="hint">Подключите компьютер с запущенной моделью в DeckAway.</p>
-          <div class="acts"><button type="button" onclick="settingsSection('computers')">Настройки компьютеров</button></div>
-        </div>
-        <div id="remote_model_rows"></div>
-        <p id="remote_model_error" class="card-status bad" role="alert" hidden></p>
-      </div>
+      <header class="hub-section-head"><h3>Локальные модели</h3></header>
       <div class="hub-card" data-card="local-inference">
-        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-cpu"/></svg></span><div class="card-main"><h4>Установка на этом компьютере</h4><p id="local_running" class="card-status" role="status"></p></div></div>
+        <p id="local_running" class="card-status idle" role="status"></p>
         <p id="local_error" class="card-status bad" role="alert" hidden></p>
-        <div id="local_setup" hidden>
-          <p id="local_progress_label" class="card-status" role="status"></p>
-          <progress id="local_progress" aria-labelledby="local_progress_label" hidden></progress>
-          <div id="local_controls" class="acts" hidden>
-            <button type="button" id="local_start" onclick="localModelAction('start')">Запустить</button>
-            <button type="button" id="local_stop" onclick="localModelAction('stop')">Остановить</button>
-            <button type="button" id="local_rollback" onclick="localModelAction('rollback')">Откатить модель</button>
-          </div>
-          <div id="local_releases" hidden></div>
-          <div id="local_agents" hidden>
-            <p id="local_agents_status" class="card-meta" role="status"></p>
-            <div class="acts">
-              <button type="button" id="local_open_claude" onclick="openLocalInstaller('claude')" hidden>Терминал установки Claude Code</button>
-              <button type="button" id="local_open_pi" onclick="openLocalInstaller('pi')" hidden>Терминал установки Pi</button>
-              <button type="button" id="local_harnesses" onclick="localModelAction('harnesses')">Установить недостающих агентов</button>
-            </div>
-          </div>
-          <p class="hub-section-title local-new">Установить модель</p>
-          <p id="local_platform_hint" class="hint"></p>
-          <form onsubmit="event.preventDefault();scanLocalModels()">
-            <label for="local_root">Дополнительная папка с моделями</label>
-            <input type="text" id="local_root" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="/mnt/models" oninput="localSetupInput('root')">
-            <div class="acts"><button type="submit" id="local_scan">Проверить GPU и кэши</button></div>
-          </form>
-          <p id="local_inventory_status" class="hint" role="status"></p>
-          <div id="local_existing_servers" hidden></div>
-          <div id="local_options" hidden>
-            <label for="local_recipe">Рецепт установки</label><select id="local_recipe" onchange="localSetupInput('recipe')"></select>
-            <p id="local_recipe_meta" class="card-meta"></p>
-            <p><a id="local_recipe_source" target="_blank" rel="noopener noreferrer">Источник рецепта</a></p>
-            <label for="local_gpu">Видеокарта</label><select id="local_gpu" onchange="localSetupInput('gpu')"></select>
-            <div id="local_candidate_box"><label for="local_candidate">Файл модели</label><select id="local_candidate" onchange="localSetupInput('candidate')"></select>
-            <p class="hint">DeckAway проверяет контрольную сумму выбранного файла перед использованием.</p></div>
-            <p id="local_files" class="hint" hidden></p>
-            <label class="integration-toggle"><span>Установить Claude Code и Pi, если их нет</span><input type="checkbox" id="local_install_agents" checked onchange="localSetupInput('install_agents')"></label>
-            <p id="local_install_error" class="card-status bad" role="alert" hidden></p>
-            <div class="acts"><button type="button" id="local_install" class="pri" onclick="installLocalModel()">Установить модель</button></div>
+        <p id="local_progress_label" class="card-status" role="status" hidden></p>
+        <progress id="local_progress" aria-labelledby="local_progress_label" hidden></progress>
+        <div id="local_releases" hidden></div>
+        <div id="local_agents" hidden>
+          <p id="local_agents_status" class="card-meta" role="status"></p>
+          <div class="acts">
+            <button type="button" id="local_open_claude" onclick="openLocalInstaller('claude')" hidden>Терминал установки Claude Code</button>
+            <button type="button" id="local_open_pi" onclick="openLocalInstaller('pi')" hidden>Терминал установки Pi</button>
+            <button type="button" id="local_harnesses" onclick="localModelAction('harnesses')">Установить недостающих агентов</button>
           </div>
         </div>
       </div>
       <div id="local_load_card" class="hub-card" hidden>
-        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-cpu"/></svg></span><div class="card-main"><h4>Нагрузка локальных моделей</h4><p id="local_load_status" class="card-status" role="status"></p></div>
+        <div class="load-head"><p id="local_load_status" class="card-status" role="status"></p>
           <div class="load-range" role="group" aria-label="Период"><button type="button" data-range="60" aria-pressed="true" onclick="localLoadRange(60)">Час</button><button type="button" data-range="1440" aria-pressed="false" onclick="localLoadRange(1440)">Сутки</button></div></div>
-        <div id="local_load_tiles" class="load-tiles"></div>
-        <p class="load-title">Токенов в минуту</p>
-        <svg id="local_load_tokens" class="load-chart" role="img" aria-label="Токенов в минуту" onpointermove="localLoadPoint(event)" onpointerdown="localLoadPoint(event)"></svg>
-        <p class="load-title">Запросов одновременно</p>
-        <svg id="local_load_parallel" class="load-chart" role="img" aria-label="Запросов одновременно" onpointermove="localLoadPoint(event)" onpointerdown="localLoadPoint(event)"></svg>
-        <p class="load-axis-row"><span id="local_load_from"></span><span>Сейчас</span></p>
-        <p id="local_load_readout" class="card-meta" aria-live="polite"></p>
-      </div>
-      <div id="local_search_card" class="hub-card" hidden>
-        <div class="card-top"><span class="card-icon" aria-hidden="true"><svg class="ui-icon"><use href="#i-search"/></svg></span><div class="card-main"><h4>Веб-поиск для локальных агентов</h4><p id="local_search_status" class="card-status" role="status"></p></div></div>
-        <p class="hint">Claude Code и Pi смогут искать через SearXNG. Поисковая служба отправляет запросы настроенным поисковикам.</p>
-        <p id="local_search_docker_status" class="card-meta"></p>
-        <div class="acts">
-          <button type="button" id="local_search_probe" onclick="localModelAction('search_probe')">Найти локальный SearXNG</button>
-          <button type="button" id="local_search_install" onclick="localModelAction('search_install')">Установить SearXNG</button>
-          <button type="button" id="local_search_stop" onclick="localModelAction('search_stop')" hidden>Остановить SearXNG</button>
-          <button type="button" id="local_search_docker" onclick="localModelAction('search_docker')" hidden>Установить Docker Desktop с Hyper-V</button>
-          <button type="button" id="local_search_docker_terminal" onclick="openLocalJob(localSetup.dockerSession)" hidden>Терминал установки Docker Desktop</button>
+        <div id="local_load_body">
+          <svg id="local_load_tokens" class="load-chart" role="img" aria-label="Токенов в минуту" onpointermove="localLoadPoint(event)" onpointerdown="localLoadPoint(event)"></svg>
+          <p class="load-axis-row"><span id="local_load_from"></span><span>Сейчас</span></p>
+          <p id="local_load_readout" class="card-meta" aria-live="polite"></p>
         </div>
-        <p id="local_search_error" class="card-status bad" role="alert" hidden></p>
       </div>
       <div id="model_cards"></div>
       <form id="lm_editor" class="hub-card editor" hidden onsubmit="event.preventDefault();saveLM()">
@@ -1929,10 +1892,60 @@ body.board-dragging .tile-grip{cursor:grabbing}
         <label class="chk" id="lm_clear_row"><input type="checkbox" id="lm_clear_key"><span>Удалить сохранённый ключ</span></label>
         <div class="acts"><button type="button" onclick="resetLM()">Отмена</button><button class="pri" id="lm_save">Сохранить</button></div>
       </form>
-      <div class="hub-card" data-card="lm-discovery"><h4>Найти LM Studio в сети</h4><p class="hint">Проверяет ваши устройства Tailscale и локальную сеть на этих портах (LM Studio по умолчанию: 1234).</p>
-        <label for="lm_ports">Порты</label><input id="lm_ports" type="text" value="1234" inputmode="text" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="1234, 8080">
-        <div class="acts"><button type="button" id="lm_cancel" onclick="discoverLM(true)" hidden>Остановить</button><button type="button" id="lm_find" onclick="discoverLM()">Найти в сети</button></div>
-        <p id="lm_progress" class="hint" role="status"></p><div id="lm_results"></div></div>
+      <div id="remote_models_card" class="hub-card" hidden>
+        <h4>Модели на подключённых компьютерах</h4>
+        <div id="remote_model_pair" hidden>
+          <p class="hint">Подключите компьютер с запущенной моделью в DeckAway.</p>
+          <div class="acts"><button type="button" onclick="settingsSection('computers')">Настройки компьютеров</button></div>
+        </div>
+        <div id="remote_model_rows"></div>
+        <p id="remote_model_error" class="card-status bad" role="alert" hidden></p>
+      </div>
+      <div class="hub-card model-more">
+        <details id="local_setup" hidden><summary>Установить модель</summary>
+          <p id="local_inventory_status" class="hint" role="status"></p>
+          <div id="local_options" hidden>
+            <label for="local_recipe">Модель</label><select id="local_recipe" onchange="localSetupInput('recipe')"></select>
+            <p id="local_recipe_meta" class="card-meta"></p>
+          </div>
+          <details id="local_params"><summary>Параметры</summary>
+            <p id="local_platform_hint" class="hint"></p>
+            <form onsubmit="event.preventDefault();scanLocalModels()">
+              <label for="local_root">Дополнительная папка с моделями</label>
+              <input type="text" id="local_root" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="/mnt/models" oninput="localSetupInput('root')">
+              <div class="acts"><button type="submit" id="local_scan">Проверить GPU и кэши</button></div>
+            </form>
+            <div id="local_choices">
+              <label for="local_gpu">Видеокарта</label><select id="local_gpu" onchange="localSetupInput('gpu')"></select>
+              <div id="local_candidate_box"><label for="local_candidate">Файл модели</label><select id="local_candidate" onchange="localSetupInput('candidate')"></select></div>
+              <label class="integration-toggle"><span>Установить Claude Code и Pi, если их нет</span><input type="checkbox" id="local_install_agents" checked onchange="localSetupInput('install_agents')"></label>
+              <p><a id="local_recipe_source" target="_blank" rel="noopener noreferrer">Источник рецепта</a></p>
+            </div>
+          </details>
+          <p id="local_files" class="hint" hidden></p>
+          <p id="local_install_error" class="card-status bad" role="alert" hidden></p>
+          <div id="local_install_acts" class="acts"><button type="button" id="local_install" class="pri" onclick="installLocalModel()">Установить модель</button></div>
+        </details>
+        <details id="lm_connect" data-card="lm-discovery"><summary>Подключить сервер</summary>
+          <div id="local_existing_servers" hidden></div>
+          <p class="hint">Проверяет ваши устройства Tailscale и локальную сеть на этих портах (LM Studio по умолчанию: 1234).</p>
+          <label for="lm_ports">Порты</label><input id="lm_ports" type="text" value="1234" inputmode="text" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" placeholder="1234, 8080">
+          <div class="acts"><button type="button" onclick="editLM()">Добавить вручную</button><button type="button" id="lm_cancel" onclick="discoverLM(true)" hidden>Остановить</button><button type="button" id="lm_find" onclick="discoverLM()">Найти в сети</button></div>
+          <p id="lm_progress" class="hint" role="status"></p><div id="lm_results"></div>
+        </details>
+        <details id="local_search_card" hidden><summary><span>Веб-поиск</span><span id="local_search_status" class="card-status" role="status"></span></summary>
+          <p class="hint">Claude Code и Pi смогут искать через SearXNG. Поисковая служба отправляет запросы настроенным поисковикам.</p>
+          <p id="local_search_docker_status" class="card-meta"></p>
+        <div class="acts">
+          <button type="button" id="local_search_probe" onclick="localModelAction('search_probe')">Найти локальный SearXNG</button>
+          <button type="button" id="local_search_install" onclick="localModelAction('search_install')">Установить SearXNG</button>
+          <button type="button" id="local_search_stop" onclick="localModelAction('search_stop')" hidden>Остановить SearXNG</button>
+          <button type="button" id="local_search_docker" onclick="localModelAction('search_docker')" hidden>Установить Docker Desktop с Hyper-V</button>
+          <button type="button" id="local_search_docker_terminal" onclick="openLocalJob(localSetup.dockerSession)" hidden>Терминал установки Docker Desktop</button>
+        </div>
+        <p id="local_search_error" class="card-status bad" role="alert" hidden></p>
+        </details>
+      </div>
     </section>
     <section id="hub_computers" role="tabpanel" aria-labelledby="tab_computers" hidden>
       <header class="hub-section-head"><h3>Сервер</h3><p>Общее для всех компьютеров: какие подключены, сеть, контейнеры. Остальные вкладки — для компьютера, выбранного вверху.</p></header>
@@ -7032,7 +7045,8 @@ function hubAttention(){
   const need=new Set(),version=panelVersion||{};
   if(lastAg.claude&&!["claude","codex"].some(a=>lastAg[a]?.logged_in))need.add("agents");
   if(pushState&&pushState.available&&!pushBlocker(pushEnvironment())&&pushReadyHere()===false)need.add("notifications");
-  if((lmData.profiles||[]).some(p=>["offline","needs_key"].includes(p.status)))need.add("models");
+  // A stopped managed model or a sleeping computer is a normal state; only a server added by hand is expected to answer.
+  if((lmData.profiles||[]).some(p=>!p.managed_release&&!p.paired_model&&["offline","needs_key"].includes(p.status)))need.add("models");
   if(fleetTargets(fleet.versions).length||deckDirectory.decks.some(d=>fleet.versions.has(d.id)&&!fleet.versions.get(d.id)))need.add("computers");
   if(backupStatus&&!backupStatus.configured)need.add("backups");
   if((version.update&&version.can_update)||version.job?.phase==="error")need.add("general");
@@ -7344,7 +7358,6 @@ function renderModelCards(){
   if(editorInUse($("lm_editor")))return;
   const selections=new Map([...$("model_cards").querySelectorAll("select")].map(x=>[x.dataset.profile,x.value]));
   const cards=(lmData.profiles||[]).filter(p=>!p.managed_release&&!p.paired_model).map(p=>lmCard(p,selections.get(p.id)));
-  if(!cards.length&&$("lm_editor").hidden)cards.push(el("p","hub-empty",tr("Серверов пока нет. Добавьте адрес LM Studio или найдите его в сети ниже.")));
   $("model_cards").replaceChildren(...placeEditor(cards,"lm:"+$("lm_id").value,$("lm_editor")));
 }
 async function refreshLMModels(){
@@ -7573,8 +7586,9 @@ function resetLocalSetup(){
   $("local_install_agents").checked=draft.harnesses??true;
   $("local_setup").hidden=true;
   $("local_search_card").hidden=true;
+  $("local_setup").open=$("local_params").open=$("lm_connect").open=$("local_search_card").open=false;
   $("local_running").textContent="";
-  $("local_error").hidden=true;
+  for(const id of ["local_error","local_progress_label","local_progress","local_releases","local_agents"])$(id).hidden=true;
   resetLocalLoad();
   renderRemoteModels();
 }
@@ -7615,10 +7629,10 @@ function localDeviceName(device){
 function localText(id,text){
   if($(id).textContent!==text)$(id).textContent=text;
 }
-const LOCAL_ERROR_STEPS={start:"Запуск {0}",stop:"Остановка {0}",rollback:"Откат {0}",install:"Установка {0}",remove:"Удаление"};
-function localErrorText({error,errorAction,data,inventory,jobName},active){
+const LOCAL_ERROR_STEPS={start:"Запуск {0}",stop:"Остановка {0}",rollback:"Откат {0}",switch:"Запуск {0}",install:"Установка {0}",remove:"Удаление"};
+function localErrorText({error,errorAction,errorName,data,inventory,jobName},active){
   const recipe=(data?.recipes||[]).find(r=>r.id===$("local_recipe").value);
-  const name=jobName||(errorAction==="install"?recipe?.name:active?.name);
+  const name=jobName||errorName||(errorAction==="install"?recipe?.name:active?.name);
   const step=LOCAL_ERROR_STEPS[errorAction];
   let text=step&&name?tr(step,[name])+": "+error:error;
   // A busy card is usually a model server the scan has already found on this computer.
@@ -7650,12 +7664,13 @@ function renderRemoteModels(){
   const {remoteComputers,remoteAttaching,remoteError,remoteCatalogError}=localSetup;
   const saved=(lmData.profiles||[]).filter(profile=>profile.paired_model);
   const box=$("remote_model_rows"),error=remoteError||remoteCatalogError||"";
-  $("remote_models_card").hidden=!remoteComputers&&!saved.length;
-  $("remote_model_pair").hidden=Boolean(remoteComputers?.length);
+  $("remote_model_pair").hidden=Boolean(remoteComputers?.length)||!returnToNew;
   $("remote_model_error").hidden=!error;
   localText("remote_model_error",error);
   const rows=(remoteComputers||[]).flatMap(computer=>{
     if(computer.status!=="online"||!computer.models?.length){
+      // Nothing to use there: named only to someone choosing a model for a new session, who looks for that computer.
+      if(!returnToNew)return [];
       return [{title:computer.name,status:tr(REMOTE_MODEL_STATUS[computer.status]||REMOTE_MODEL_STATUS.stopped),tone:"warn"}];
     }
     return computer.models.map(model=>{
@@ -7669,6 +7684,7 @@ function renderRemoteModels(){
     if(!rows.some(row=>row.profile===profile.id))
       rows.push({title:profile.name,status:tr("Сохранённая модель недоступна"),tone:"warn",profile:profile.id});
   }
+  $("remote_models_card").hidden=!rows.length&&!error&&!(returnToNew&&remoteComputers);
   const signature=JSON.stringify(rows);
   if(box.dataset.signature!==signature){
     box.dataset.signature=signature;
@@ -7766,13 +7782,17 @@ function renderLocalSearch(){
 function renderLocalSetup(){
   const {data,inventory,pending,error,harnessError}=localSetup;
   const state=data?.state||{},job=state.job||{};
-  const active=state.releases?.find(r=>r.id===state.active),previous=state.releases?.find(r=>r.id===state.previous);
+  const active=state.releases?.find(r=>r.id===state.active);
   const busy=Boolean(pending||job.state==="running");
   const draft=localSetupDrafts.get(selectedDeck)||{};
-  const live=$("local_running");
-  live.className="card-status "+(state.running?"ok":active?"warn":"idle");
-  localText("local_running",active?tr(state.running?"{0} запущена":"{0} остановлена",[active.name]):data?tr("Модель не установлена"):"");
+  localText("local_running",data&&!state.releases?.length?tr("Модель не установлена"):"");
   $("local_setup").hidden=!data;
+  // With no model at all the way to get one is open; closed by hand, it stays closed.
+  if(data&&!localSetup.offered){
+    localSetup.offered=true;
+    if(!state.releases?.length&&!(lmData.profiles||[]).length)$("local_setup").open=true;
+  }
+  if(job.action==="install"&&job.state==="error"&&!localSetup.failureShown)localSetup.failureShown=$("local_setup").open=true;
   // An error says which model and which step it is about, and stands next to the control that failed.
   const installing=localSetup.errorAction==="install",message=error?localErrorText(localSetup,active):"";
   $("local_error").hidden=!message||installing;localText("local_error",installing?"":message);
@@ -7799,13 +7819,12 @@ function renderLocalSetup(){
       inventoryMessage.push(tr(LOCAL_INVENTORY_REASONS[inventory.reason]||"Установка локальных моделей недоступна на этом компьютере.",[version||"13.3"]));
       if(inventory.gpus?.length)inventoryMessage.push(inventory.gpus.map(g=>g.memory_kind==="unified"?localDeviceName(g):g.name).join(", "));
     }else{
-      inventoryMessage.push(tr("Найдено файлов моделей: {0}",[inventory.candidates.length]));
       if(Number.isFinite(inventory.free_disk_bytes))inventoryMessage.push(tr("Свободно на диске: {0} ГиБ",[localSize(inventory.free_disk_bytes)]));
       if(inventory.truncated)inventoryMessage.push(tr("Показана часть результатов. Укажите папку модели для более точного поиска."));
     }
   }
   localText("local_inventory_status",inventoryMessage.join(" · "));
-  $("local_options").hidden=!inventory?.supported;
+  for(const id of ["local_options","local_choices","local_install_acts"])$(id).hidden=!inventory?.supported;
   if(inventory?.supported){
     const recipes=data.recipes||[];
     localModelOptions($("local_recipe"),recipes.map(r=>[r.id,r.name]),draft.recipe);
@@ -7816,7 +7835,7 @@ function renderLocalSetup(){
     const candidates=inventory.candidates.filter(c=>c.size===recipe?.model.size);
     localModelOptions($("local_candidate"),[...candidates.map(c=>[c.id,c.path]),["",tr("Скачать файл модели")]],draft.candidate);
     const parts=recipe?.model.files?localModelFiles(recipe,inventory.candidates):null;
-    $("local_candidate_box").hidden=Boolean(parts);$("local_files").hidden=!parts;
+    $("local_candidate_box").hidden=Boolean(parts)||!candidates.length;$("local_files").hidden=!parts;
     if(parts)localText("local_files",parts.found?tr("Уже на компьютере: {0} из {1} файлов модели, их проверят по контрольной сумме. Скачается: {2} ГиБ.",[parts.found,parts.total,localSize(parts.download)]):
       tr("Файлов этой модели на компьютере не найдено, скачается {0} ГиБ. Если они уже есть, укажите их папку выше и проверьте снова.",[localSize(parts.download)]));
     const meta=!recipe?"":recipe.runtime.name?tr("Рецепт v{0} · {1} {2} · {3} ГиБ · контекст {4}",[recipe.version,recipe.runtime.name,recipe.runtime.version,localSize(recipe.model.size),recipe.parameters.context]):
@@ -7837,7 +7856,6 @@ function renderLocalSetup(){
   const phase=macos?{inventory:"Проверка Metal и кэшей…",preflight:"Проверка Metal…"}[job.phase]:null;
   const failed=job.state==="error"?tr(job.error||"Не удалось выполнить операцию с моделью"):"";
   let label=failed?localErrorText({...localSetup,error:failed,errorAction:job.action,jobName:job.name},active):
-    job.state==="done"?tr("Операция с моделью завершена"):
     job.state==="running"?tr(phase||LOCAL_JOB_PHASES[job.phase]||"Выполняется операция с моделью…"):"";
   // A failed install is shown by the install button (when it is on screen), not under the installed model.
   if(failed&&job.action==="install"&&!$("local_options").hidden&&$("local_install_error").hidden){
@@ -7846,15 +7864,11 @@ function renderLocalSetup(){
   $("local_progress_label").hidden=!label;
   const percent=job.state==="running"&&job.total>0?" · "+new Intl.NumberFormat(I18N.language,{style:"percent"}).format(job.done/job.total):"";
   localText("local_progress_label",label+percent);
-  $("local_progress_label").className="card-status "+(job.state==="error"?"bad":job.state==="done"?"ok":"idle");
-  $("local_controls").hidden=!active;
-  $("local_start").hidden=Boolean(state.running);$("local_start").disabled=busy;
-  $("local_stop").hidden=!state.running;$("local_stop").disabled=busy;
-  $("local_rollback").hidden=!previous;$("local_rollback").disabled=busy;
+  $("local_progress_label").className="card-status "+(job.state==="error"?"bad":"idle");
   renderInstalledReleases(state,busy);
-  $("local_agents").hidden=!active&&job.action!=="install";
   const harnesses=data.harnesses||{};
   const agents=[["claude","Claude Code"],["pi","Pi"]];
+  $("local_agents").hidden=!active&&job.action!=="install"||!harnessError&&agents.every(([agent])=>harnesses[agent]?.installed);
   localText("local_agents_status",[...agents.map(([agent,name])=>{
     const status=harnesses[agent]||{};
     $("local_open_"+agent).hidden=!status.session;
@@ -7863,24 +7877,34 @@ function renderLocalSetup(){
   $("local_harnesses").hidden=!agents.some(([agent])=>!harnesses[agent]?.installed&&!harnesses[agent]?.session);
   $("local_harnesses").disabled=Boolean(pending);
 }
+// One line per installed model: the running one first with its stop, any other with a start. Deleting is in the menu.
 function renderInstalledReleases(state,busy){
   const box=$("local_releases");
+  const rank=release=>release.active?0:release.previous?1:2;
   const releases=(state.releases||[]).map(release=>({...release,active:release.id===state.active,
-    previous:release.id===state.previous,running:release.id===state.active&&Boolean(state.running)}));
+    previous:release.id===state.previous,running:release.id===state.active&&Boolean(state.running)})).sort((a,b)=>rank(a)-rank(b));
   box.hidden=!releases.length;
   const signature=JSON.stringify(releases);
   if(box.dataset.signature!==signature){
     box.dataset.signature=signature;
     box.replaceChildren(...releases.map(release=>hubRow({
-      title:release.name,meta:release.model,
-      status:tr(release.removing?"Удаление не завершено":release.running?"Запущена":release.active?"Выбрана":
-        release.previous?"Доступна для отката":"Неактивна"),
-      tone:release.running?"ok":release.removing?"warn":"idle",
-      actions:release.active?[]:[labelledButton(tr(release.removing?"Повторить удаление":"Удалить"),"danger",
-        ()=>removeInstalledRelease(release),release.name)]
+      title:release.name,
+      status:release.removing?tr("Удаление не завершено"):release.running?tr("Запущена"):"",
+      tone:release.running?"ok":"warn",
+      actions:release.removing?[labelledButton(tr("Повторить удаление"),"danger",()=>removeInstalledRelease(release),release.name)]:[
+        release.running?labelledButton(tr("Остановить"),"",()=>localModelAction("stop"),release.name):
+          labelledButton(tr("Запустить"),"",()=>startInstalledRelease(release),release.name),
+        release.active?null:moreMenu([[tr("Удалить"),()=>removeInstalledRelease(release),true]],release.name)]
     })));
   }
   for(const button of box.querySelectorAll("button"))button.disabled=busy;
+}
+async function startInstalledRelease(release){
+  if(release.active)return localModelAction("start");
+  const current=localSetup,state=current.data?.state||{},running=state.running&&state.releases.find(r=>r.id===state.active);
+  if(running&&!await confirmAction(tr("Запустить «{0}»?",[release.name]),{
+    text:tr("Модель «{0}» остановится.",[running.name]),confirm:tr("Запустить")})||current!==localSetup)return;
+  await localModelAction("switch",{release:release.id});
 }
 async function removeInstalledRelease(release){
   const current=localSetup;
@@ -7936,7 +7960,10 @@ async function localModelAction(action,payload={}){
   const current=localSetup;
   const searching=action.startsWith("search_");
   current.pending=action;current.revision=(current.revision||0)+1;
-  if(searching)current.searchError="";else{current.error="";current.errorAction=action}
+  if(searching)current.searchError="";else{
+    current.error="";current.errorAction=action;
+    current.errorName=action==="switch"?current.data?.state?.releases?.find(r=>r.id===payload.release)?.name:"";
+  }
   if(action==="install"||action==="harnesses")current.harnessError="";
   renderLocalSetup();
   try{
@@ -8005,28 +8032,10 @@ function loadSeries(data,range){
 function loadTotals(bars){
   return bars.reduce((t,b)=>({requests:t.requests+b.requests,output:t.output+b.output,peak:Math.max(t.peak,b.peak)}),{requests:0,output:0,peak:0});
 }
-function loadTile(label,value,unit){
-  const tile=el("div","load-tile");
-  const number=el("span","load-value",value);
-  if(unit)number.append(el("small","",unit));
-  tile.append(number,el("span","load-label",label));
-  return tile;
-}
 function loadTime(minute){
   return new Intl.DateTimeFormat(I18N.language,{hour:"2-digit",minute:"2-digit"}).format(new Date(minute*60000));
 }
 function loadNumber(value){return compactTokens(Math.round(value),I18N.language)}
-function renderLoadTiles(now,totals){
-  const day=localLoad.range===1440;
-  $("local_load_tiles").replaceChildren(
-    loadTile(tr("Генерирует сейчас"),new Intl.NumberFormat(I18N.language,{maximumFractionDigits:0}).format(now.tokens_per_second||0),tr("ток/с")),
-    loadTile(tr("Запросов сейчас"),String(now.requests||0)),
-    loadTile(tr("Агентов сейчас"),String(now.agents||0)),
-    loadTile(tr(day?"Токенов за сутки":"Токенов за час"),loadNumber(totals.output)),
-    loadTile(tr(day?"Запросов за сутки":"Запросов за час"),loadNumber(totals.requests)),
-    loadTile(tr("Пик одновременно"),String(totals.peak))
-  );
-}
 // One single-series bar chart: bars from the baseline, the top value named once at the left.
 function loadChart(svg,bars,value,format){
   const width=Math.max(svg.clientWidth||svg.parentNode.clientWidth||300,120),height=72,top=12;
@@ -8043,26 +8052,36 @@ function loadChart(svg,bars,value,format){
   });
   svg.replaceChildren(...parts);
 }
-function renderLoadReadout(series){
+// Nothing picked: the whole range in one line, with the most requests at once.
+function renderLoadReadout(series,totals){
   const bar=series.bars[localLoad.pick];
-  if(!bar){localText("local_load_readout",tr("Наведите или нажмите на столбик, чтобы увидеть минуту."));return}
+  if(!bar){
+    localText("local_load_readout",[tr(localLoad.range===1440?"Токенов за сутки":"Токенов за час")+": "+loadNumber(totals.output),
+      tr("Пик одновременно")+": "+totals.peak].join(" · "));
+    return;
+  }
   const when=series.step>1?loadTime(bar.start)+"–"+loadTime(bar.start+series.step):loadTime(bar.start);
   localText("local_load_readout",tr("{0} · {1} ток/мин · {2} запросов · до {3} одновременно",
     [when,loadNumber(bar.perMinute),bar.requests,bar.peak]));
+}
+function loadNow(now){
+  if(!now.requests&&!now.leases)return tr("Сейчас простаивает");
+  const rate=new Intl.NumberFormat(I18N.language,{maximumFractionDigits:0}).format(now.tokens_per_second||0);
+  return rate+" "+tr("ток/с")+" · "+tr("Агентов сейчас")+": "+(now.agents||0);
 }
 function renderLocalLoad(){
   const data=localLoad.data,card=$("local_load_card");
   card.hidden=!data;
   if(!data)return;
-  const now=data.now||{},series=loadSeries(data,localLoad.range);
-  localText("local_load_status",now.requests||now.leases?tr("Работает: {0}",[(now.models||[]).join(", ")||"—"]):tr("Сейчас простаивает"));
+  const now=data.now||{},series=loadSeries(data,localLoad.range),totals=loadTotals(series.bars);
+  localText("local_load_status",loadNow(now));
   $("local_load_status").className="card-status "+(now.requests||now.leases?"ok":"idle");
   for(const b of card.querySelectorAll("[data-range]"))b.setAttribute("aria-pressed",String(Number(b.dataset.range)===localLoad.range));
-  renderLoadTiles(now,loadTotals(series.bars));
-  loadChart($("local_load_tokens"),series.bars,b=>b.perMinute,loadNumber);
-  loadChart($("local_load_parallel"),series.bars,b=>b.peak,String);
+  $("local_load_body").hidden=!totals.requests&&!totals.output;
+  if($("local_load_body").hidden)return;
+  loadChart($("local_load_tokens"),series.bars,b=>b.perMinute,value=>tr("Токенов в минуту")+": "+loadNumber(value));
   localText("local_load_from",loadTime(series.bars[0].start));
-  renderLoadReadout(series);
+  renderLoadReadout(series,totals);
 }
 function localLoadRange(range){localLoad.range=range;localLoad.pick=-1;renderLocalLoad()}
 function localLoadPoint(event){

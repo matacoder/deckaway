@@ -45,8 +45,9 @@ function resetLocalSetup(){
   $("local_install_agents").checked=draft.harnesses??true;
   $("local_setup").hidden=true;
   $("local_search_card").hidden=true;
+  $("local_setup").open=$("local_params").open=$("lm_connect").open=$("local_search_card").open=false;
   $("local_running").textContent="";
-  $("local_error").hidden=true;
+  for(const id of ["local_error","local_progress_label","local_progress","local_releases","local_agents"])$(id).hidden=true;
   resetLocalLoad();
   renderRemoteModels();
 }
@@ -87,10 +88,10 @@ function localDeviceName(device){
 function localText(id,text){
   if($(id).textContent!==text)$(id).textContent=text;
 }
-const LOCAL_ERROR_STEPS={start:"Запуск {0}",stop:"Остановка {0}",rollback:"Откат {0}",install:"Установка {0}",remove:"Удаление"};
-function localErrorText({error,errorAction,data,inventory,jobName},active){
+const LOCAL_ERROR_STEPS={start:"Запуск {0}",stop:"Остановка {0}",rollback:"Откат {0}",switch:"Запуск {0}",install:"Установка {0}",remove:"Удаление"};
+function localErrorText({error,errorAction,errorName,data,inventory,jobName},active){
   const recipe=(data?.recipes||[]).find(r=>r.id===$("local_recipe").value);
-  const name=jobName||(errorAction==="install"?recipe?.name:active?.name);
+  const name=jobName||errorName||(errorAction==="install"?recipe?.name:active?.name);
   const step=LOCAL_ERROR_STEPS[errorAction];
   let text=step&&name?tr(step,[name])+": "+error:error;
   // A busy card is usually a model server the scan has already found on this computer.
@@ -122,12 +123,13 @@ function renderRemoteModels(){
   const {remoteComputers,remoteAttaching,remoteError,remoteCatalogError}=localSetup;
   const saved=(lmData.profiles||[]).filter(profile=>profile.paired_model);
   const box=$("remote_model_rows"),error=remoteError||remoteCatalogError||"";
-  $("remote_models_card").hidden=!remoteComputers&&!saved.length;
-  $("remote_model_pair").hidden=Boolean(remoteComputers?.length);
+  $("remote_model_pair").hidden=Boolean(remoteComputers?.length)||!returnToNew;
   $("remote_model_error").hidden=!error;
   localText("remote_model_error",error);
   const rows=(remoteComputers||[]).flatMap(computer=>{
     if(computer.status!=="online"||!computer.models?.length){
+      // Nothing to use there: named only to someone choosing a model for a new session, who looks for that computer.
+      if(!returnToNew)return [];
       return [{title:computer.name,status:tr(REMOTE_MODEL_STATUS[computer.status]||REMOTE_MODEL_STATUS.stopped),tone:"warn"}];
     }
     return computer.models.map(model=>{
@@ -141,6 +143,7 @@ function renderRemoteModels(){
     if(!rows.some(row=>row.profile===profile.id))
       rows.push({title:profile.name,status:tr("Сохранённая модель недоступна"),tone:"warn",profile:profile.id});
   }
+  $("remote_models_card").hidden=!rows.length&&!error&&!(returnToNew&&remoteComputers);
   const signature=JSON.stringify(rows);
   if(box.dataset.signature!==signature){
     box.dataset.signature=signature;
@@ -238,13 +241,17 @@ function renderLocalSearch(){
 function renderLocalSetup(){
   const {data,inventory,pending,error,harnessError}=localSetup;
   const state=data?.state||{},job=state.job||{};
-  const active=state.releases?.find(r=>r.id===state.active),previous=state.releases?.find(r=>r.id===state.previous);
+  const active=state.releases?.find(r=>r.id===state.active);
   const busy=Boolean(pending||job.state==="running");
   const draft=localSetupDrafts.get(selectedDeck)||{};
-  const live=$("local_running");
-  live.className="card-status "+(state.running?"ok":active?"warn":"idle");
-  localText("local_running",active?tr(state.running?"{0} запущена":"{0} остановлена",[active.name]):data?tr("Модель не установлена"):"");
+  localText("local_running",data&&!state.releases?.length?tr("Модель не установлена"):"");
   $("local_setup").hidden=!data;
+  // With no model at all the way to get one is open; closed by hand, it stays closed.
+  if(data&&!localSetup.offered){
+    localSetup.offered=true;
+    if(!state.releases?.length&&!(lmData.profiles||[]).length)$("local_setup").open=true;
+  }
+  if(job.action==="install"&&job.state==="error"&&!localSetup.failureShown)localSetup.failureShown=$("local_setup").open=true;
   // An error says which model and which step it is about, and stands next to the control that failed.
   const installing=localSetup.errorAction==="install",message=error?localErrorText(localSetup,active):"";
   $("local_error").hidden=!message||installing;localText("local_error",installing?"":message);
@@ -271,13 +278,12 @@ function renderLocalSetup(){
       inventoryMessage.push(tr(LOCAL_INVENTORY_REASONS[inventory.reason]||"Установка локальных моделей недоступна на этом компьютере.",[version||"13.3"]));
       if(inventory.gpus?.length)inventoryMessage.push(inventory.gpus.map(g=>g.memory_kind==="unified"?localDeviceName(g):g.name).join(", "));
     }else{
-      inventoryMessage.push(tr("Найдено файлов моделей: {0}",[inventory.candidates.length]));
       if(Number.isFinite(inventory.free_disk_bytes))inventoryMessage.push(tr("Свободно на диске: {0} ГиБ",[localSize(inventory.free_disk_bytes)]));
       if(inventory.truncated)inventoryMessage.push(tr("Показана часть результатов. Укажите папку модели для более точного поиска."));
     }
   }
   localText("local_inventory_status",inventoryMessage.join(" · "));
-  $("local_options").hidden=!inventory?.supported;
+  for(const id of ["local_options","local_choices","local_install_acts"])$(id).hidden=!inventory?.supported;
   if(inventory?.supported){
     const recipes=data.recipes||[];
     localModelOptions($("local_recipe"),recipes.map(r=>[r.id,r.name]),draft.recipe);
@@ -288,7 +294,7 @@ function renderLocalSetup(){
     const candidates=inventory.candidates.filter(c=>c.size===recipe?.model.size);
     localModelOptions($("local_candidate"),[...candidates.map(c=>[c.id,c.path]),["",tr("Скачать файл модели")]],draft.candidate);
     const parts=recipe?.model.files?localModelFiles(recipe,inventory.candidates):null;
-    $("local_candidate_box").hidden=Boolean(parts);$("local_files").hidden=!parts;
+    $("local_candidate_box").hidden=Boolean(parts)||!candidates.length;$("local_files").hidden=!parts;
     if(parts)localText("local_files",parts.found?tr("Уже на компьютере: {0} из {1} файлов модели, их проверят по контрольной сумме. Скачается: {2} ГиБ.",[parts.found,parts.total,localSize(parts.download)]):
       tr("Файлов этой модели на компьютере не найдено, скачается {0} ГиБ. Если они уже есть, укажите их папку выше и проверьте снова.",[localSize(parts.download)]));
     const meta=!recipe?"":recipe.runtime.name?tr("Рецепт v{0} · {1} {2} · {3} ГиБ · контекст {4}",[recipe.version,recipe.runtime.name,recipe.runtime.version,localSize(recipe.model.size),recipe.parameters.context]):
@@ -309,7 +315,6 @@ function renderLocalSetup(){
   const phase=macos?{inventory:"Проверка Metal и кэшей…",preflight:"Проверка Metal…"}[job.phase]:null;
   const failed=job.state==="error"?tr(job.error||"Не удалось выполнить операцию с моделью"):"";
   let label=failed?localErrorText({...localSetup,error:failed,errorAction:job.action,jobName:job.name},active):
-    job.state==="done"?tr("Операция с моделью завершена"):
     job.state==="running"?tr(phase||LOCAL_JOB_PHASES[job.phase]||"Выполняется операция с моделью…"):"";
   // A failed install is shown by the install button (when it is on screen), not under the installed model.
   if(failed&&job.action==="install"&&!$("local_options").hidden&&$("local_install_error").hidden){
@@ -318,15 +323,11 @@ function renderLocalSetup(){
   $("local_progress_label").hidden=!label;
   const percent=job.state==="running"&&job.total>0?" · "+new Intl.NumberFormat(I18N.language,{style:"percent"}).format(job.done/job.total):"";
   localText("local_progress_label",label+percent);
-  $("local_progress_label").className="card-status "+(job.state==="error"?"bad":job.state==="done"?"ok":"idle");
-  $("local_controls").hidden=!active;
-  $("local_start").hidden=Boolean(state.running);$("local_start").disabled=busy;
-  $("local_stop").hidden=!state.running;$("local_stop").disabled=busy;
-  $("local_rollback").hidden=!previous;$("local_rollback").disabled=busy;
+  $("local_progress_label").className="card-status "+(job.state==="error"?"bad":"idle");
   renderInstalledReleases(state,busy);
-  $("local_agents").hidden=!active&&job.action!=="install";
   const harnesses=data.harnesses||{};
   const agents=[["claude","Claude Code"],["pi","Pi"]];
+  $("local_agents").hidden=!active&&job.action!=="install"||!harnessError&&agents.every(([agent])=>harnesses[agent]?.installed);
   localText("local_agents_status",[...agents.map(([agent,name])=>{
     const status=harnesses[agent]||{};
     $("local_open_"+agent).hidden=!status.session;
@@ -335,24 +336,34 @@ function renderLocalSetup(){
   $("local_harnesses").hidden=!agents.some(([agent])=>!harnesses[agent]?.installed&&!harnesses[agent]?.session);
   $("local_harnesses").disabled=Boolean(pending);
 }
+// One line per installed model: the running one first with its stop, any other with a start. Deleting is in the menu.
 function renderInstalledReleases(state,busy){
   const box=$("local_releases");
+  const rank=release=>release.active?0:release.previous?1:2;
   const releases=(state.releases||[]).map(release=>({...release,active:release.id===state.active,
-    previous:release.id===state.previous,running:release.id===state.active&&Boolean(state.running)}));
+    previous:release.id===state.previous,running:release.id===state.active&&Boolean(state.running)})).sort((a,b)=>rank(a)-rank(b));
   box.hidden=!releases.length;
   const signature=JSON.stringify(releases);
   if(box.dataset.signature!==signature){
     box.dataset.signature=signature;
     box.replaceChildren(...releases.map(release=>hubRow({
-      title:release.name,meta:release.model,
-      status:tr(release.removing?"Удаление не завершено":release.running?"Запущена":release.active?"Выбрана":
-        release.previous?"Доступна для отката":"Неактивна"),
-      tone:release.running?"ok":release.removing?"warn":"idle",
-      actions:release.active?[]:[labelledButton(tr(release.removing?"Повторить удаление":"Удалить"),"danger",
-        ()=>removeInstalledRelease(release),release.name)]
+      title:release.name,
+      status:release.removing?tr("Удаление не завершено"):release.running?tr("Запущена"):"",
+      tone:release.running?"ok":"warn",
+      actions:release.removing?[labelledButton(tr("Повторить удаление"),"danger",()=>removeInstalledRelease(release),release.name)]:[
+        release.running?labelledButton(tr("Остановить"),"",()=>localModelAction("stop"),release.name):
+          labelledButton(tr("Запустить"),"",()=>startInstalledRelease(release),release.name),
+        release.active?null:moreMenu([[tr("Удалить"),()=>removeInstalledRelease(release),true]],release.name)]
     })));
   }
   for(const button of box.querySelectorAll("button"))button.disabled=busy;
+}
+async function startInstalledRelease(release){
+  if(release.active)return localModelAction("start");
+  const current=localSetup,state=current.data?.state||{},running=state.running&&state.releases.find(r=>r.id===state.active);
+  if(running&&!await confirmAction(tr("Запустить «{0}»?",[release.name]),{
+    text:tr("Модель «{0}» остановится.",[running.name]),confirm:tr("Запустить")})||current!==localSetup)return;
+  await localModelAction("switch",{release:release.id});
 }
 async function removeInstalledRelease(release){
   const current=localSetup;
@@ -408,7 +419,10 @@ async function localModelAction(action,payload={}){
   const current=localSetup;
   const searching=action.startsWith("search_");
   current.pending=action;current.revision=(current.revision||0)+1;
-  if(searching)current.searchError="";else{current.error="";current.errorAction=action}
+  if(searching)current.searchError="";else{
+    current.error="";current.errorAction=action;
+    current.errorName=action==="switch"?current.data?.state?.releases?.find(r=>r.id===payload.release)?.name:"";
+  }
   if(action==="install"||action==="harnesses")current.harnessError="";
   renderLocalSetup();
   try{

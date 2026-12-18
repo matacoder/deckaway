@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.5.1
+
+- Settings → Local models is half as long. Every installed model is one line with Start or Stop; any of them can be started in place of the current one (before, only the previous one, by "Roll back"), and deleting moved into its menu. The load card is one line and one chart of tokens per minute; tap a bar for its minute, with the requests at once. Installing a model, connecting a server and web search are closed lines at the bottom. Connected computers are listed only when they have a model to use. A model you stopped yourself no longer puts a yellow dot on the tab.
+
 ## 2.5.0
 
 - HTML files open as pages inside the panel, with their pictures, styles and scripts: tap a path on the screen, in the terminal or in an answer, or a file in the file browser. Any folder the panel's user can read works, on any connected computer (which needs this version too). Pictures may lie beside the page or anywhere else, and may be written as absolute or `file://` paths. The window has buttons for the source text, reload and a new tab. A page runs sandboxed: it cannot reach the panel, and its signed address stops working after two hours or a sign-out.

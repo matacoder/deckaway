@@ -1,6 +1,11 @@
 {
   "name": "Türkçe",
   "messages": {
+    "Веб-поиск": "Web araması",
+    "Параметры": "Seçenekler",
+    "Подключить сервер": "Sunucu bağla",
+    "Запустить «{0}»?": "“{0}” başlatılsın mı?",
+    "Модель «{0}» остановится.": "“{0}” durdurulacak.",
     "Открыть в новой вкладке": "Yeni sekmede aç",
     "Это не HTML-страница": "This is not an HTML page",
     "Страница не может открыть этот файл": "The page cannot open this file",

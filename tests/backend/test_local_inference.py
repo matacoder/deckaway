@@ -238,6 +238,22 @@ class LifecycleTests(unittest.TestCase):
         self.register.assert_called_once_with(previous['id'], previous['name'], previous['url'],
                                                previous['model'], 'example-secret', 131072)
 
+    def test_any_installed_model_starts_in_place_of_the_active_one(self):
+        active, previous, third = self.release('a', 8700), self.release('b', 8701), self.release('c', 8702)
+        self.service._save(active=active['id'], previous=previous['id'], wanted=True)
+        for wrong in ('d' * 24, None, '../x'):
+            with self.assertRaisesRegex(local.InferenceError, 'not found'):
+                self.service.switch(wrong)
+        with patch.object(self.service, '_launch') as launch, patch.object(self.service, '_stop_process') as stop:
+            self.service.switch(third['id'])
+            status = self.finish()
+        launch.assert_called_once_with(third, smoke=True)
+        stop.assert_called_once_with(active)
+        self.assertEqual((status['active'], status['previous']), (third['id'], active['id']))
+        with patch.object(self.service, 'start') as start:
+            self.service.switch(third['id'])
+        start.assert_called_once_with()
+
     def test_stop_ignores_stale_pid_and_relay_refuses_foreign_listener(self):
         active = self.release('a', 8700)
         self.service._save(active=active['id'], wanted=True)

@@ -2725,6 +2725,7 @@ ACTIONS = {
     'local_start': lambda d: {'state': local_model_service().start()},
     'local_stop': lambda d: {'state': local_model_service().stop()},
     'local_rollback': lambda d: {'state': local_model_service().rollback()},
+    'local_switch': lambda d: {'state': local_model_service().switch(d.get('release'))},
     'local_remove': lambda d: {'state': local_model_service().remove(d.get('release'), d.get('lose_rollback', False))},
     'local_harnesses': action_local_harnesses,
     'local_search_probe': lambda d: {'search': local_search_service().probe()},
