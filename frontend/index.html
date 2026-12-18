@@ -277,6 +277,12 @@ __PANEL_STYLE__</style></head><body>
   <div class="acts"><button type="button" onclick="$('dlg').close()">Отмена</button><button class="pri" id="n_go">Создать</button></div>
 </form></dialog>
 
+<dialog id="page_dlg" aria-labelledby="page_title" onclose="pageClosed()"><div class="page-bar"><span id="page_title" tabindex="-1" autofocus></span>
+  <button type="button" onclick="pageSource()">Текст</button>
+  <button type="button" onclick="loadPage()" aria-label="Обновить" title="Обновить"><svg class="ui-icon"><use href="#i-refresh"/></svg></button>
+  <a id="page_open" target="_blank" rel="noopener" aria-label="Открыть в новой вкладке" title="Открыть в новой вкладке" hidden><svg class="ui-icon"><use href="#i-external"/></svg></a>
+  <button type="button" onclick="$('page_dlg').close()" aria-label="Закрыть" title="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div>
+  <div id="page_body" class="page-body"><p id="page_wait" class="page-note">Загрузка…</p><p id="page_error" class="page-note" role="alert" hidden></p></div></dialog>
 <dialog id="ref_dlg"><form class="dlg" method="dialog"><div class="dlg-body"><h3 id="ref_title"></h3><pre id="ref_value" class="ref-value"></pre>
 <div class="acts ref-actions" id="ref_actions"></div><div class="acts"><button type="submit">Закрыть</button></div></div></form></dialog>
 <div id="paste_catch" contenteditable="true" aria-hidden="true" tabindex="-1"></div>

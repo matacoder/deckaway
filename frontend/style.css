@@ -810,6 +810,18 @@ body.resizing iframe{pointer-events:none}
 #files_body>*{flex:none}
 .files-path{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
 .files-path code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg2);font-family:var(--mono);font-size:12.5px}
+/* An HTML file as a page: nearly the whole window, all of it on a phone. Pages without a background expect white. */
+#page_dlg{width:calc(100vw - 48px);max-width:none;height:calc(100dvh - 40px);max-height:none;overflow:hidden}
+#page_dlg[open]{display:flex;flex-direction:column}
+.page-bar{flex:none;display:flex;align-items:center;gap:4px;padding:6px 8px 6px 16px;border-bottom:1px solid var(--bd)}
+.page-bar>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:13px}
+.page-bar button,.page-bar a:not([hidden]){flex:none;display:grid;place-items:center;min-width:36px;height:36px;padding:0 8px;border-radius:var(--r-sm);color:var(--fg2)}
+.page-bar>span:focus{outline:none}
+.page-bar svg{width:18px;height:18px}
+.page-body{position:relative;flex:1;min-height:0}
+.page-body iframe{display:block;width:100%;height:100%;border:0;background:#fff;color-scheme:light}
+.page-note[hidden]{display:none}
+.page-note{position:absolute;inset:0 0 auto;margin:0;padding:20px 16px;color:var(--fg2);pointer-events:none}
 .files-up{display:inline-flex;align-items:center;gap:6px;flex:none;padding:6px 10px;border:1px solid var(--bd);border-radius:var(--r-sm);color:var(--fg2)}
 .files-new{display:flex;gap:8px}
 .files-new input{flex:1;min-width:0;min-height:38px;background:var(--bg);border:1px solid var(--bd);border-radius:var(--r-btn);color:var(--fg2);padding:8px 10px;outline:none}
@@ -1185,6 +1197,9 @@ button.skill-chip{cursor:pointer}
   .dlg textarea,.later-when input[type=datetime-local]{font-size:16px}
   .tab{padding-top:9px;padding-bottom:9px}
   #sheet .panel button{min-height:var(--tap)}
+  #page_dlg{width:100vw;height:100dvh;margin:0;border:0;border-radius:0}
+  .page-bar{padding-top:calc(var(--sat) + 4px)}.page-bar button,.page-bar a:not([hidden]){min-width:var(--tap);height:var(--tap)}
+  .page-body{margin-bottom:var(--sab)}
   .files-up,.git-more,.git-behind button,.git-fetch,.git-tabs button,.git-font button{min-height:var(--tap)}
   .keys:not(.expanded) .key{flex:1 0 auto}
 }

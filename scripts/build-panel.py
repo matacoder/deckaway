@@ -23,6 +23,7 @@ SCRIPTS = (
     "theme.js",
     "gestures.js",
     "files.js",
+    "pages.js",
     "review.js",
     "refs.js",
     "suggest.js",

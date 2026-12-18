@@ -824,6 +824,18 @@ body.resizing iframe{pointer-events:none}
 #files_body>*{flex:none}
 .files-path{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
 .files-path code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg2);font-family:var(--mono);font-size:12.5px}
+/* An HTML file as a page: nearly the whole window, all of it on a phone. Pages without a background expect white. */
+#page_dlg{width:calc(100vw - 48px);max-width:none;height:calc(100dvh - 40px);max-height:none;overflow:hidden}
+#page_dlg[open]{display:flex;flex-direction:column}
+.page-bar{flex:none;display:flex;align-items:center;gap:4px;padding:6px 8px 6px 16px;border-bottom:1px solid var(--bd)}
+.page-bar>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono);font-size:13px}
+.page-bar button,.page-bar a:not([hidden]){flex:none;display:grid;place-items:center;min-width:36px;height:36px;padding:0 8px;border-radius:var(--r-sm);color:var(--fg2)}
+.page-bar>span:focus{outline:none}
+.page-bar svg{width:18px;height:18px}
+.page-body{position:relative;flex:1;min-height:0}
+.page-body iframe{display:block;width:100%;height:100%;border:0;background:#fff;color-scheme:light}
+.page-note[hidden]{display:none}
+.page-note{position:absolute;inset:0 0 auto;margin:0;padding:20px 16px;color:var(--fg2);pointer-events:none}
 .files-up{display:inline-flex;align-items:center;gap:6px;flex:none;padding:6px 10px;border:1px solid var(--bd);border-radius:var(--r-sm);color:var(--fg2)}
 .files-new{display:flex;gap:8px}
 .files-new input{flex:1;min-width:0;min-height:38px;background:var(--bg);border:1px solid var(--bd);border-radius:var(--r-btn);color:var(--fg2);padding:8px 10px;outline:none}
@@ -1199,6 +1211,9 @@ button.skill-chip{cursor:pointer}
   .dlg textarea,.later-when input[type=datetime-local]{font-size:16px}
   .tab{padding-top:9px;padding-bottom:9px}
   #sheet .panel button{min-height:var(--tap)}
+  #page_dlg{width:100vw;height:100dvh;margin:0;border:0;border-radius:0}
+  .page-bar{padding-top:calc(var(--sat) + 4px)}.page-bar button,.page-bar a:not([hidden]){min-width:var(--tap);height:var(--tap)}
+  .page-body{margin-bottom:var(--sab)}
   .files-up,.git-more,.git-behind button,.git-fetch,.git-tabs button,.git-font button{min-height:var(--tap)}
   .keys:not(.expanded) .key{flex:1 0 auto}
 }
@@ -1694,6 +1709,12 @@ body.board-dragging .tile-grip{cursor:grabbing}
   <div class="acts"><button type="button" onclick="$('dlg').close()">Отмена</button><button class="pri" id="n_go">Создать</button></div>
 </form></dialog>
 
+<dialog id="page_dlg" aria-labelledby="page_title" onclose="pageClosed()"><div class="page-bar"><span id="page_title" tabindex="-1" autofocus></span>
+  <button type="button" onclick="pageSource()">Текст</button>
+  <button type="button" onclick="loadPage()" aria-label="Обновить" title="Обновить"><svg class="ui-icon"><use href="#i-refresh"/></svg></button>
+  <a id="page_open" target="_blank" rel="noopener" aria-label="Открыть в новой вкладке" title="Открыть в новой вкладке" hidden><svg class="ui-icon"><use href="#i-external"/></svg></a>
+  <button type="button" onclick="$('page_dlg').close()" aria-label="Закрыть" title="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div>
+  <div id="page_body" class="page-body"><p id="page_wait" class="page-note">Загрузка…</p><p id="page_error" class="page-note" role="alert" hidden></p></div></dialog>
 <dialog id="ref_dlg"><form class="dlg" method="dialog"><div class="dlg-body"><h3 id="ref_title"></h3><pre id="ref_value" class="ref-value"></pre>
 <div class="acts ref-actions" id="ref_actions"></div><div class="acts"><button type="submit">Закрыть</button></div></div></form></dialog>
 <div id="paste_catch" contenteditable="true" aria-hidden="true" tabindex="-1"></div>
@@ -3857,7 +3878,7 @@ function renderFiles(){
       row.setAttribute("aria-pressed",String(picked));row.append(el("span","files-size",formatSize(entry.size)));
       list.append(el("div","files-item",row));continue;
     }
-    const row=fileButton(entry.name,"files-row"+(entry.dir?" dir":""),()=>entry.dir?loadFolder(path):openFile(path),entry.dir?"folder":"file");
+    const row=fileButton(entry.name,"files-row"+(entry.dir?" dir":""),()=>entry.dir?loadFolder(path):isPage(path)?openPage(path):openFile(path),entry.dir?"folder":"file");
     if(entry.dir){list.append(row);continue}
     row.append(el("span","files-size",formatSize(entry.size)));
     // Any file straight from the list, without opening it first (a video, an archive, a huge log).
@@ -4043,6 +4064,7 @@ function renderReader(box,head,file){
     row.dataset.line=row.dataset.end=number;view.append(row);
   });
   if(isMarkdown(file.path))head.append(fileButton(file.rendered?tr("Текст"):tr("Просмотр"),"files-up",()=>{file.rendered=!file.rendered;renderFiles()}));
+  if(isPage(file.path))head.append(fileButton(tr("Просмотр"),"files-up",()=>openPage(file.path)));
   const copy=fileButton(tr("Копировать"),"",()=>{
     const selected=String(getSelection()||"");
     copyText(selected&&view.contains(getSelection().anchorNode)?selected:file.content);
@@ -4072,24 +4094,28 @@ const FOLDER_PATH_RE=/(?<![\w/.~@+:-])(?:~\/|\/|\.\.?\/)(?:[\w.@+-]+\/)*(?![\w.@
 // A home path with no slash at its end and no extension ("/Users/me/app/store/1.4.0") may be a folder or a file
 // without one; under a home-like root only, so "/api/send" stays text. A tap finds out which (openScreenPath).
 const BARE_PATH_RE=/(?<![\w/.~@+:-])(?:~|\/(?:Users|home|Volumes|private|tmp|mnt|srv|opt|workspace))(?:\/[\w.@+-]+)+(?![\w.@+\/-])/g;
+// An HTML page also by its name alone, behind file://, on a Windows drive and in folders with any letters.
+const PAGE_PATH_RE=/(?<=^|file:\/\/|[\s"'`(«<[=])(?:[A-Za-z]:[\\/])?(?!\/\/)[^\s"'`<>|()«»[\]:*?=]+\.html?(?![\w-]|\.\w)/gi;
 function fileMatches(text,taken=[]){
-  const files=[...text.matchAll(FILE_PATH_RE)].map(m=>({index:m.index,file:m[0]}));
-  const folders=[...text.matchAll(FOLDER_PATH_RE)].filter(m=>m[0].replace(/^(~|\.\.?)?\//,"").length).map(m=>({index:m.index,file:m[0],folder:true}));
+  const htmls=[...text.matchAll(PAGE_PATH_RE)].map(m=>({index:m.index,file:m[0]}));
+  const inPage=m=>htmls.some(h=>m.index<h.index+h.file.length&&m.index+m[0].length>h.index);
+  const files=[...text.matchAll(FILE_PATH_RE)].filter(m=>!inPage(m)).map(m=>({index:m.index,file:m[0]}));
+  const folders=[...text.matchAll(FOLDER_PATH_RE)].filter(m=>!inPage(m)&&m[0].replace(/^(~|\.\.?)?\//,"").length).map(m=>({index:m.index,file:m[0],folder:true}));
   const bare=[...text.matchAll(BARE_PATH_RE)].map(m=>({index:m.index,file:m[0].replace(/\.+$/,""),folder:"maybe"}));
-  const found=[...files,...folders];
+  const found=[...htmls,...files,...folders];
   for(const m of bare)if(!found.some(f=>m.index<f.index+f.file.length&&m.index+m.file.length>f.index))found.push(m);
   return found.filter(({index,file})=>!taken.some(([a,b])=>index<b&&index+file.length>a)).sort((x,y)=>x.index-y.index);
 }
 // A Markdown file opens in the file viewer instead, where it is read rendered and can be commented on.
 function fileLink(session,path,runs,from,to,folder=false){
-  const read=isMarkdown(path),link=el("a","file-link");link.href="#";
+  const read=isMarkdown(path)||isPage(path),link=el("a","file-link");link.href="#";
   link.title=folder===true?tr("Открыть папку")+" "+path:folder?path:tr(read?"Открыть файл {0}":"Скачать файл {0}",[fileBasename(path)]);
   appendStyledRange(link,runs,from,to);
   link.onclick=event=>{
     event.preventDefault();
     if(folder===true){if(session===active)openRefFolder(path);return}
     if(folder){if(session===active)openScreenPath(path);return}
-    read&&session===active?openScreenFile(path):downloadFile(session,path);
+    openNamedFile(session,path);
   };
   return link;
 }
@@ -4098,6 +4124,12 @@ async function openScreenPath(path){
   try{await api("/api/files?name="+encodeURIComponent(active)+"&path="+encodeURIComponent(sessionRelative(path)))}
   catch(e){if(e.message!==STALE)downloadFile(active,path);return}
   openRefFolder(path);
+}
+// A file named on the screen, in the terminal or in an answer: a page or Markdown opens here, anything else downloads.
+function openNamedFile(session,path){
+  if(session===active&&isPage(path))openPage(path,session);
+  else if(session===active&&isMarkdown(path))openScreenFile(path);
+  else downloadFile(session,path);
 }
 async function openScreenFile(path){
   if(filesDirty()&&!await confirmAction(tr("Изменения не сохранены. Закрыть без сохранения?"),{confirm:tr("Закрыть без сохранения"),danger:true}))return;
@@ -4141,6 +4173,52 @@ async function copyText(text){
 }
 
 if(typeof module!=="undefined")module.exports={formatSize,homeRelative,displayFilePath,joinFilePath,breadcrumbParts,fileMatches,shareType};
+// HTML files open as pages in a window of the panel, with their pictures, styles and scripts. The address is signed
+// for this one page (integrations/pages.py) and sandboxed: a page cannot reach the panel. Bundled before app.js.
+const pageView={seq:0,path:"",deck:"",session:""};
+function isPage(path){return /\.html?$/i.test(path)}
+// An address for a tap: a fresh one each time, since a signed address stops working after a while.
+function pageLinkPath(deck,session,path){
+  return "/api/page_link?"+new URLSearchParams({deck:deck||"",name:session||"",path});
+}
+const PAGE_SANDBOX="allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads";
+// A new frame each time, not a new address in the old one: "back" leaves the panel's history alone.
+function pageFrame(url,loaded){
+  const frame=el("iframe","");frame.id="page_frame";frame.title=tr("Просмотр");
+  frame.setAttribute("sandbox",PAGE_SANDBOX);frame.referrerPolicy="no-referrer";frame.onload=loaded;frame.src=url;
+  return frame;
+}
+async function openPage(path,session){
+  Object.assign(pageView,{path,session:session||"",deck:selectedDeck});
+  $("page_title").textContent=fileBasename(path);$("page_title").title=path;
+  if(!$("page_dlg").open)$("page_dlg").showModal();
+  await loadPage();
+}
+async function loadPage(){
+  const seq=++pageView.seq;
+  $("page_frame")?.remove();$("page_error").hidden=true;$("page_wait").hidden=false;$("page_open").hidden=true;
+  try{
+    const data=await gatewayApi(pageLinkPath(pageView.deck,pageView.session,pageView.path),null);
+    if(seq!==pageView.seq)return;
+    $("page_title").title=data.path;pageView.path=data.path;
+    $("page_open").href=data.url;$("page_open").hidden=false;
+    $("page_body").append(pageFrame(data.url,()=>{if(seq===pageView.seq)$("page_wait").hidden=true}));
+  }catch(e){
+    if(seq!==pageView.seq)return;
+    $("page_wait").hidden=true;
+    if(e.message===STALE){$("page_dlg").close();return}
+    $("page_error").textContent=e.message;$("page_error").hidden=false;
+  }
+}
+// Closing stops the page: its sound, timers and requests end with the frame's document.
+function pageClosed(){pageView.seq++;$("page_frame")?.remove()}
+async function pageSource(){
+  const {path}=pageView;
+  if(pageView.deck!==selectedDeck)return;
+  $("page_dlg").close();await openScreenFile(path);
+}
+
+if(typeof module!=="undefined")module.exports={isPage,pageLinkPath};
 // Comments on lines of a file open in the file viewer, sent to the session's agent as one review message.
 // Tapping a paragraph (or a line in text view) while commenting opens a note for its source lines. Notes are
 // kept in this browser per computer and file until sent, like a draft. Bundled before app.js.
@@ -4359,7 +4437,7 @@ function openRef(item){
   if(item.kind==="command"&&item.bang&&s?.agent==="claude")actions.push(btn(tr("Выполнить в Claude"),"pri",()=>{$("ref_dlg").close();post("/api/send",{name:s.name,text:"!"+item.value})}));
   if(item.kind==="command"&&!windows)actions.push(btn(tr("Запустить в новом терминале"),"pri",()=>{$("ref_dlg").close();runInTerminal(item.value)}));
   if(item.kind==="path"&&!windows)actions.push(folder?btn(tr("Открыть папку"),"pri",()=>{$("ref_dlg").close();openRefFolder(item.value)})
-    :btn(tr(isMarkdown(item.value)?"Открыть":"Скачать"),"pri",()=>{$("ref_dlg").close();isMarkdown(item.value)?openScreenFile(item.value):downloadFile(active,item.value)}));
+    :btn(tr(isMarkdown(item.value)||isPage(item.value)?"Открыть":"Скачать"),"pri",()=>{$("ref_dlg").close();openNamedFile(active,item.value)}));
   $("ref_actions").replaceChildren(...actions);
   $("ref_dlg").showModal();
 }
@@ -4383,7 +4461,7 @@ function hookTerminalLinks(w,name,tries=0){
   const open=(path,folder)=>{
     if(name!==active)return;
     if(folder===true)openRefFolder(path);else if(folder)openScreenPath(path);
-    else if(isMarkdown(path))openScreenFile(path);else downloadFile(name,path);
+    else openNamedFile(name,path);
   };
   t.registerLinkProvider({provideLinks(y,callback){
     const line=t.buffer.active.getLine(y-1),text=line?line.translateToString(true):"";

@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.5.0
+
+- HTML files open as pages inside the panel, with their pictures, styles and scripts: tap a path on the screen, in the terminal or in an answer, or a file in the file browser. Any folder the panel's user can read works, on any connected computer (which needs this version too). Pictures may lie beside the page or anywhere else, and may be written as absolute or `file://` paths. The window has buttons for the source text, reload and a new tab. A page runs sandboxed: it cannot reach the panel, and its signed address stops working after two hours or a sign-out.
+
 ## 2.4.9
 
 - "To new output" goes straight to the bottom of the screen. It scrolled smoothly before, and a redraw of the live screen during that scroll could stop it halfway, which a phone showed as an empty screen. Redraws right after the tap keep the bottom in view; scrolling yourself cancels that.

@@ -222,7 +222,7 @@ function renderFiles(){
       row.setAttribute("aria-pressed",String(picked));row.append(el("span","files-size",formatSize(entry.size)));
       list.append(el("div","files-item",row));continue;
     }
-    const row=fileButton(entry.name,"files-row"+(entry.dir?" dir":""),()=>entry.dir?loadFolder(path):openFile(path),entry.dir?"folder":"file");
+    const row=fileButton(entry.name,"files-row"+(entry.dir?" dir":""),()=>entry.dir?loadFolder(path):isPage(path)?openPage(path):openFile(path),entry.dir?"folder":"file");
     if(entry.dir){list.append(row);continue}
     row.append(el("span","files-size",formatSize(entry.size)));
     // Any file straight from the list, without opening it first (a video, an archive, a huge log).
@@ -408,6 +408,7 @@ function renderReader(box,head,file){
     row.dataset.line=row.dataset.end=number;view.append(row);
   });
   if(isMarkdown(file.path))head.append(fileButton(file.rendered?tr("Текст"):tr("Просмотр"),"files-up",()=>{file.rendered=!file.rendered;renderFiles()}));
+  if(isPage(file.path))head.append(fileButton(tr("Просмотр"),"files-up",()=>openPage(file.path)));
   const copy=fileButton(tr("Копировать"),"",()=>{
     const selected=String(getSelection()||"");
     copyText(selected&&view.contains(getSelection().anchorNode)?selected:file.content);
@@ -437,24 +438,28 @@ const FOLDER_PATH_RE=/(?<![\w/.~@+:-])(?:~\/|\/|\.\.?\/)(?:[\w.@+-]+\/)*(?![\w.@
 // A home path with no slash at its end and no extension ("/Users/me/app/store/1.4.0") may be a folder or a file
 // without one; under a home-like root only, so "/api/send" stays text. A tap finds out which (openScreenPath).
 const BARE_PATH_RE=/(?<![\w/.~@+:-])(?:~|\/(?:Users|home|Volumes|private|tmp|mnt|srv|opt|workspace))(?:\/[\w.@+-]+)+(?![\w.@+\/-])/g;
+// An HTML page also by its name alone, behind file://, on a Windows drive and in folders with any letters.
+const PAGE_PATH_RE=/(?<=^|file:\/\/|[\s"'`(«<[=])(?:[A-Za-z]:[\\/])?(?!\/\/)[^\s"'`<>|()«»[\]:*?=]+\.html?(?![\w-]|\.\w)/gi;
 function fileMatches(text,taken=[]){
-  const files=[...text.matchAll(FILE_PATH_RE)].map(m=>({index:m.index,file:m[0]}));
-  const folders=[...text.matchAll(FOLDER_PATH_RE)].filter(m=>m[0].replace(/^(~|\.\.?)?\//,"").length).map(m=>({index:m.index,file:m[0],folder:true}));
+  const htmls=[...text.matchAll(PAGE_PATH_RE)].map(m=>({index:m.index,file:m[0]}));
+  const inPage=m=>htmls.some(h=>m.index<h.index+h.file.length&&m.index+m[0].length>h.index);
+  const files=[...text.matchAll(FILE_PATH_RE)].filter(m=>!inPage(m)).map(m=>({index:m.index,file:m[0]}));
+  const folders=[...text.matchAll(FOLDER_PATH_RE)].filter(m=>!inPage(m)&&m[0].replace(/^(~|\.\.?)?\//,"").length).map(m=>({index:m.index,file:m[0],folder:true}));
   const bare=[...text.matchAll(BARE_PATH_RE)].map(m=>({index:m.index,file:m[0].replace(/\.+$/,""),folder:"maybe"}));
-  const found=[...files,...folders];
+  const found=[...htmls,...files,...folders];
   for(const m of bare)if(!found.some(f=>m.index<f.index+f.file.length&&m.index+m.file.length>f.index))found.push(m);
   return found.filter(({index,file})=>!taken.some(([a,b])=>index<b&&index+file.length>a)).sort((x,y)=>x.index-y.index);
 }
 // A Markdown file opens in the file viewer instead, where it is read rendered and can be commented on.
 function fileLink(session,path,runs,from,to,folder=false){
-  const read=isMarkdown(path),link=el("a","file-link");link.href="#";
+  const read=isMarkdown(path)||isPage(path),link=el("a","file-link");link.href="#";
   link.title=folder===true?tr("Открыть папку")+" "+path:folder?path:tr(read?"Открыть файл {0}":"Скачать файл {0}",[fileBasename(path)]);
   appendStyledRange(link,runs,from,to);
   link.onclick=event=>{
     event.preventDefault();
     if(folder===true){if(session===active)openRefFolder(path);return}
     if(folder){if(session===active)openScreenPath(path);return}
-    read&&session===active?openScreenFile(path):downloadFile(session,path);
+    openNamedFile(session,path);
   };
   return link;
 }
@@ -463,6 +468,12 @@ async function openScreenPath(path){
   try{await api("/api/files?name="+encodeURIComponent(active)+"&path="+encodeURIComponent(sessionRelative(path)))}
   catch(e){if(e.message!==STALE)downloadFile(active,path);return}
   openRefFolder(path);
+}
+// A file named on the screen, in the terminal or in an answer: a page or Markdown opens here, anything else downloads.
+function openNamedFile(session,path){
+  if(session===active&&isPage(path))openPage(path,session);
+  else if(session===active&&isMarkdown(path))openScreenFile(path);
+  else downloadFile(session,path);
 }
 async function openScreenFile(path){
   if(filesDirty()&&!await confirmAction(tr("Изменения не сохранены. Закрыть без сохранения?"),{confirm:tr("Закрыть без сохранения"),danger:true}))return;

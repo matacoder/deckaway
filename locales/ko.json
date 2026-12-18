@@ -1,6 +1,10 @@
 {
   "name": "한국어",
   "messages": {
+    "Открыть в новой вкладке": "새 탭에서 열기",
+    "Это не HTML-страница": "This is not an HTML page",
+    "Страница не может открыть этот файл": "The page cannot open this file",
+    "Ссылка на страницу устарела. Откройте файл заново.": "The link to this page has expired. Open the file again.",
       "Комментарий к выделенному": "Comment on the selection",
       "Комментарий агенту…": "Comment for the agent…",
       "В поле сообщения": "To the message field",

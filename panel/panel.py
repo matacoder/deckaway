@@ -149,6 +149,7 @@ tunnel_links = tunnel_client.Client(os.path.expanduser('~/.config/cc-panel/tunne
 from integrations import near
 from integrations import agents as cli_agents
 from integrations import pictures
+from integrations import pages
 from integrations import direct
 from integrations import remote_models
 from integrations import usage as usage_limits
@@ -735,6 +736,7 @@ TERMINAL_EPOCH = os.path.expanduser("~/.config/cc-panel/terminal-epoch")
 
 
 def hide_capabilities(text):
+    text = pages.IN_LOG.sub('/h/***', text)
     return near.IN_LOG.sub('/n/***/', CAPABILITY_IN_LOG.sub('/c/***/', text))
 
 
@@ -751,6 +753,12 @@ def revoke_terminal_links():
     from pathlib import Path
     from integrations.relay import private_write
     private_write(Path(TERMINAL_EPOCH), terminal_epoch() + 1)
+
+
+def page_link(deck, place):
+    """The signed address of an HTML file (`integrations/pages.py`), bound to its computer and folder."""
+    site = pages.pack(place["site"])
+    return f"/h/{deck or 'here'}/{terminal_capability(f'page:{deck}:{site}')}/{site}{pages.url_path(place['path'])}"
 
 
 def _capability_signature(identity, expiry):
@@ -3655,6 +3663,15 @@ def file_preview_payload(query):
     return file_errors(lambda: files.read_preview(os.path.expanduser("~"), path, private_roots=file_private_roots()))
 
 
+def page_place(query):
+    path = screen_path(query)
+    return file_errors(lambda: pages.place(os.path.expanduser("~"), path, private_roots=file_private_roots()))
+
+
+def page_file(site, path):
+    return file_errors(lambda: pages.read(os.path.expanduser("~"), site, normalize_fs_path(path), private_roots=file_private_roots()))
+
+
 def download_file(query):
     from integrations import files
     path = screen_path(query)
@@ -4600,6 +4617,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.here()  # A panel listening on every address answers the loopback question itself.
         if ISOLATED_ROUTE.match(self.path):
             return self.proxy_isolated_terminal()  # Authorized by its signed path, not by the cookie.
+        if self.path.startswith('/h/'):
+            return self.serve_page()  # The same: a sandboxed page's own requests carry no cookie.
         if not self.authorized():
             return
         if self.path.startswith('/deck/'):
@@ -4692,6 +4711,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_download(*download_file(parse_qs(parsed.query)))
             except ValueError as error:
                 return self.send_json(400, {"error": str(error)})
+        if parsed.path in ("/api/page_link", "/api/page_place", "/api/page_file"):
+            return self.page_request(parsed.path, parse_qs(parsed.query))
         if parsed.path.startswith("/api/git/"):
             try:
                 return self.send_json(200, git_payload(parsed.path, parse_qs(parsed.query), self.language()))
@@ -5036,6 +5057,67 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError,OSError,RuntimeError) as error:
             self.close_connection = True
             return self.send_json(502, {'error':str(error) if isinstance(error,ValueError) else 'Remote DeckAway is unavailable'})
+
+    def page_request(self, route, query):
+        """page_link: the page asks its gateway; page_place and page_file: the gateway asks the file's computer."""
+        try:
+            if route == '/api/page_place':
+                return self.send_json(200, page_place(query))
+            if route == '/api/page_file':
+                return self.send_page(*page_file(query.get('site', [''])[0], query.get('path', [''])[0]), '')
+            deck = query.get('deck', [''])[0]
+            if not deck:
+                place = page_place(query)
+            else:
+                from integrations.gateway import get_json
+                asked = urlencode({key: query.get(key, [''])[0] for key in ('name', 'path')})
+                status, place = get_json(remote_decks, deck, '/api/page_place?' + asked, timeout=15)
+                if status == 404:
+                    raise ValueError('Обновите DeckAway на этом компьютере')
+                if status != 200 or not all(isinstance(place.get(key), str) for key in ('path', 'site')):
+                    raise ValueError(str(place.get('error') or 'Файл или папка недоступны'))
+            return self.send_json(200, {'url': page_link(deck, place), 'path': place['path']})
+        except ValueError as error:
+            return self.send_json(400, {'error': str(error)})
+        except (OSError, RuntimeError):
+            return self.send_json(502, {'error': 'Remote DeckAway is unavailable'})
+
+    def serve_page(self):
+        match = pages.ROUTE.match(self.path)
+        if not match or self.command != 'GET':
+            return self.send_json(404, {'error': 'Agent Deck route not found'})
+        deck, token, site, path = match.groups()
+        identity = '' if deck == 'here' else deck
+        if not capability_valid(f'page:{identity}:{site}', token):
+            return self.send_json(404, {'error': 'Ссылка на страницу устарела. Откройте файл заново.'})
+        try:
+            folder, wanted = pages.unpack(site), pages.disk_path(path)
+            if identity:
+                status, headers, data = remote_decks.request(identity, 'GET', '/api/page_file?' + urlencode(
+                    {'site': folder, 'path': wanted}), None, self.language())
+                kind = next((v for k, v in headers.items() if k.lower() == 'content-type'), '').split(';', 1)[0]
+                if status != 200 or kind not in pages.TYPES:
+                    return self.send_json(404, {'error': 'Файл или папка недоступны'})
+            else:
+                kind, data = page_file(folder, wanted)
+            return self.send_page(kind, data, f'/h/{deck}/{token}/{site}')
+        except ValueError as error:
+            return self.send_json(404, {'error': str(error)})
+        except (OSError, RuntimeError):
+            return self.send_json(502, {'error': 'Remote DeckAway is unavailable'})
+
+    def send_page(self, kind, data, prefix):
+        # Without a prefix (the gateway asked) the file goes as it is; opened by hand it is still sandboxed.
+        ctype, body, headers = pages.ready(kind, data, prefix) if prefix else (kind, data, {'Content-Security-Policy': pages.SANDBOX})
+        self.send_response(200)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(body)
 
     def proxy_remote_terminal(self, identity, path):
         backend, origin, cookie = remote_decks.terminal_socket(identity,self.language())

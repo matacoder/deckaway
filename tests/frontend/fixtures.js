@@ -75,6 +75,7 @@ const test = base.extend({
       async open({ active = 'tmux', mode = 'screen', width, height } = {}) {
         if (width) await page.setViewportSize({ width, height: height || 844 });
         await page.addInitScript(({ active, mode }) => {
+          if (window !== top) return;  // A sandboxed page inside the panel has no storage.
           if (active !== null && localStorage.getItem('cc.active') === null) localStorage.setItem('cc.active', active);
           for (const key of ['cc.mode.m', 'cc.mode.d']) {
             if (localStorage.getItem(key) === null) localStorage.setItem(key, mode);

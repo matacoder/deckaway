@@ -103,7 +103,7 @@ function openRef(item){
   if(item.kind==="command"&&item.bang&&s?.agent==="claude")actions.push(btn(tr("Выполнить в Claude"),"pri",()=>{$("ref_dlg").close();post("/api/send",{name:s.name,text:"!"+item.value})}));
   if(item.kind==="command"&&!windows)actions.push(btn(tr("Запустить в новом терминале"),"pri",()=>{$("ref_dlg").close();runInTerminal(item.value)}));
   if(item.kind==="path"&&!windows)actions.push(folder?btn(tr("Открыть папку"),"pri",()=>{$("ref_dlg").close();openRefFolder(item.value)})
-    :btn(tr(isMarkdown(item.value)?"Открыть":"Скачать"),"pri",()=>{$("ref_dlg").close();isMarkdown(item.value)?openScreenFile(item.value):downloadFile(active,item.value)}));
+    :btn(tr(isMarkdown(item.value)||isPage(item.value)?"Открыть":"Скачать"),"pri",()=>{$("ref_dlg").close();openNamedFile(active,item.value)}));
   $("ref_actions").replaceChildren(...actions);
   $("ref_dlg").showModal();
 }
@@ -127,7 +127,7 @@ function hookTerminalLinks(w,name,tries=0){
   const open=(path,folder)=>{
     if(name!==active)return;
     if(folder===true)openRefFolder(path);else if(folder)openScreenPath(path);
-    else if(isMarkdown(path))openScreenFile(path);else downloadFile(name,path);
+    else openNamedFile(name,path);
   };
   t.registerLinkProvider({provideLinks(y,callback){
     const line=t.buffer.active.getLine(y-1),text=line?line.translateToString(true):"";
