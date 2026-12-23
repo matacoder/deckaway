@@ -33,7 +33,8 @@ function skillState(row,deck){
   const item=row.on.get(deck);
   if(!item)return "missing";
   if(item.error)return "error";
-  if(row.shared&&skillHash(item)!==row.shared.hash)return "other";
+  // Every agent folder must hold the shared copy: on WSL a Windows profile without it adds an empty hash.
+  if(row.shared&&(item.hashes||[]).some(hash=>hash!==row.shared.hash))return "other";
   return keysMissing(row,deck).length?"nokeys":"same";
 }
 // Key files of the shared copy this computer does not have (the skill there names only files that exist).

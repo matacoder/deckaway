@@ -49,6 +49,16 @@ def linked(path):
     return stat.S_ISLNK(info.st_mode) or bool(getattr(info, 'st_file_attributes', 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
+def set_mode(path, mode):
+    """chmod, except where the file system keeps none: a Windows drive in WSL shows every file as root's and
+    refuses it, and the Windows profile's own permissions apply there."""
+    try:
+        path.chmod(mode)
+    except PermissionError:
+        if path.stat().st_uid == os.geteuid():
+            raise
+
+
 def plain_path(root):
     for folder in (*reversed(root.parents), root):
         if linked(folder) or (folder.exists() and not folder.is_dir()):
@@ -83,9 +93,9 @@ def write(root, name, version, files):
             target = stage / path
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(text, encoding='utf-8')
-            target.chmod(0o755 if path.startswith('scripts/') and path.endswith('.py') else 0o644)
+            set_mode(target, 0o755 if path.startswith('scripts/') and path.endswith('.py') else 0o644)
         (stage / MARKER).write_text(version + '\n')
-        stage.chmod(0o755)
+        set_mode(stage, 0o755)
         old = root / name
         backup = None
         if old.exists() or linked(old):

@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.6.3
+
+- Skills on a WSL computer with Windows agents: a shared skill and its key files are now installed into the Windows profile as well (`C:\Users\<user>\.claude\skills`, `C:\Users\<user>\.config\...`), so Claude Code and Codex in Windows get them; the page lists the Windows agents and shows "≠" while the Windows profile lacks the shared copy. DeckAway's own skills reach the Windows profile again: writing them failed with "Windows skill setup could not be completed: PermissionError", because the Windows drive in WSL refuses changing a file's mode; that drive's own Windows permissions apply instead.
+
 ## 2.6.2
 
 - Skills page: a shared skill's key files are named as shared. Its row says "Shared, with keys" and where their copy lives (the gateway and its backups, then every computer the skill is installed on); sharing a skill with key files and installing it with them each ask first, naming the files. A computer that has the shared skill but not its key file shows "✓ no keys" and is offered the install.

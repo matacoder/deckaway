@@ -105,7 +105,27 @@ def settings_target(home, relative, existing=False):
     return path
 
 
-def installed(home):
+def installed_everywhere(homes):
+    """The skills of every home this computer's agents use (on WSL also the Windows profile), as one list.
+    A home whose agents lack a skill adds an empty hash, so the page offers the install; a key file counts only
+    where every home with the skill has it."""
+    lists = [{item['name']: item for item in installed(home, label)} for home, label in homes if roots(home)]
+    merged = {}
+    for name in sorted({name for items in lists for name in items}):
+        found = [items[name] for items in lists if name in items]
+        item = dict(found[0], agents=[a for each in found for a in each['agents']],
+                    hashes=[h for each in found for h in each['hashes']])
+        if not item['bundled']:
+            item['hashes'] += [''] * (len(lists) - len(found))
+            item['settings'] = sorted(set.intersection(*(set(each.get('settings') or ()) for each in found)))
+            errors = [each['error'] for each in found if each.get('error')]
+            if errors:
+                item['error'] = errors[0]
+        merged[name] = item
+    return sorted(merged.values(), key=lambda item: (item['bundled'], item['name'].lower()))
+
+
+def installed(home, label=''):
     """This computer's skills by name: which agents have one, its hash per agent, where it came from."""
     result = {}
     for root in roots(home):
@@ -116,7 +136,7 @@ def installed(home):
                 continue
             item = result.setdefault(folder.name, {'name': folder.name, 'agents': [], 'hashes': [],
                                                    'bundled': skills.ours(folder)})
-            item['agents'].append(agent_of(root))
+            item['agents'].append(label + agent_of(root))
             if item['bundled']:
                 continue
             try:
@@ -170,9 +190,9 @@ def write_folder(home, root, name, files):
             target = stage / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(base64.b64decode(entry['b64']))
-            target.chmod(0o755 if entry.get('x') else 0o644)
+            skills.set_mode(target, 0o755 if entry.get('x') else 0o644)
         (stage / SHARED_MARKER).write_text(digest(files) + '\n')
-        stage.chmod(0o755)
+        skills.set_mode(stage, 0o755)
         old = root / name
         if skills.ours(old):
             raise ValueError(f'{name}: эту папку ставит DeckAway')

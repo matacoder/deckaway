@@ -1,7 +1,9 @@
 import json
+import os
 import stat
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -59,6 +61,38 @@ class SkillShareTests(unittest.TestCase):
         self.assertEqual(trashed, ['SKILL.md', 'env'])
         self.assertEqual(skill_share.installed(self.b)[0]['hashes'], [entry['hash']])
 
+    def test_a_windows_profile_without_the_skill_or_its_keys_is_shown_as_such(self):
+        windows = Path(self.dir.name, 'windows')
+        (windows / '.claude').mkdir(parents=True)
+        [item] = skill_share.installed_everywhere([(self.a, ''), (windows, 'Windows ')])
+        self.assertEqual(item['hashes'][1:], [''])
+        make_skill(windows)
+        [item] = skill_share.installed_everywhere([(self.a, ''), (windows, 'Windows ')])
+        self.assertEqual(item['agents'], ['Claude', 'Windows Claude'])
+        self.assertEqual(len(set(item['hashes'])), 1)
+        self.assertEqual(item['settings'], [])
+        self.assertEqual(skill_share.installed_everywhere([(self.a, ''), (Path(self.dir.name, 'none'), 'Windows ')]),
+                         skill_share.installed(self.a))
+
+    def test_a_skill_is_written_where_files_cannot_change_mode(self):
+        """A Windows drive in WSL shows every file as root's and refuses chmod; the skill still lands."""
+        entry = json.loads(json.dumps(skill_share.take(self.a, 'beszel')))
+        real_chmod, real_stat = Path.chmod, Path.stat
+
+        def chmod(path, mode, **kwargs):
+            raise PermissionError(1, 'Operation not permitted')
+
+        def stat_as_root(path, **kwargs):
+            info = real_stat(path, **kwargs)
+            return os.stat_result((info.st_mode, info.st_ino, info.st_dev, info.st_nlink, 0, 0, *info[6:10]))
+        with mock.patch.object(Path, 'chmod', chmod), mock.patch.object(Path, 'stat', stat_as_root):
+            result = skill_share.put(self.b, 'beszel', entry)
+        self.assertEqual(result['settings'], ['.config/beszel/env'])
+        self.assertTrue((self.b / '.claude/skills/beszel/SKILL.md').is_file())
+        with mock.patch.object(Path, 'chmod', chmod), self.assertRaises(PermissionError):
+            skill_share.put(self.b, 'beszel', entry)
+        self.assertIs(Path.chmod, real_chmod)
+
     def test_paths_outside_the_skill_or_deckaway_settings_are_refused(self):
         entry = skill_share.take(self.a, 'beszel')
         for bad in ('../x', '/etc/passwd', 'a/../../x'):
@@ -115,6 +149,17 @@ class GatewayTests(PanelCase):
         self.assertEqual(done[deck]['agents'], ['Claude'])
         self.assertTrue((self.remote / '.claude/skills/beszel/SKILL.md').is_file())
         self.assertEqual(self.calls, [(deck, '/api/skill_put')])
+
+    def test_a_wsl_computer_puts_the_skill_and_its_keys_into_the_windows_profile_too(self):
+        windows = Path(self.home, 'windows')
+        (windows / '.claude').mkdir(parents=True)
+        entry = skill_share.take(self.home, 'beszel')
+        entry['settings'] = {'.config/beszel/env': 'S0VZPTEK'}
+        with mock.patch.object(self.panel, 'windows_skill_context', return_value=(None, str(windows), {})):
+            done = self.panel.skill_put({'name': 'beszel', 'entry': json.loads(json.dumps(entry))})
+        self.assertEqual(done, {'agents': ['Claude', 'Windows Claude'], 'settings': ['.config/beszel/env']})
+        self.assertEqual((windows / '.config/beszel/env').read_text(), 'KEY=1\n')
+        self.assertTrue((windows / '.claude/skills/beszel/SKILL.md').is_file())
 
     def test_a_secret_is_copied_to_the_computers_chosen(self):
         self.panel.vault_service().set('TOKEN', 'v')

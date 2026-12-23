@@ -1790,9 +1790,31 @@ def skill_take(d):
     return skill_share.take(skill_home(), d.get("name"))
 
 
+def skill_homes():
+    """This computer's home and, on WSL, the Windows profile its Windows agents read skills and keys from."""
+    homes = [(skill_home(), "")]
+    if not NATIVE_WINDOWS:
+        try:
+            _, home, _ = windows_skill_context()
+        except (ImportError, OSError, ValueError):
+            home = None
+        if home:
+            from pathlib import Path
+            homes.append((Path(home), "Windows "))
+    return homes
+
+
 def skill_put(d):
+    """The shared skill with its key files into every home here, so Windows agents on WSL get them too."""
     from integrations import skill_share
-    return skill_share.put(skill_home(), d.get("name"), d.get("entry"))
+    done = {"agents": [], "settings": []}
+    for home, label in skill_homes():
+        if not skill_share.roots(home) and label:
+            continue
+        result = skill_share.put(home, d.get("name"), d.get("entry"))
+        done["agents"] += [label + agent for agent in result["agents"]]
+        done["settings"] += [path for path in result["settings"] if path not in done["settings"]]
+    return done
 
 
 def skills_share(d):
@@ -4688,7 +4710,7 @@ class Handler(BaseHTTPRequestHandler):
             from integrations import skill_share
             try:
                 if parsed.path == "/api/skills":
-                    return self.send_json(200, {"skills": skill_share.installed(skill_home())})
+                    return self.send_json(200, {"skills": skill_share.installed_everywhere(skill_homes())})
                 return self.send_json(200, {"skills": skill_store().list()})
             except (ValueError, OSError) as error:
                 return self.send_json(400, {"error": f"Не удалось прочитать скиллы: {type(error).__name__}"})

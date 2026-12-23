@@ -54,6 +54,15 @@ test('a computer with the shared skill but without its key file is marked and of
   await expect(card.getByRole('button',{name:'Поставить на все'})).toBeVisible();
 });
 
+test('a computer whose Windows profile lacks the shared skill is offered the install',async({app,page})=>{
+  await twoComputers(app,page);
+  await page.route('**/api/skills_shared',r=>r.fulfill({json:{skills:[{name:'beszel',hash:'h1',description:'Watch servers',settings:['.config/beszel/env'],from:'uk',updated:1}]}}));
+  await page.route('**/deck/'+DECK+'/api/skills',r=>r.fulfill({json:{skills:[{...BESZEL,hashes:['h1','']}]}}));
+  await app.open({width:390,height:844});
+  await page.evaluate(()=>openSettings('agents'));
+  await expect(page.locator('[data-card=skills] .skill-chip')).toHaveText(['Общий, с ключами','test-server ✓','Mac ≠']);
+});
+
 test('a secret on one computer is copied to the computers that lack it',async({app,page})=>{
   app.vault=['TOKEN'];
   const calls=await twoComputers(app,page);
