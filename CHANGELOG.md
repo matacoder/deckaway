@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.6.4
+
+- The sidebar keeps the selected computer's country flag next to the computer selector; a sidebar narrower than 300 px used to hide it, so a connected computer looked as if it did not know where it is. Only a sidebar under 200 px drops it now.
+
 ## 2.6.3
 
 - Skills on a WSL computer with Windows agents: a shared skill and its key files are now installed into the Windows profile as well (`C:\Users\<user>\.claude\skills`, `C:\Users\<user>\.config\...`), so Claude Code and Codex in Windows get them; the page lists the Windows agents and shows "≠" while the Windows profile lacks the shared copy. DeckAway's own skills reach the Windows profile again: writing them failed with "Windows skill setup could not be completed: PermissionError", because the Windows drive in WSL refuses changing a file's mode; that drive's own Windows permissions apply instead.

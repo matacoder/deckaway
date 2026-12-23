@@ -83,9 +83,9 @@ aside{position:relative;width:min(var(--side-w,248px),40vw);flex:none;background
 #srv .deck-count{margin-left:0}
 /* With computers connected the selector already names this one. */
 .srv-row:has(.deck-switch:not([hidden])) :is(.hn,.deck-count){display:none}.srv-row:has(.deck-switch:not([hidden])) #srv{flex:none}
-/* A narrow sidebar or phone drawer: the computer's name in the selector matters more than its flag. */
+/* Only a very narrow sidebar drops the flag: the selector shrinks first, its country stays visible. */
 .srv-row{container-type:inline-size}
-@container (max-width:300px){.srv-row:has(.deck-switch:not([hidden])) #srv{display:none}.deck-switch{margin-left:0}}
+@container (max-width:200px){.srv-row:has(.deck-switch:not([hidden])) #srv{display:none}.deck-switch{margin-left:0}}
 .side-top{display:flex;gap:6px;padding:8px 8px 0}.side-top[hidden]{display:none}
 .search{flex:1;min-width:0;background:var(--bg);border:1px solid var(--bd);border-radius:var(--r-sm);color:var(--fg);padding:6px 9px;outline:none}
 .search:focus{border-color:var(--acc)}
