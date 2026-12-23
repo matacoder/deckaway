@@ -868,6 +868,8 @@ body.resizing iframe{pointer-events:none}
 .skill-chip{font:inherit;font-size:12px;line-height:1.4;padding:3px 10px;min-height:0;border-radius:var(--r-xl);border:1px solid var(--bd);color:var(--mut);background:transparent}
 .skill-chip.same{color:var(--ok);border-color:currentColor}
 .skill-chip.other{color:var(--warn)}
+.skill-chip.nokeys{color:var(--warn)}
+.skill-keys{margin:0;font-size:13px;color:var(--warn)}
 button.skill-chip{cursor:pointer}
 .vault-add button{margin-top:10px}
 .dec-field textarea{flex:1;min-width:0;min-height:var(--tap);resize:none;padding:10px;border:1px solid var(--bd);border-radius:var(--r);background:var(--bg);color:var(--fg);font-size:16px;line-height:1.4;font-family:inherit}

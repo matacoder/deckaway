@@ -882,6 +882,8 @@ body.resizing iframe{pointer-events:none}
 .skill-chip{font:inherit;font-size:12px;line-height:1.4;padding:3px 10px;min-height:0;border-radius:var(--r-xl);border:1px solid var(--bd);color:var(--mut);background:transparent}
 .skill-chip.same{color:var(--ok);border-color:currentColor}
 .skill-chip.other{color:var(--warn)}
+.skill-chip.nokeys{color:var(--warn)}
+.skill-keys{margin:0;font-size:13px;color:var(--warn)}
 button.skill-chip{cursor:pointer}
 .vault-add button{margin-top:10px}
 .dec-field textarea{flex:1;min-width:0;min-height:var(--tap);resize:none;padding:10px;border:1px solid var(--bd);border-radius:var(--r);background:var(--bg);color:var(--fg);font-size:16px;line-height:1.4;font-family:inherit}
@@ -5066,8 +5068,15 @@ function skillState(row,deck){
   const item=row.on.get(deck);
   if(!item)return "missing";
   if(item.error)return "error";
-  return !row.shared||skillHash(item)===row.shared.hash?"same":"other";
+  if(row.shared&&skillHash(item)!==row.shared.hash)return "other";
+  return keysMissing(row,deck).length?"nokeys":"same";
 }
+// Key files of the shared copy this computer does not have (the skill there names only files that exist).
+function keysMissing(row,deck){
+  const have=new Set(row.on.get(deck)?.settings||[]);
+  return (row.shared?.settings||[]).filter(path=>!have.has(path));
+}
+const keyList=row=>row.settings.map(p=>"~/"+p).join(", ");
 
 function renderSkills(){
   const list=$("skills_list"),rows=skillRows();
@@ -5079,17 +5088,21 @@ function renderSkills(){
 
 function skillRow(row){
   const where=el("div","skill-where");
-  where.append(el("span","skill-chip "+(row.shared?"same":"missing"),row.shared?tr("Общий"):tr("Не общий")));
+  const keys=row.settings.length>0;
+  where.append(el("span","skill-chip "+(row.shared?"same":"missing"),
+    row.shared?(keys?tr("Общий, с ключами"):tr("Общий")):tr("Не общий")));
   for(const [deck,items] of skillsView.decks){
     if(items===null)continue;
-    const state=skillState(row,deck),mark={same:"✓",other:"≠",missing:"—",error:"!"}[state];
+    const state=skillState(row,deck),mark={same:"✓",nokeys:tr("✓ без ключей"),other:"≠",missing:"—",error:"!"}[state];
     const chip=el(row.shared&&state!=="same"?"button":"span","skill-chip "+state,`${deckLabel(deck)} ${mark}`);
     if(chip.tagName==="BUTTON"){chip.type="button";chip.title=tr("Поставить общий на {0}",[deckLabel(deck)]);chip.onclick=()=>installSkill(row,[deck])}
     else if(state==="error")chip.title=row.on.get(deck).error;
     where.append(chip);
   }
   const box=el("div","skill-row",el("div","skill-head",el("code","",row.name),el("span","hint",row.description)),where);
-  if(row.settings.length)box.append(el("p","hint",tr("Файлы с ключами: {0}",[row.settings.map(p=>"~/"+p).join(", ")])));
+  if(keys)box.append(row.shared
+    ?el("p","skill-keys",tr("Ключи тоже общие: {0}. Их копия лежит на этом сервере и в его бэкапах и записывается на каждый компьютер, куда ставится скилл.",[keyList(row)]))
+    :el("p","hint",tr("Файлы с ключами: {0}. Если сделать скилл общим, они станут общими вместе с ним.",[keyList(row)])));
   box.append(skillButtons(row));
   return box;
 }
@@ -5112,7 +5125,11 @@ async function skillAction(run){
   try{await run()}catch(e){if(e.message!==STALE)toast(e.message)}
   finally{skillsView.busy=false;loadSkills()}
 }
-function shareSkill(row,deck){
+async function shareSkill(row,deck){
+  const item=row.on.get(deck),keys=(item.settings||[]).map(p=>"~/"+p).join(", ");
+  if(keys&&!await confirmAction(tr("Сделать {0} общим вместе с ключами?",[row.name]),{
+    text:tr("Файлы {0} копируются на этот сервер и в его бэкапы, а при установке на другой компьютер записываются туда. Любой агент там сможет ими пользоваться.",[keys]),
+    confirm:tr("Сделать общим")}))return;
   return skillAction(async()=>{
     await gatewayApi("/api/skills_share",{deck,name:row.name,from:deckLabel(deck)});
     toast(tr("Скилл {0} теперь общий",[row.name]),"success");
@@ -5121,6 +5138,9 @@ function shareSkill(row,deck){
 async function installSkill(row,decks){
   const replaced=decks.filter(deck=>skillState(row,deck)==="other").map(deckLabel);
   const text=tr("Скилл ставится всем агентам на компьютере вместе с файлами ключей. Заменённое уходит в ~/.config/cc-panel/skill-trash, ничего не удаляется.");
+  const keys=row.shared.settings||[];
+  if(keys.length&&!replaced.length&&!await confirmAction(tr("Поставить {0} с ключами на {1}?",[row.name,decks.map(deckLabel).join(", ")]),
+    {text:tr("Вместе со скиллом туда записываются {0}. Любой агент на этом компьютере сможет ими пользоваться.",[keyList(row)]),confirm:tr("Поставить")}))return;
   if(replaced.length&&!await confirmAction(tr("Заменить {0} на {1}?",[row.name,replaced.join(", ")]),{text,confirm:tr("Заменить")}))return;
   return skillAction(async()=>{
     const {done}=await gatewayApi("/api/skills_install",{name:row.name,decks});

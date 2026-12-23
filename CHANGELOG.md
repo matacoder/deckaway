@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.6.2
+
+- Skills page: a shared skill's key files are named as shared. Its row says "Shared, with keys" and where their copy lives (the gateway and its backups, then every computer the skill is installed on); sharing a skill with key files and installing it with them each ask first, naming the files. A computer that has the shared skill but not its key file shows "✓ no keys" and is offered the install.
+
 ## 2.6.1
 
 - Windows local models: an agent no longer loses about ten seconds on every request. Before each one DeckAway proves that the model's own program listens on its port; that looked through all Windows processes, two or three times, and held up other agents' requests meanwhile. It now looks at the one listening process, once, on every engine.

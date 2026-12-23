@@ -29,12 +29,29 @@ test('a skill is shared from one computer and installed on another with its key 
   await expect(card.locator('.skill-row code')).toHaveText(['beszel']);
   await expect(card).toContainText('~/.config/beszel/env');
   await expect(card.locator('.skill-chip')).toHaveText(['Не общий','test-server ✓','Mac —']);
+  await expect(card).toContainText('станут общими вместе с ним');
   await card.getByRole('button',{name:/Сделать общим/}).click();
+  await expect(page.locator('#confirm_dlg')).toContainText('вместе с ключами');
+  await page.locator('#confirm_ok').click();
   await expect.poll(()=>calls.map(c=>c.path)).toEqual(['/api/skills_share']);
-  await expect(card.locator('.skill-chip').first()).toHaveText('Общий');
+  await expect(card.locator('.skill-chip').first()).toHaveText('Общий, с ключами');
+  await expect(card.locator('.skill-keys')).toContainText('Ключи тоже общие: ~/.config/beszel/env');
   if(process.env.SHOT_DIR)await card.screenshot({path:process.env.SHOT_DIR+'/skills-card.png'});
   await card.getByRole('button',{name:'Mac —'}).click();
+  await expect(page.locator('#confirm_dlg')).toContainText('~/.config/beszel/env');
+  await page.locator('#confirm_ok').click();
   await expect.poll(()=>calls.at(-1)).toEqual({path:'/api/skills_install',body:{name:'beszel',decks:[DECK]}});
+});
+
+test('a computer with the shared skill but without its key file is marked and offered the install',async({app,page})=>{
+  await twoComputers(app,page);
+  await page.route('**/api/skills_shared',r=>r.fulfill({json:{skills:[{name:'beszel',hash:'h1',description:'Watch servers',settings:['.config/beszel/env'],from:'uk',updated:1}]}}));
+  await page.route('**/deck/'+DECK+'/api/skills',r=>r.fulfill({json:{skills:[{...BESZEL,settings:[]}]}}));
+  await app.open({width:390,height:844});
+  await page.evaluate(()=>openSettings('agents'));
+  const card=page.locator('[data-card=skills]');
+  await expect(card.locator('.skill-chip')).toHaveText(['Общий, с ключами','test-server ✓','Mac ✓ без ключей']);
+  await expect(card.getByRole('button',{name:'Поставить на все'})).toBeVisible();
 });
 
 test('a secret on one computer is copied to the computers that lack it',async({app,page})=>{
