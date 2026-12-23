@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DeckAway — ИИ-агенты работают, вы отвечаете им с телефона</title>
+<meta name="description" content="DeckAway — бесплатная панель на вашем компьютере для Claude Code, Codex, Antigravity, Cursor и других агентов: отвечайте на вопросы агентов с телефона, смотрите, что они сделали, все компьютеры в одном списке.">
+<meta name="theme-color" content="#fafaf8">
+<link rel="icon" type="image/png" href="/icon-192.png">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:title" content="DeckAway — ИИ-агенты работают, вы отвечаете им с телефона">
+<meta property="og:description" content="Панель на вашем компьютере для Claude Code, Codex и других агентов. Одна команда, без облака и без аккаунта.">
+<meta property="og:image" content="https://deckaway.mtkv.ru/shots/desktop.png">
+<script>
+// Applies the saved theme before paint; without a saved choice the system setting wins.
+(() => {
+  const root = document.documentElement, mq = matchMedia('(prefers-color-scheme: dark)');
+  const saved = () => { try { return localStorage.getItem('deckaway-site-theme'); } catch (_) { return null; } };
+  const apply = t => {
+    root.dataset.theme = t;
+    document.querySelector('meta[name="theme-color"]').setAttribute('content', t === 'dark' ? '#0d0e11' : '#fafaf8');
+  };
+  window.siteTheme = { apply, saved };
+  apply(saved() || (mq.matches ? 'dark' : 'light'));
+  mq.addEventListener('change', e => { if (!saved()) apply(e.matches ? 'dark' : 'light'); });
+})();
+</script>
+<style>
+
+:root{
+  --bg:#fafaf8;
+  --surface:#ffffff;
+  --subtle:#f3f2ee;
+  --ink:#141518;
+  --muted:#5c606b;
+  --line:#e5e4df;
+  --line-strong:#d3d1c9;
+  --accent:#1d4ed8;
+  --accent-hover:#1e40af;
+  --link:#1d4ed8;
+  --accent-tint:rgba(29,78,216,.08);
+  --ok:#15803d;
+  --ok-tint:rgba(21,128,61,.10);
+  --warn:#b45309;
+  --warn-tint:rgba(180,83,9,.10);
+  --code-bg:#111318;
+  --code-fg:#e6e8ee;
+  --r:14px;
+}
+:root[data-theme="dark"]{
+    --bg:#0d0e11;
+    --surface:#14161b;
+    --subtle:#1a1d24;
+    --ink:#f2f3f5;
+    --muted:#9aa0ad;
+    --line:#252832;
+    --line-strong:#353947;
+    --accent:#2563eb;
+    --accent-hover:#3b82f6;
+    --link:#60a5fa;
+    --accent-tint:rgba(37,99,235,.16);
+    --ok:#4ade80;
+    --ok-tint:rgba(74,222,128,.12);
+    --warn:#fbbf24;
+    --warn-tint:rgba(251,191,36,.12);
+    --code-bg:#090a0d;
+    --code-fg:#e6e8ee;
+  }
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0d0e11;
+    --surface:#14161b;
+    --subtle:#1a1d24;
+    --ink:#f2f3f5;
+    --muted:#9aa0ad;
+    --line:#252832;
+    --line-strong:#353947;
+    --accent:#2563eb;
+    --accent-hover:#3b82f6;
+    --link:#60a5fa;
+    --accent-tint:rgba(37,99,235,.16);
+    --ok:#4ade80;
+    --ok-tint:rgba(74,222,128,.12);
+    --warn:#fbbf24;
+    --warn-tint:rgba(251,191,36,.12);
+    --code-bg:#090a0d;
+    --code-fg:#e6e8ee;
+  }
+}
+:root{color-scheme:light}
+:root[data-theme="dark"]{color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI","SF Pro Text",Inter,Roboto,system-ui,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+a{color:var(--link);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:1120px;margin:0 auto;padding:0 24px}
+
+/* Header */
+nav{
+  position:sticky;top:0;z-index:20;
+  background:color-mix(in srgb,var(--bg) 88%,transparent);
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--line);
+}
+nav .wrap{display:flex;align-items:center;gap:24px;height:60px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;color:var(--ink);letter-spacing:-.01em}
+.brand:hover{text-decoration:none}
+.brand img{width:26px;height:26px;border-radius:6px}
+.nav-links{display:flex;gap:22px;margin-left:auto;font-size:14px}
+.nav-links a{color:var(--muted);font-weight:500}
+.nav-links a:hover{color:var(--ink);text-decoration:none}
+.nav-cta{
+  padding:7px 14px;border-radius:8px;background:var(--ink);color:var(--bg);
+  font-size:13px;font-weight:600;white-space:nowrap;
+}
+.nav-cta:hover{opacity:.88;text-decoration:none}
+.theme-toggle{flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:10px;border:1px solid var(--line);
+  background:var(--surface);color:var(--muted);cursor:pointer;padding:0}
+.theme-toggle:hover{color:var(--ink);border-color:var(--line-strong)}
+.theme-toggle svg{width:18px;height:18px}
+.theme-toggle .moon{display:none}
+:root[data-theme="dark"] .theme-toggle .sun{display:none}
+:root[data-theme="dark"] .theme-toggle .moon{display:block}
+
+/* Asymmetric editorial Hero */
+.hero{padding:64px 0 56px;border-bottom:1px solid var(--line)}
+.hero-grid{display:grid;grid-template-columns:minmax(0,1.02fr) minmax(0,1.15fr);gap:48px;align-items:center}
+.ver-chip{
+  display:inline-flex;align-items:center;gap:8px;
+  font-size:13px;font-weight:500;color:var(--muted);
+  padding:5px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface);
+  margin-bottom:20px;
+}
+.ver-dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
+h1{
+  margin:0 0 18px;
+  font-size:clamp(32px,4.2vw,48px);
+  line-height:1.1;
+  letter-spacing:-.03em;
+  font-weight:700;
+}
+.lead{margin:0 0 28px;font-size:18px;line-height:1.55;color:var(--muted);max-width:520px}
+.hero-actions{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.btn{
+  display:inline-flex;align-items:center;gap:9px;
+  padding:13px 22px;border-radius:10px;font-size:15px;font-weight:600;
+  border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);
+  cursor:pointer;transition:background .15s ease,border-color .15s ease;
+}
+.btn:hover{text-decoration:none;border-color:var(--ink)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover);color:#fff}
+.btn svg{width:18px;height:18px;flex:none}
+.hero-meta{margin-top:16px;font-size:13.5px;color:var(--muted);display:flex;gap:16px;flex-wrap:wrap}
+
+/* Interactive real app screenshot stage */
+.stage{
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:16px;
+  overflow:hidden;
+  box-shadow:0 20px 50px rgba(0,0,0,.09);
+}
+.stage-bar{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  padding:10px 14px;border-bottom:1px solid var(--line);background:var(--subtle);
+  flex-wrap:wrap;
+}
+.dots{display:flex;gap:6px}
+.dots i{width:10px;height:10px;border-radius:50%;background:var(--line-strong);display:block}
+.shot-tabs{display:flex;gap:4px;flex-wrap:wrap}
+.shot-tab{
+  border:1px solid transparent;background:transparent;color:var(--muted);
+  font:600 12.5px/1 inherit;padding:6px 11px;border-radius:7px;cursor:pointer;
+}
+.shot-tab:hover{color:var(--ink)}
+.shot-tab.active{background:var(--surface);color:var(--ink);border-color:var(--line)}
+.stage-img-wrap{position:relative;background:var(--subtle);cursor:zoom-in}
+.stage-img-wrap img{display:block;width:100%;height:auto;aspect-ratio:1280/920;object-fit:cover;object-position:top}
+.stage-cap{
+  padding:11px 16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);
+  display:flex;justify-content:space-between;gap:12px;align-items:center;
+}
+.stage-cap button{
+  border:none;background:none;color:var(--accent);font:600 12.5px/1 inherit;cursor:pointer;padding:4px 0;white-space:nowrap;
+}
+
+/* Metrics / facts strip */
+.facts{border-bottom:1px solid var(--line);background:var(--surface)}
+.facts-grid{display:grid;grid-template-columns:repeat(4,1fr)}
+.fact{padding:24px 22px;border-right:1px solid var(--line)}
+.fact:last-child{border-right:none}
+.fact b{display:block;font-size:20px;letter-spacing:-.02em;margin-bottom:4px}
+.fact span{font-size:13.5px;color:var(--muted);display:block;line-height:1.45}
+
+/* Generic editorial sections */
+section{padding:68px 0;border-bottom:1px solid var(--line)}
+section.alt{background:var(--surface)}
+.sec-head{max-width:680px;margin-bottom:36px}
+.kicker{font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:8px}
+h2{margin:0 0 10px;font-size:clamp(26px,3.2vw,34px);letter-spacing:-.025em;line-height:1.15}
+.sec-head p{margin:0;color:var(--muted);font-size:16.5px}
+
+/* Step-by-step gentle install timeline */
+.timeline{display:grid;grid-template-columns:1fr;border-top:1px solid var(--line)}
+.t-row{
+  display:grid;grid-template-columns:72px minmax(0,260px) minmax(0,1fr);gap:20px;
+  padding:22px 0;border-bottom:1px solid var(--line);align-items:baseline;
+}
+.t-num{font-family:ui-monospace,"SF Mono",Consolas,monospace;font-size:13px;font-weight:700;color:var(--muted)}
+.t-title{font-size:16.5px;font-weight:600}
+.t-desc{font-size:15px;color:var(--muted)}
+.t-desc b{color:var(--ink);font-weight:600}
+code,pre{font:13.5px/1.5 ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+code{background:var(--subtle);padding:2px 6px;border-radius:5px;color:var(--ink);border:1px solid var(--line)}
+pre{background:var(--code-bg);color:var(--code-fg);padding:16px 18px;border-radius:10px;overflow:auto;margin:12px 0 0;white-space:pre-wrap;word-break:break-word}
+
+/* Visual gallery of 3 screens */
+.gallery{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:34px}
+.shot-card{
+  background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;
+  cursor:zoom-in;transition:border-color .15s ease,transform .15s ease;
+}
+.shot-card:hover{border-color:var(--line-strong);transform:translateY(-2px)}
+.shot-card img{display:block;width:100%;aspect-ratio:1280/860;object-fit:cover;object-position:top;border-bottom:1px solid var(--line)}
+.shot-card .cap{padding:14px 16px}
+.shot-card .cap b{display:block;font-size:14.5px;margin-bottom:4px}
+.shot-card .cap span{font-size:13px;color:var(--muted);display:block;line-height:1.45}
+
+/* Drivers comparison */
+.two-col{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.card{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:26px;
+}
+section.alt .card{background:var(--bg)}
+.pill{
+  display:inline-flex;align-items:center;gap:6px;
+  font-size:12px;font-weight:700;padding:4px 10px;border-radius:999px;margin-bottom:12px;
+}
+.pill.ok{background:var(--ok-tint);color:var(--ok)}
+.pill.warn{background:var(--warn-tint);color:var(--warn)}
+.card h3{margin:0 0 8px;font-size:19px;letter-spacing:-.01em}
+.card p{margin:0 0 12px;color:var(--muted);font-size:15px}
+.card p b{color:var(--ink)}
+.links-row{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;font-weight:600;margin-top:14px}
+
+/* Single clear download box */
+.dl-box{
+  display:grid;grid-template-columns:minmax(0,1fr) auto;gap:24px;align-items:center;
+  background:var(--surface);border:1px solid var(--line-strong);border-radius:16px;padding:28px 30px;
+}
+.dl-box h3{margin:0 0 6px;font-size:21px;letter-spacing:-.015em}
+.dl-box p{margin:0;color:var(--muted);font-size:15px}
+.dl-right{display:flex;flex-direction:column;align-items:flex-end;gap:8px}
+.dl-subrow{
+  display:flex;gap:18px;flex-wrap:wrap;margin-top:16px;font-size:13.5px;color:var(--muted);align-items:center;
+}
+.rel-notes{
+  margin-top:18px;background:var(--surface);border:1px solid var(--line);border-radius:12px;
+  padding:18px 22px;display:none;
+}
+.rel-notes.show{display:block}
+.rel-notes h4{margin:0 0 10px;font-size:15px;display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.rel-notes ul{margin:0;padding-left:18px;color:var(--muted);font-size:14px}
+.rel-notes li{margin:4px 0}
+
+/* Clean engineering table for why it's stable */
+.spec-list{display:grid;grid-template-columns:repeat(2,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--r);overflow:hidden}
+.spec-item{background:var(--surface);padding:24px 26px}
+.spec-item h3{margin:0 0 6px;font-size:16px}
+.spec-item p{margin:0;color:var(--muted);font-size:14.5px}
+
+/* FAQ & collapsible admin */
+details{
+  background:var(--surface);border:1px solid var(--line);border-radius:12px;
+  padding:16px 20px;margin:10px 0;
+}
+summary{
+  cursor:pointer;font-weight:600;font-size:15.5px;list-style:none;
+  display:flex;justify-content:space-between;align-items:center;gap:12px;
+}
+summary::-webkit-details-marker{display:none}
+summary:after{content:"+";color:var(--muted);font-size:20px;font-weight:400;line-height:1}
+details[open] summary:after{content:"–"}
+details p{margin:10px 0 0;color:var(--muted);font-size:14.5px}
+
+/* About Denis & MTKV */
+.about{display:grid;grid-template-columns:180px minmax(0,1fr);gap:40px;align-items:start;max-width:880px}
+.about img{width:180px;height:180px;border-radius:50%;object-fit:cover;border:1px solid var(--line)}
+.about h2{margin-bottom:14px}
+.about .lead2{color:var(--ink);font-size:18px;margin:0 0 14px}
+.about p{color:var(--muted);margin:0 0 12px;font-size:15.5px}
+.brand-name{font-weight:600;letter-spacing:.03em;color:var(--ink)}
+.signature{display:inline-flex;align-items:center;gap:6px;margin-top:6px;font-weight:600;font-size:15px}
+
+/* Footer */
+footer{padding:28px 0 44px;color:var(--muted);font-size:13.5px}
+footer .wrap{display:flex;gap:20px;flex-wrap:wrap;justify-content:space-between;align-items:center}
+.credit{display:inline-flex;align-items:center;gap:9px}
+.credit a{display:inline-flex;align-items:center;gap:8px;color:var(--ink);font-weight:600}
+.credit img{width:20px;height:20px;border-radius:4px}
+
+/* Lightbox */
+.lightbox{
+  position:fixed;inset:0;z-index:100;background:rgba(10,12,18,.86);
+  display:none;align-items:center;justify-content:center;padding:24px;cursor:zoom-out;
+}
+.lightbox.open{display:flex}
+.lightbox img{max-width:96vw;max-height:90vh;border-radius:12px;border:1px solid rgba(255,255,255,.15);box-shadow:0 24px 64px rgba(0,0,0,.6)}
+
+@media (max-width:960px){
+  .hero-grid{grid-template-columns:1fr;gap:32px}
+  .facts-grid{grid-template-columns:repeat(2,1fr)}
+  .fact:nth-child(2){border-right:none}
+  .fact:nth-child(1),.fact:nth-child(2){border-bottom:1px solid var(--line)}
+  .gallery{grid-template-columns:1fr}
+  .two-col,.spec-list{grid-template-columns:1fr}
+  .dl-box{grid-template-columns:1fr}
+  .dl-right{align-items:flex-start}
+}
+@media (max-width:740px){
+  .nav-links{display:none}
+  .theme-toggle{margin-left:auto}
+  .t-row{grid-template-columns:46px minmax(0,1fr);gap:8px 14px}
+  .t-desc{grid-column:2}
+  .about{grid-template-columns:1fr;gap:20px}
+  .about img{width:132px;height:132px}
+}
+
+/* DeckAway additions */
+.phones{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:34px}
+.phone-card{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;cursor:zoom-in;transition:border-color .15s ease,transform .15s ease}
+.phone-card:hover{border-color:var(--line-strong);transform:translateY(-2px)}
+.phone-card img{display:block;width:100%;aspect-ratio:1170/1500;object-fit:cover;object-position:top;border-bottom:1px solid var(--line);background:#1c1c1e}
+.phone-card .cap{padding:14px 16px}
+.phone-card .cap b{display:block;font-size:14.5px;margin-bottom:4px}
+.phone-card .cap span{font-size:13px;color:var(--muted);display:block;line-height:1.45}
+.os-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.os{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:20px 22px;min-width:0}
+section.alt .os{background:var(--bg)}
+.os h3{margin:0 0 4px;font-size:16px}
+.os p{margin:0;color:var(--muted);font-size:14px}
+.os pre{margin-top:12px}
+.os pre{position:relative;padding-right:112px}
+.copy{position:absolute;top:10px;right:10px;border:1px solid rgba(255,255,255,.18);background:transparent;color:var(--code-fg);font:600 12px/1 inherit;padding:6px 9px;border-radius:6px;cursor:pointer}
+.copy:hover{border-color:rgba(255,255,255,.4)}
+.agents{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}
+.agents span{font-size:13.5px;font-weight:600;padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--surface)}
+@media (max-width:960px){.phones{grid-template-columns:1fr}.os-grid{grid-template-columns:1fr}.phone-card img{aspect-ratio:1170/1300}}
+
+</style>
+</head>
+<body>
+<nav><div class="wrap">
+  <a class="brand" href="#"><img src="/icon-192.png" alt="">DeckAway</a>
+  <div class="nav-links">
+    <a href="#why">Зачем</a><a href="#features">Возможности</a><a href="#install">Установка</a><a href="#security">Безопасность</a><a href="#faq">Вопросы</a><a href="#mtkv">О проекте</a>
+  </div>
+  <button class="theme-toggle" type="button" aria-label="Светлая или тёмная тема" onclick="toggleTheme()">
+    <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+    <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+  </button>
+  <a class="nav-cta" href="#install">Установить</a>
+</div></nav>
+
+<header class="hero"><div class="wrap hero-grid">
+  <div>
+    <div class="ver-chip"><span class="ver-dot"></span><span><span id="ver">Версия v2.6.3</span> · Linux, macOS, Windows · открытый код · бесплатно</span></div>
+    <h1>Ваши ИИ-агенты продолжают работать. Вы отвечаете им с телефона</h1>
+    <p class="lead">Начните задачу за столом, закройте ноутбук и ответьте на следующий вопрос агента с телефона, одним касанием. DeckAway — панель на ваших собственных компьютерах для Claude Code, Codex, Antigravity, Cursor и других агентов.</p>
+    <div class="hero-actions">
+      <a class="btn primary" href="#install"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 17l6-6-6-6M12 19h8"/></svg>Установить одной командой</a>
+      <a class="btn" href="https://github.com/matacoder/deckaway">Код на GitHub</a>
+    </div>
+    <div class="hero-meta"><span>Без облака и аккаунта DeckAway</span><span>Доступ только через ваш Tailscale</span><span>MIT</span></div>
+  </div>
+  <div class="stage">
+    <div class="stage-bar">
+      <div class="dots"><i></i><i></i><i></i></div>
+      <div class="shot-tabs">
+        <button class="shot-tab active" type="button" onclick="showShot('desktop',this)">Сессии и изменения</button>
+        <button class="shot-tab" type="button" onclick="showShot('computers',this)">Компьютеры</button>
+        <button class="shot-tab" type="button" onclick="showShot('models',this)">Локальные модели</button>
+      </div>
+    </div>
+    <div class="stage-img-wrap" onclick="openLightbox(document.getElementById('stage-img').src)">
+      <img id="stage-img" src="/shots/desktop.png" width="1440" height="900" alt="DeckAway на компьютере: сессии двух компьютеров, готовая задача агента со скриншотом и изменения рядом">
+    </div>
+    <div class="stage-cap"><span id="stage-caption">Сессии двух компьютеров, готовая задача агента со скриншотом и её изменения рядом</span><button type="button" onclick="openLightbox(document.getElementById('stage-img').src)">Увеличить ↗</button></div>
+  </div>
+</div></header>
+
+<div class="facts"><div class="wrap facts-grid">
+  <div class="fact"><b>1 команда</b><span>Установка на Linux, macOS, Windows 11, в Docker или на SteamOS</span></div>
+  <div class="fact"><b>0 облаков</b><span>Панель работает на вашем компьютере и говорит только с вашими агентами</span></div>
+  <div class="fact"><b>9 агентов</b><span>Claude Code, Codex, Antigravity, Kimi, Cursor, Copilot, OpenCode, Qwen Code и терминал</span></div>
+  <div class="fact"><b>16 языков</b><span>Интерфейс на русском с первого запуска, пять тем оформления</span></div>
+</div></div>
+
+<section id="why"><div class="wrap">
+  <div class="sec-head">
+    <div class="kicker">Зачем</div>
+    <h2>Работа не останавливается, когда вы уходите</h2>
+    <p>Сессии живут в tmux на вашем компьютере. Закрыли вкладку, пропала связь, перезагрузили телефон — агент там же, где был.</p>
+  </div>
+  <div class="phones">
+    <div class="phone-card" onclick="openLightbox('/shots/mobile-question.png')"><img src="/shots/mobile-question.png" loading="lazy" alt="Телефон: вопрос агента с кнопками ответа"><div class="cap"><b>Ответ одним касанием</b><span>Вопрос агента приходит уведомлением или сообщением в Telegram сразу с кнопками ответа.</span></div></div>
+    <div class="phone-card" onclick="openLightbox('/shots/mobile-images.png')"><img src="/shots/mobile-images.png" loading="lazy" alt="Телефон: скриншоты, которые сделал агент, прямо в его выводе"><div class="cap"><b>Видно, что сделано</b><span>Скриншоты агента открываются прямо в его ответе, а «готово» одной фразой говорит, что он сделал.</span></div></div>
+    <div class="phone-card" onclick="openLightbox('/shots/mobile-sessions.png')"><img src="/shots/mobile-sessions.png" loading="lazy" alt="Телефон: сессии двух проектов в одном списке"><div class="cap"><b>Все компьютеры в кармане</b><span>Сервер, ноутбук и рабочая станция с видеокартой — один список, а тяжёлый docker уходит на сильную машину.</span></div></div>
+  </div>
+  <div class="agents"><span>Claude Code</span><span>Codex</span><span>Antigravity CLI</span><span>Kimi Code</span><span>Cursor</span><span>GitHub Copilot</span><span>OpenCode</span><span>Qwen Code</span><span>Терминал</span><span>LM Studio и локальные модели</span></div>
+</div></section>
+
+<section id="features" class="alt"><div class="wrap">
+  <div class="sec-head">
+    <div class="kicker">Возможности</div>
+    <h2>Что внутри</h2>
+    <p>Всё, что нужно, чтобы вести несколько агентов на нескольких компьютерах и не сидеть у экрана.</p>
+  </div>
+  <div class="spec-list">
+    <div class="spec-item"><h3>Доска всех агентов</h3><p>Каждый агент на каждом компьютере плиткой: чем занят, вопросы с ответом на месте, короткий ответ без открытия сессии.</p></div>
+    <div class="spec-item"><h3>Вопросы в одном месте</h3><p>Решения, которые агенту нужны от вас во время дежурства или долгой задачи, ждут в боковой панели, а не уплывают в чате. Отвечайте касанием, текстом или голосом.</p></div>
+    <div class="spec-item"><h3>Ревью на ходу</h3><p>Изменения, коммиты по фичам, файлы с редактором. Коснитесь строки — комментарий уйдёт агенту. Markdown открывается оформленным.</p></div>
+    <div class="spec-item"><h3>Скиллы для агентов</h3><p>Дежурство техподдержки, следующая задача из трекера в параллельных work tree, настройка сервера: Dokploy, мониторинг, логи, бэкапы.</p></div>
+    <div class="spec-item"><h3>Лимиты и отложенная отправка</h3><p>Сколько осталось у каждой подписки и успеваете ли по плану. Промпт можно отложить до времени, свободной сессии или сброса лимита.</p></div>
+    <div class="spec-item"><h3>Локальные модели</h3><p>Ваши подписки, любой сервис, совместимый с Anthropic, или модели на своей видеокарте без квот — LM Studio и готовые рецепты для Windows и Mac.</p></div>
+    <div class="spec-item"><h3>Убирает за агентами</h3><p>Dev-серверы, эмуляторы и тесты, которые агент оставил в фоне, видны с их памятью и останавливаются одним касанием.</p></div>
+    <div class="spec-item"><h3>Диктовка и быстрые терминалы</h3><p>Говорите вместо набора: whisper.cpp распознаёт на вашем Mac. Терминал далёкого компьютера идёт напрямую, без крюка через сервер.</p></div>
+  </div>
+  <div class="phones">
+    <div class="phone-card" onclick="openLightbox('/shots/mobile-inbox.png')"><img src="/shots/mobile-inbox.png" loading="lazy" alt="Телефон: все сессии, которые ждут ответа"><div class="cap"><b>Кто ждёт ответа</b><span>Все сессии с вопросами в одном списке.</span></div></div>
+    <div class="phone-card" onclick="openLightbox('/shots/mobile-commit.png')"><img src="/shots/mobile-commit.png" loading="lazy" alt="Телефон: изменения коммита с комментарием для агента"><div class="cap"><b>Комментарий к строке</b><span>Изменения коммита и замечание агенту прямо из телефона.</span></div></div>
+    <div class="phone-card" onclick="openLightbox('/shots/mobile-new.png')"><img src="/shots/mobile-new.png" loading="lazy" alt="Телефон: новая сессия с выбором агента и репозитория"><div class="cap"><b>Новая сессия</b><span>Выбор агента, компьютера и репозитория.</span></div></div>
+  </div>
+</div></section>
+
+<section id="install"><div class="wrap">
+  <div class="sec-head">
+    <div class="kicker">Установка</div>
+    <h2>Одна команда на любом компьютере</h2>
+    <p>Установщик напечатает адрес панели и как получить логин и пароль. Закрыли окно — страница входа подскажет команду, которая покажет их снова.</p>
+  </div>
+  <div class="os-grid">
+    <div class="os"><h3>Linux-сервер</h3><p>Ubuntu, Debian, Raspberry Pi OS 64-bit</p><pre><button class="copy" type="button">Копировать</button><code>curl -fsSL https://raw.githubusercontent.com/matacoder/deckaway/main/get.sh | sudo bash</code></pre></div>
+    <div class="os"><h3>macOS</h3><p>Без sudo, в Терминале</p><pre><button class="copy" type="button">Копировать</button><code>curl -fsSL https://raw.githubusercontent.com/matacoder/deckaway/main/get.sh | bash</code></pre></div>
+    <div class="os"><h3>Windows 11 x64</h3><p>В Windows PowerShell; сначала войдите в Tailscale</p><pre><button class="copy" type="button">Копировать</button><code>irm https://raw.githubusercontent.com/matacoder/deckaway/main/install-windows.ps1 | iex</code></pre></div>
+    <div class="os"><h3>Docker</h3><p>Всё в одном контейнере</p><pre><button class="copy" type="button">Копировать</button><code>git clone https://github.com/matacoder/deckaway.git && cd deckaway && docker compose up -d --build</code></pre></div>
+  </div>
+  <div class="timeline" style="margin-top:36px">
+    <div class="t-row"><div class="t-num">01</div><div class="t-title">Поставьте Tailscale</div><div class="t-desc">Это ваша частная зашифрованная сеть: компьютеры и телефон видят друг друга где угодно, а из интернета панели не видно.</div></div>
+    <div class="t-row"><div class="t-num">02</div><div class="t-title">Запустите команду</div><div class="t-desc">Одна из команд выше. Для SteamOS и своего домена с HTTPS есть <a href="https://github.com/matacoder/deckaway/blob/main/docs/install.md">подробная инструкция</a>.</div></div>
+    <div class="t-row"><div class="t-num">03</div><div class="t-title">Откройте адрес и войдите</div><div class="t-desc">В <b>Настройки → Агенты</b> войдите в свои подписки: Claude, Codex, Antigravity и другие.</div></div>
+    <div class="t-row"><div class="t-num">04</div><div class="t-title">Добавьте на экран телефона</div><div class="t-desc">Страница работает как приложение и присылает уведомления, когда агент спрашивает или закончил.</div></div>
+    <div class="t-row"><div class="t-num">05</div><div class="t-title">Подключите другие компьютеры</div><div class="t-desc">Поставьте DeckAway на каждый и добавьте их в <b>Настройки → Компьютеры</b> — всё окажется в одном списке.</div></div>
+  </div>
+  <div class="dl-subrow"><a href="https://github.com/matacoder/deckaway/releases">Все версии</a><a href="https://github.com/matacoder/deckaway/blob/main/CHANGELOG.md">Что нового</a><a href="https://github.com/matacoder/deckaway/blob/main/docs/guide.md">Как пользоваться</a></div>
+</div></section>
+
+<section id="security" class="alt"><div class="wrap">
+  <div class="sec-head">
+    <div class="kicker">Безопасность</div>
+    <h2>Приватно по умолчанию</h2>
+    <p>Панель даёт терминал тому, кто вошёл, поэтому она закрыта со всех сторон.</p>
+  </div>
+  <div class="spec-list">
+    <div class="spec-item"><h3>Только ваша сеть</h3><p>Панель доступна через Tailscale. Никакого аккаунта и облака DeckAway: ваш код и переписка с агентами не уходят к нам.</p></div>
+    <div class="spec-item"><h3>Ключи остаются у вас</h3><p>Секреты хранятся в файлах, доступных только вашему пользователю, и передаются агентам по имени, не показываясь на странице.</p></div>
+    <div class="spec-item"><h3>Зашифрованные бэкапы</h3><p>Настройки и сессии сохраняются в зашифрованные копии, которые можно восстановить на новом компьютере.</p></div>
+    <div class="spec-item"><h3>Открытый код</h3><p>Весь код под MIT на GitHub, с тестами на каждый выпуск. Можно прочитать, проверить и поправить.</p></div>
+  </div>
+</div></section>
+
+<section id="faq"><div class="wrap">
+  <div class="sec-head"><div class="kicker">Ответы</div><h2>Частые вопросы</h2></div>
+  <div style="max-width:820px">
+    <details><summary>Сколько стоит DeckAway?</summary><p>Бесплатно, код открыт под MIT. Агенты работают на ваших собственных подписках (Claude, ChatGPT, Gemini и других) или на локальных моделях.</p></details>
+    <details><summary>Нужен ли сервер?</summary><p>Нет. Хватит компьютера, на котором работают агенты: Mac, Linux или Windows 11. Сервер удобен, когда ноутбук бывает закрыт: агенты на нём работают круглосуточно.</p></details>
+    <details><summary>Зачем Tailscale?</summary><p>Чтобы панель была видна только вашим устройствам. Tailscale бесплатен для личного использования и ставится за пару минут на компьютер и телефон.</p></details>
+    <details><summary>Агент не перестанет работать, если я закрою вкладку?</summary><p>Нет. Агент работает в tmux на компьютере, страница только показывает его. Можно закрыть ноутбук, сменить сеть или открыть ту же сессию с телефона.</p></details>
+    <details><summary>Можно ли работать с локальными моделями?</summary><p>Да: LM Studio и готовые рецепты для видеокарт NVIDIA на Windows и для Apple Silicon. Агент может передать часть работы локальной модели и сам проверить результат.</p></details>
+    <details><summary>Как обновлять?</summary><p>Панель сама проверяет новые версии и обновляется по кнопке или автоматически, с откатом, если что-то пошло не так.</p></details>
+  </div>
+</div></section>
+
+<section id="mtkv"><div class="wrap">
+  <div class="about">
+    <img src="/denis.jpg" width="180" height="180" alt="Денис Матаков" loading="lazy">
+    <div>
+      <div class="kicker">О проекте</div>
+      <h2>Делает и поддерживает команда МТКВ</h2>
+      <p class="lead2">Мы сделали DeckAway, потому что сами ведём десятки агентов на нескольких компьютерах и хотели отвечать им откуда угодно.</p>
+      <p>Командой руководит <a href="https://matakov.com/cv/">Денис Матаков</a> — в ИТ с 2006 года, руководил архитектурой и платформой разработки в группе «Самолёт», а через <span class="brand-name">МТКВ</span> работает CTO сети падел-клубов Buenos Padel.</p>
+      <p><span class="brand-name">МТКВ</span> — ИТ-отдел по подписке для клубов, клиник, студий и магазинов: серверы, бэкапы, сайты, CRM и интеграции. Если нужно внедрить ИИ-агентов в работу команды — <a href="https://t.me/matakov">напишите в Telegram</a> или на <a href="mailto:d@mtkv.ru">d@mtkv.ru</a> / <a href="mailto:hi@mtkv.ru">hi@mtkv.ru</a>.</p>
+      <a class="signature" href="https://mtkv.ru/?utm_source=deckaway&amp;utm_medium=referral">Сайт МТКВ (mtkv.ru) ↗</a>
+    </div>
+  </div>
+</div></section>
+
+<footer><div class="wrap">
+  <span>DeckAway · MIT</span>
+  <span class="credit">Поддержка и развитие <a href="https://mtkv.ru/?utm_source=deckaway&amp;utm_medium=footer" aria-label="МТКВ — основной сайт"><img src="/mtkv-192.png" alt=""><span>МТКВ</span></a></span>
+  <span><a href="https://github.com/matacoder/deckaway">GitHub</a> · <a href="https://github.com/matacoder/deckaway/releases">Релизы</a> · <a href="https://github.com/matacoder/deckaway/blob/main/docs/guide.md">Инструкция</a></span>
+</div></footer>
+
+<div id="lightbox" class="lightbox" onclick="closeLightbox()"><img id="lightbox-img" src="" alt="Просмотр скриншота"></div>
+
+<script>
+const SHOTS = {
+  desktop: {src: '/shots/desktop.png', cap: 'Сессии двух компьютеров, готовая задача агента со скриншотом и её изменения рядом'},
+  computers: {src: '/shots/desktop-computers.png', cap: 'Все ваши компьютеры в одной панели: сервер, ноутбук, рабочая станция'},
+  models: {src: '/shots/desktop-models.png', cap: 'Локальные модели на своей видеокарте: установка, запуск и проверка из панели'}
+};
+function showShot(key, btn) {
+  const s = SHOTS[key];
+  document.getElementById('stage-img').src = s.src;
+  document.getElementById('stage-caption').textContent = s.cap;
+  document.querySelectorAll('.shot-tab').forEach(b => b.classList.toggle('active', b === btn));
+}
+function openLightbox(src) {
+  document.getElementById('lightbox-img').src = src;
+  document.getElementById('lightbox').classList.add('open');
+}
+function closeLightbox() { document.getElementById('lightbox').classList.remove('open'); }
+function toggleTheme() {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  try { localStorage.setItem('deckaway-site-theme', next); } catch (_) {}
+  window.siteTheme.apply(next);
+}
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLightbox(); });
+document.querySelectorAll('.copy').forEach(button => button.addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(button.nextElementSibling.textContent);
+    button.textContent = 'Скопировано';
+  } catch (_) { button.textContent = 'Выделите и скопируйте'; }
+  setTimeout(() => { button.textContent = 'Копировать'; }, 1800);
+}));
+// The newest release number; the page keeps the built-in one when GitHub does not answer.
+fetch('https://api.github.com/repos/matacoder/deckaway/releases/latest')
+  .then(r => r.ok ? r.json() : null)
+  .then(r => { if (r && /^v\d+\.\d+\.\d+$/.test(r.tag_name)) document.getElementById('ver').textContent = 'Версия ' + r.tag_name; })
+  .catch(() => {});
+</script>
+</body>
+</html>

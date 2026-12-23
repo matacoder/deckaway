@@ -71,6 +71,7 @@ Your own domain with HTTPS, a Russian interface from the first launch, memory li
 
 ## Learn more
 
+- [deckaway.mtkv.ru](https://deckaway.mtkv.ru): the project's site, in Russian.
 - [Using DeckAway](docs/guide.md): how it works, the phone, notifications, Telegram, the project panel, backups, security.
 - [Agents, models and several computers](docs/agents-and-computers.md): LM Studio, other agents, connecting your machines into one list.
 - [Installing and updating](docs/install.md): every platform in detail.
