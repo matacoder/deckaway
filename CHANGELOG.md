@@ -2,6 +2,11 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 2.7.0
+
+- An icon in the macOS menu bar, the Windows notification area and the tray of a Linux desktop shows that DeckAway runs, its version, how many agents are started and working, how many wait for your answer, and what is left of every limit. "Open DeckAway" opens the panel as an app window, already signed in, at `127.0.0.1`, where dictation works without HTTPS. It appears by itself after an update. On a Mac it is built on the spot by Apple's command-line tools into `~/Applications/DeckAway.app`; on Windows the window is Microsoft Edge in app mode; on Linux it is Chrome, Chromium, Edge, Brave or Vivaldi in app mode, else a tab of the default browser. "Remove the icon" keeps it away until you open DeckAway from Applications, the Start menu or the desktop's application list. Linux needs `python3-gi` (the installer adds it on a computer with a desktop) and a desktop that shows tray icons: plain GNOME needs its AppIndicator extension. DeckAway installed in WSL, in a container or on a server without a desktop has no icon.
+- On macOS, native Windows and Linux with a desktop the panel also answers at `127.0.0.1` on its port (20 higher when that one is taken), with the same sign-in. `AGENT_DECK_TRAY=0` in the panel's environment switches off both.
+
 ## 2.6.4
 
 - The sidebar keeps the selected computer's country flag next to the computer selector; a sidebar narrower than 300 px used to hide it, so a connected computer looked as if it did not know where it is. Only a sidebar under 200 px drops it now.

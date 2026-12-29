@@ -182,6 +182,32 @@ jobs:
           path: test-results/ui-audit/
           retention-days: 7
 
+  linux-tray:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q python3-gi dbus xvfb
+      - name: Tray icon, its window and the microphone
+        run: dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/tray_smoke.py
+
+  macos-tray:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Menu bar app, its window and the microphone
+        run: python tests/tray_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tray-macos
+          path: tray-smoke.png
+          if-no-files-found: ignore
+
   windows-native:
     runs-on: windows-latest
     timeout-minutes: 15
@@ -204,3 +230,5 @@ jobs:
       - name: Authenticated native panel and persistent ConPTY sessions
         shell: powershell
         run: '& .\tests\windows\native-smoke.ps1'
+      - name: Notification area icon, its window and the microphone
+        run: python tests/tray_smoke.py

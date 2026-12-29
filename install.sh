@@ -107,6 +107,10 @@ if [ "$OS_ID" = ubuntu ] && ! grep -rqsE '^(deb .*universe|Components:.*universe
 fi
 apt-get update -q >/dev/null
 apt-get install -y -q sudo tmux git python3 curl ca-certificates >/dev/null
+# The icon in a desktop's tray speaks D-Bus through this package; a server without a desktop does not need it.
+if compgen -G '/usr/share/xsessions/*.desktop' >/dev/null || compgen -G '/usr/share/wayland-sessions/*.desktop' >/dev/null; then
+    apt-get install -y -q python3-gi >/dev/null || echo "    warning: python3-gi was not installed; DeckAway will have no tray icon"
+fi
 # Debian has no ttyd package; without it (or with a ttyd too old for -W) the static build below is used.
 apt-get install -y -q ttyd >/dev/null 2>&1 || true
 python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 10))' \

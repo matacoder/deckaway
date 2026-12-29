@@ -224,6 +224,23 @@ the panel cannot confirm it, the dialog says so and nothing is repeated. Message
 that runs the session, in `~/.config/cc-panel/integrations/schedule.json`, and survive a panel restart;
 closing a session removes its waiting messages. Attachments cannot be held for later.
 
+## Icon on your computer
+
+On macOS (menu bar), native Windows (notification area) and a Linux desktop (tray) DeckAway puts an icon that tells whether it runs,
+its version, how many agents are started, working or waiting for your answer, and what is left of each limit.
+**Open DeckAway** opens the panel as an app window, already signed in. The window uses `127.0.0.1`, which
+counts as a secure address, so dictation works there without HTTPS; macOS asks for the microphone once.
+
+On a Mac the app is built during the first start by Apple's command-line tools and lives in
+`~/Applications/DeckAway.app`; without the tools (`xcode-select --install`) there is no icon. On Windows the
+window is Microsoft Edge in app mode. **Remove the icon** keeps it away until you open DeckAway from
+Applications, the Start menu or the desktop's application list.
+
+On Linux the icon needs the package `python3-gi` (`python-gobject` on Arch); the installer adds it on a computer
+with a desktop, an update from the panel does not. KDE, Xfce, Cinnamon and Ubuntu's GNOME show the icon; plain
+GNOME needs the AppIndicator extension. The window is Chrome, Chromium, Edge, Brave or Vivaldi in app mode;
+without any of them the default browser opens a tab. A server, a container and WSL have no icon.
+
 ## Dictation
 
 The microphone next to the message field records what you say and puts the text into the draft; nothing is

@@ -3239,6 +3239,52 @@ def serve_lan(address):
 lan_listener = lan.Listener(lambda: network_settings.get().get('lan') is True, serve_lan, BIND_HOST)
 
 
+_tray = None
+
+
+def tray_service():
+    global _tray
+    from integrations import tray
+    if _tray is None:
+        _tray = tray.Tray(os.path.expanduser('~/.config/cc-panel'), HERE), tray.Limits(usage)
+    return _tray
+
+
+def tray_text(text):
+    return locales.translate(text, DEFAULT_LANGUAGE) if locales is not None else text
+
+
+def tray_menu():
+    from integrations import tray
+    asking = {q.session for q in local_questions()}
+    return tray.menu(VERSION, list_sessions(), asking, tray_service()[1].get(), tray_text)
+
+
+def start_loopback():
+    """The panel on 127.0.0.1 and its icon where there is one; elsewhere only the "is it this computer?" answer."""
+    from integrations import here, tray
+    if not tray.supported():
+        return here.start(BIND_HOST, BIND_PORT, own_instance)
+    port, service = BIND_PORT, tray_service()[0]
+    if BIND_HOST not in here.EVERYWHERE:
+        # The second port: DeckAway in WSL may hold the same one on the shared loopback address.
+        for port in (BIND_PORT, BIND_PORT + 20):
+            try:
+                server = PanelHTTPServer(('127.0.0.1', port), Handler)
+                break
+            except (OSError, OverflowError) as error:
+                print(f'Loopback port {port} is not available: {type(error).__name__}', flush=True)
+        else:
+            return None
+        server.daemon_threads = True
+        server.local = True
+        threading.Thread(target=server.serve_forever, name='deckaway-loopback', daemon=True).start()
+    try:
+        service.start(port, tray_text)
+    except (OSError, ValueError) as error:
+        print(f'The DeckAway icon could not start: {type(error).__name__}', flush=True)
+
+
 def serve_near(address, port, context, kind=None):
     server = (kind or NearServer)((address, port), Handler)
     server.daemon_threads = True
@@ -4182,7 +4228,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return False
         server = getattr(self, 'server', None)
-        if getattr(server, 'lan', False) or getattr(server, 'near', False) is True or getattr(server, 'secure', False) is True:
+        if getattr(server, 'lan', False) or any(getattr(server, kind, False) is True for kind in ('near', 'secure', 'local')):
             # Every local network client has a private address: there it is a stranger, not our proxy.
             return False
         # a proxy on this host (Caddy) connects from our own Tailscale address; tailnet peers have other IPs
@@ -4324,6 +4370,13 @@ class Handler(BaseHTTPRequestHandler):
                  and lan.own_address(address, self.connection.getsockname()))
         answer = pairs.challenge(identity, nonce, address) if asked else None
         return self.send_json(200, answer) if answer else self.send_json(404, {'error': 'unknown pair key'})
+
+    def tray_answer(self):
+        allowed = (self.is_loopback_client() and 'X-Forwarded-For' not in self.headers
+                   and tray_service()[0].allowed(self.headers.get('X-DeckAway-Tray'), self.path))
+        if not allowed:
+            return self.send_json(401, {'error': 'login required'})
+        return self.send_json(200, {'token': direct_links.create()} if self.path == '/api/tray_link' else tray_menu())
 
     def direct_page(self):
         self.send_response(200)
@@ -4640,6 +4693,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.direct_page()
         if self.path.startswith('/api/here?') and self.is_loopback_client() and 'X-Forwarded-For' not in self.headers:
             return self.here()  # A panel listening on every address answers the loopback question itself.
+        if self.path in ('/api/tray', '/api/tray_link'):
+            return self.tray_answer()  # Authorized by the icon's own proof.
         if ISOLATED_ROUTE.match(self.path):
             return self.proxy_isolated_terminal()  # Authorized by its signed path, not by the cookie.
         if self.path.startswith('/h/'):
@@ -5715,8 +5770,7 @@ def main(on_ready=None):
             print('Telegram integration settings could not be loaded', flush=True)
     lan_listener.start()  # A second door on the local network, only while its switch is on.
     near_listener.start()  # Terminals over this computer's own Tailscale HTTPS name, only while switched on.
-    from integrations import here
-    here.start(BIND_HOST, BIND_PORT, own_instance)  # Tells a page on this machine that it is on this machine.
+    start_loopback()
     httpd = PanelHTTPServer((BIND_HOST, BIND_PORT), Handler)
     httpd.daemon_threads = True
     print(f"cc-panel on http://{BIND_HOST}:{BIND_PORT}", flush=True)

@@ -1442,6 +1442,22 @@
     "Связать без Tailscale": "Tautkan tanpa Tailscale",
     "связь через интернет сейчас не установлена": "tautan lewat internet sedang tidak aktif",
     "Подключиться": "Hubungkan",
-    "Терминал {0} · панель {1}": "Terminal {0} · panel {1}"
+    "Терминал {0} · панель {1}": "Terminal {0} · panel {1}",
+    "Открыть DeckAway": "Open DeckAway",
+    "Открыть в браузере": "Open in browser",
+    "Убрать значок": "Remove the icon",
+    "DeckAway не отвечает": "DeckAway does not answer",
+    "Правка": "Edit",
+    "Отменить": "Undo",
+    "Вернуть": "Redo",
+    "Вырезать": "Cut",
+    "Вставить из буфера": "Paste",
+    "Выбрать всё": "Select all",
+    "Закрыть окно": "Close window",
+    "DeckAway {0} работает": "DeckAway {0} is running",
+    "Агентов запущено: {0}, сейчас работают: {1}": "Agents started: {0}, working now: {1}",
+    "Ждут вашего ответа: {0}": "Waiting for your answer: {0}",
+    "{0} · {1}: осталось {2}%": "{0} · {1}: {2}% left",
+    "{0} · {1}: осталось {2}%, сброс через {3}": "{0} · {1}: {2}% left, resets in {3}"
   }
 }
