@@ -193,6 +193,17 @@ class Pool:
         self.refused = False
         self.stopped = False
         self.seen = 0
+        self.waiting = set()  # The idle sockets.
+
+    def stop(self):
+        """Called under the lock. Shutting down wakes a thread blocked in recv; closing would not. The plain
+        socket's own method: SSLSocket.shutdown would take the TLS state from under that thread."""
+        self.stopped = True
+        for sock in self.waiting:
+            try:
+                socket.socket.shutdown(sock, socket.SHUT_RDWR)
+            except OSError:
+                pass  # Already gone.
 
 
 class Client:
@@ -244,7 +255,7 @@ class Client:
             write_private(self.path, json.dumps([link for link in links if link['id'] != tid], indent=1).encode())
             pool = self.pools.pop(tid, None)
             if pool:
-                pool.stopped = True
+                pool.stop()
             self.lock.notify_all()
 
     def start(self):
@@ -260,7 +271,7 @@ class Client:
                     pool = self.pools.get(link['id'])
                     if pool is None or pool.link != link:
                         if pool:
-                            pool.stopped = True
+                            pool.stop()
                         pool = self.pools[link['id']] = Pool(link)
                     self.fill(pool)
                 self.lock.wait(2)
@@ -286,9 +297,13 @@ class Client:
             self.settle(pool, dialing=-1, failed=True, error=f'{type(error).__name__}')
             return
         self.settle(pool, dialing=-1, idle=1)
+        with self.lock:
+            pool.waiting.add(sock)
         try:
             taken = self.wait(pool, sock)
         finally:
+            with self.lock:
+                pool.waiting.discard(sock)
             self.settle(pool, idle=-1, busy=1 if taken else 0)
         if taken:
             try:
