@@ -68,6 +68,7 @@ class HTTPTests(PanelCase):
         self.enterContext(patch.object(subprocess, "Popen", REAL_POPEN))
         command = ["tmux", "-L", "deck-http-" + uuid.uuid4().hex[:8]]
         self.enterContext(patch.object(self.panel, "TMUX_COMMAND", command))
+        self.enterContext(patch.object(self.panel, "opt", return_value=None))  # The panel case blocks tmux() itself.
         subprocess.run([*command, "-f", "/dev/null", "new-session", "-d", "-s", "cc-live", "-x", "100", "-y", "20",
                         "echo first; read line; echo \"got $line\"; sleep 30"], check=True)
         self.addCleanup(subprocess.run, [*command, "kill-server"], capture_output=True)
