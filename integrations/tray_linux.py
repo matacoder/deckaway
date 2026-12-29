@@ -139,7 +139,7 @@ def browser_command(url):
     folders = os.pathsep.join([*(os.path.expanduser(folder) for folder in FOLDERS), os.environ.get('PATH', '')])
     for name in BROWSERS:
         if program := shutil.which(name, path=folders):
-            return [program, f'--app={url}']
+            return [program, '--no-first-run', f'--app={url}']
     return ['xdg-open', url]  # Firefox gives 127.0.0.1 the microphone too, in an ordinary tab.
 
 

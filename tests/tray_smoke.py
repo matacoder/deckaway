@@ -67,7 +67,10 @@ def main():
     assert asked.wait(60), 'The icon never asked the panel for its menu'
     assert not reported.is_set(), 'The icon opened a window by itself'
     host.click('Открыть DeckAway') if host else open_window()
-    assert reported.wait(60), 'The window did not open the panel'
+    opened = reported.wait(60)
+    if host and not opened:
+        subprocess.run(['import', '-window', 'root', 'tray-smoke.png'], stdin=subprocess.DEVNULL)
+    assert opened, 'The window did not open the panel'
     print(report)
     assert report == {'secure': 'true', 'microphone': 'function', 'token': TOKEN}, report
     if host:

@@ -187,9 +187,15 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update -q && sudo apt-get install -y -q python3-gi dbus xvfb
+      - run: sudo apt-get update -q && sudo apt-get install -y -q python3-gi dbus xvfb imagemagick
       - name: Tray icon, its window and the microphone
         run: dbus-run-session -- xvfb-run -a /usr/bin/python3 tests/tray_smoke.py
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: tray-linux
+          path: tray-smoke.png
+          if-no-files-found: ignore
 
   macos-tray:
     runs-on: macos-latest

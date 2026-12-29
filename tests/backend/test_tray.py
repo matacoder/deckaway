@@ -272,7 +272,7 @@ class LinuxTests(unittest.TestCase):
              patch.object(tray_linux.shutil, 'which', side_effect=lambda name, path: f'/usr/bin/{name}' if name == 'chromium' else None), \
              patch.object(tray_linux.subprocess, 'Popen') as start:
             self.assertTrue(tray_linux.open_window())
-            self.assertEqual(start.call_args.args[0], ['/usr/bin/chromium', f"--app=http://127.0.0.1:8790/direct#{'b' * 64}"])
+            self.assertEqual(start.call_args.args[0], ['/usr/bin/chromium', '--no-first-run', f"--app=http://127.0.0.1:8790/direct#{'b' * 64}"])
             self.assertEqual(start.call_args.kwargs['env']['WAYLAND_DISPLAY'], 'wayland-0')
             self.assertNotIn('SECRET', start.call_args.kwargs['env'])
             ask.return_value = None

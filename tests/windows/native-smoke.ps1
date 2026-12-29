@@ -8,8 +8,10 @@ $fixture = Join-Path $env:TEMP ('DeckAway Test ' + [Guid]::NewGuid().ToString('N
 $oldHome = $env:USERPROFILE
 $oldLocal = $env:LOCALAPPDATA
 $oldSkip = $env:AGENT_DECK_NO_MAIN
+$oldTray = $env:AGENT_DECK_TRAY
 try {
     $env:AGENT_DECK_NO_MAIN = '1'
+    $env:AGENT_DECK_TRAY = '0'  # An icon of this disposable profile would outlive it and hold the only place.
     . (Join-Path $source 'install-windows.ps1')
     $scope = Get-DeckAwayFirewallScope 'http://100.70.80.90:8791' 'Tailscale fixture' 'Private'
     if ($scope.InterfaceAlias -ne 'Tailscale fixture' -or $scope.Profile -ne 'Private' -or
@@ -99,5 +101,6 @@ try {
     $env:USERPROFILE = $oldHome
     $env:LOCALAPPDATA = $oldLocal
     $env:AGENT_DECK_NO_MAIN = $oldSkip
+    $env:AGENT_DECK_TRAY = $oldTray
     if (Test-Path -LiteralPath $fixture) { Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue }
 }

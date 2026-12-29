@@ -60,7 +60,7 @@ function Open-Panel($Answer) {
     if (-not $Answer -or $Answer.token -notmatch '^[0-9a-f]{64}$') { return $false }
     $url = "http://127.0.0.1:$((Read-Settings).port)/direct#$($Answer.token)"
     $edge = Get-Edge
-    if ($edge) { Start-Process -FilePath $edge -ArgumentList "--app=$url" } else { Start-Process $url }
+    if ($edge) { Start-Process -FilePath $edge -ArgumentList "--no-first-run --app=$url" } else { Start-Process $url }
     return $true
 }
 
