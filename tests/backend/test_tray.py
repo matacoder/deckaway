@@ -185,7 +185,7 @@ class MacAppTests(unittest.TestCase):
         self.calls = []
         self.running = False
         for change in (patch.object(Path, 'home', return_value=self.home), patch.object(tray_macos, 'run', side_effect=self.run_command),
-                       patch.object(tray_macos, 'compiler', return_value='/swiftc'), patch('builtins.print')):
+                       patch.object(tray_macos, 'compiler', return_value=['/swiftc']), patch('builtins.print')):
             change.start()
             self.addCleanup(change.stop)
 

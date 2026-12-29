@@ -356,8 +356,10 @@ def compiler():
     """Asked through xcode-select first: calling swiftc without the tools opens Apple's install dialog."""
     if run('/usr/bin/xcode-select', '-p').returncode:
         return None
-    found = run('/usr/bin/xcrun', '-f', 'swiftc')
-    return found.stdout.strip() if found.returncode == 0 else None
+    found, sdk = run('/usr/bin/xcrun', '-f', 'swiftc'), run('/usr/bin/xcrun', '--sdk', 'macosx', '--show-sdk-path')
+    if found.returncode or sdk.returncode:
+        return None
+    return [found.stdout.strip(), '-sdk', sdk.stdout.strip()]  # Called by its path, swiftc does not find the SDK itself.
 
 
 def information(app):
@@ -389,7 +391,7 @@ def build(app, panel, swiftc):
         source.write_text(SOURCE)
         (fresh / 'Contents/Info.plist').write_bytes(plistlib.dumps(properties()))
         run('/usr/bin/sips', '-s', 'format', 'icns', Path(panel) / 'icon-512.png', '--out', resources / 'DeckAway.icns')
-        compiled = run(swiftc, '-O', '-target', f'{platform.machine()}-apple-macos{MINIMUM}', source, '-o', binary, timeout=300)
+        compiled = run(*swiftc, '-O', '-target', f'{platform.machine()}-apple-macos{MINIMUM}', source, '-o', binary, timeout=300)
         if compiled.returncode:
             # About the source above only, so it is safe to log.
             errors = [line.split('main.swift:')[-1] for line in compiled.stderr.splitlines() if ' error: ' in line]
