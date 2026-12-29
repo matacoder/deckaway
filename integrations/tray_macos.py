@@ -391,6 +391,9 @@ def build(app, panel, swiftc):
         run('/usr/bin/sips', '-s', 'format', 'icns', Path(panel) / 'icon-512.png', '--out', resources / 'DeckAway.icns')
         compiled = run(swiftc, '-O', '-target', f'{platform.machine()}-apple-macos{MINIMUM}', source, '-o', binary, timeout=300)
         if compiled.returncode:
+            # About the source above only, so it is safe to log.
+            errors = [line.split('main.swift:')[-1] for line in compiled.stderr.splitlines() if ' error: ' in line]
+            print('The DeckAway icon did not compile: ' + ' | '.join(errors[:8]), flush=True)
             raise RuntimeError('swiftc failed')
         # The microphone permission belongs to a signed bundle; an ad-hoc signature is enough on this Mac.
         if run('/usr/bin/codesign', '--force', '--sign', '-', fresh).returncode:
