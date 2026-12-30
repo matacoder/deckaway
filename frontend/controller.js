@@ -41,8 +41,10 @@ function ctlPhases(task){
 // Whose limit is spent and on which model, in one form everywhere; "" for a command, which has neither.
 // An unknown model keeps its own name, an unnamed one (Codex chose it itself) leaves the program alone.
 const CTL_PROGRAMS={claude:"Claude",codex:"Codex",antigravity:"Antigravity"};
-function ctlModel(agent,model){
+// `local`: what a run keeps of a local model, which the owner knows by its name and its computer.
+function ctlModel(agent,model,local){
   if(!agent||agent==="code")return "";
+  if(agent==="local")return [tr("Локальная модель"),local?.name||model,local?.computer].filter(Boolean).join(" · ");
   const program=CTL_PROGRAMS[agent]||agent,name=String(model||""),words=text=>text.split("-").map(word=>word[0].toUpperCase()+word.slice(1)).join(" ");
   if(!name)return program;
   if(agent==="claude"&&/^[a-z]+$/.test(name))return program+" "+words(name);
@@ -50,6 +52,22 @@ function ctlModel(agent,model){
   return program+" · "+(gpt?"GPT-"+gpt[1]+(gpt[2]?" "+words(gpt[2].slice(1)):""):gemini?words(gemini[1]):name);
 }
 function ctlRounds(task){return Math.max(1,...task.runs.map(run=>run.round))}
+// The local models that worked on a task, each once: its last run and the rounds whose mark "bad result" stands. A start
+// for which no model was found has no name, and is told only while nothing came after it.
+function ctlLocals(task){
+  const found=new Map(),runs=task.runs.filter(run=>run.agent==="local"&&run.local);
+  for(const run of runs){
+    if(!run.local.name&&run!==runs.at(-1))continue;
+    const key=JSON.stringify([run.local.name,run.local.computer]),rounds=found.get(key)?.rounds||[];
+    found.set(key,{run,rounds:run.local.mark&&!rounds.includes(run.round)?[...rounds,run.round]:rounds});
+  }
+  return [...found.values()];
+}
+// What the block of an opened task is about: every mark that stands, else the last work that can be marked.
+function ctlJudged(task){
+  const done=task.runs.filter(run=>run.agent==="local"&&run.local?.end==="done"),marked=done.filter(run=>run.local.mark);
+  return marked.length?marked:done.slice(-1);
+}
 function ctlSplit(tasks){
   return {now:tasks.filter(t=>t.state==="running"||t.state==="asks").sort((a,b)=>(a.state==="asks"?0:1)-(b.state==="asks"?0:1)||a.id-b.id),
     queue:tasks.filter(t=>t.state==="queued").sort((a,b)=>a.id-b.id),past:tasks.filter(t=>CTL_ENDED[t.state])};
@@ -200,8 +218,45 @@ function ctlDrawLimits({usage,local}){
   fitQuotas(box);
 }
 function ctlHeading(text,count){return el("h3","ctl-heading",el("span","",text),...(count?[el("span","board-count",String(count))]:[]))}
-function ctlAgent(agent){return agent&&agent!=="code"?agentIcon({agent}):el("span","ag",svgIcon("terminal"))}
-function ctlName({agent,model}){return ctlModel(agent,model)||tr("Программа")}
+function ctlAgent(agent){return agent==="local"?el("span","ag local",svgIcon("monitor")):agent&&agent!=="code"?agentIcon({agent}):el("span","ag",svgIcon("terminal"))}
+function ctlName({agent,model,local}){return ctlModel(agent,model,local)||tr("Программа")}
+// A computer that is off says nothing about a model: only a mark is a judgment, and only it is red.
+const CTL_LOCAL_ENDS={unavailable:"Не запустилась",late:"Не хватило времени",stopped:"Прервано",error:"Ошибка"};
+const CTL_REASONS={checks:"Не прошли проверки",show:"Снимки показали ошибку",review:"Ревью вернуло работу",answer:"Ответ не в нужном виде"};
+function ctlBad(rounds){return el("span","ctl-mark bad",rounds?tr("Плохой результат · круг {0}",[rounds]):tr("Плохой результат"))}
+function ctlLocalMark({run,rounds},task){
+  const end=CTL_LOCAL_ENDS[run.local.end];
+  return rounds.length?[ctlBad(ctlRounds(task)>1?rounds.join(", "):"")]:end?[el("span","ctl-mark",tr(end))]:[];
+}
+// "Local model · its name · its computer" and a label. `named`: the line above has already said the first words.
+function ctlLocalLine(found,task,named=false){
+  const [kind,...rest]=ctlName(found.run).split(" · "),who=el("span","ctl-local-who",...(named?[el("span","",rest.join(" · "))]:[ctlAgent("local"),el("span","",el("b","",kind),...(rest.length?[" · "+rest.join(" · ")]:[]))]));
+  who.title=found.run.model||"";
+  return el("span","ctl-local"+(named?" ctl-under":""),who,...ctlLocalMark(found,task));
+}
+function ctlWhy(mark){
+  const owner=mark.by==="owner",reason=owner?tr("Отмечено вами"):tr(CTL_REASONS[mark.reason]||"Плохой результат");
+  return [reason+" ",el("span","ctl-dim","· "+(owner?relativeTime(mark.at):tr("отметила программа")))];
+}
+function ctlModels(deck){
+  if(deck!==selectedDeck)switchDeck(deck);
+  if(selectedDeck===deck)openSettings("models");
+}
+function ctlJudge(task){
+  const runs=ctlJudged(task);
+  if(!runs.length)return "";
+  const row=(text,button)=>el("div","ctl-judge-row",el("div","ctl-judge-text",...text),button),many=ctlRounds(task)>1;
+  const rows=runs.map(run=>{
+    const mark=run.local.mark,send=()=>ctlSend("controller_act",{id:task.id,do:"mark",run:run.id,bad:!mark},"Отметка не сохранена");
+    return row([...(mark?[ctlBad(many?run.round:"")]:[]),el("p","",el("b","",run.local.name)),el("p","ctl-dim",run.local.computer),
+      el("p","",...(mark?ctlWhy(mark):[tr("Модель справилась плохо? Отметьте, и это останется видно у задачи.")]))],ctlButton(tr(mark?"Снять отметку":"Плохой результат"),send));
+  });
+  if(runs[0].local.mark){
+    const one=new Set(runs.map(run=>JSON.stringify([run.local.name,run.local.computer]))).size===1;
+    rows.push(row([el("p","",one?tr("Если это повторяется, замените эту модель на компьютере «{0}».",[runs[0].local.computer]):tr("Если это повторяется, замените эти модели на их компьютерах."))],ctlButton(tr("Локальные модели"),()=>ctlModels(ctl.deck))));
+  }
+  return el("div","ctl-judge",...rows);
+}
 // Who is at work and on what. The model's own full name is in the hint.
 function ctlDoing(who,...kids){const line=el("p","ctl-doing",ctlAgent(who.agent),...kids);line.title=who.model||"";return line}
 function ctlButton(text,run,cls="ctl-btn"){const b=el("button",cls,text);b.type="button";b.onclick=run;return b}
@@ -218,8 +273,12 @@ function ctlPipeline(task){
 function ctlCurrent(task){
   const run=task.runs.at(-1),asks=task.state==="asks",rounds=ctlRounds(task);
   const card=el("article","ctl-card"+(asks?" asks":""),el("div","ctl-card-top",el("h3","",task.title),ctlButton(tr("Отменить"),()=>ctlStop(task))));
+  const locals=ctlLocals(task),mine=run?.agent==="local"&&locals.find(found=>found.run===run);
   if(asks)card.append(ctlQuestion(task));
-  else if(run)card.append(ctlDoing(run,el("b","",ctlName(run)),el("span","",tr(CTL_DOING[run.stage])),el("span","ctl-dim",[tr("{0} мин",[Math.max(0,Math.round((now()-run.started)/60))]),rounds>1?tr("круг {0}",[rounds]):""].filter(Boolean).join(" · "))));
+  else if(run){
+    const doing=ctlDoing(run,el("b","",mine?tr("Локальная модель"):ctlName(run)),el("span","",tr(CTL_DOING[run.stage])),el("span","ctl-dim",[tr("{0} мин",[Math.max(0,Math.round((now()-run.started)/60))]),rounds>1?tr("круг {0}",[rounds]):""].filter(Boolean).join(" · ")));
+    card.append(locals.length?el("div","ctl-doing-local",doing,...(mine?[ctlLocalLine(mine,task,true)]:[]),...locals.filter(found=>found!==mine).map(found=>ctlLocalLine(found,task))):doing);
+  }
   card.append(ctlPipeline(task));
   if(!asks&&run?.stage==="trial")card.append(el("p","ctl-dim",tr("Проверки проекта идут на чистой копии, это может занять несколько минут.")));
   if(!asks&&run?.tail)card.append(el("p","ctl-live",run.tail));
@@ -229,13 +288,16 @@ function ctlCurrent(task){
 }
 function ctlRetry(task){return ctlButton(tr("Попробовать ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"answer",text:tr("Попробовать ещё раз")},"Ответ не отправлен"),"ctl-btn pri")}
 function ctlQuestion(task){
+  const locals=ctlLocals(task).map(found=>ctlLocalLine(found,task));
+  if(task.choice==="local")return el("div","ctl-question",...locals,el("p","",task.question||""),
+    el("div","ctl-choice",ctlRetry(task),ctlButton(tr("Передать облачному агенту"),()=>ctlSend("controller_act",{id:task.id,do:"cloud"},"Не передано"))));
   // A command that failed has nothing to be told: it is only run again.
-  if(task.prepare||["checks","show","commit","ship"].includes(task.stage))return el("div","ctl-question",el("p","ctl-tail",task.question||""),ctlRetry(task));
+  if(task.prepare||["checks","show","commit","ship"].includes(task.stage))return el("div","ctl-question",...locals,el("p","ctl-tail",task.question||""),ctlRetry(task));
   const field=ctlAnswerField(task),box=ctlComposer(field,tr("Ваш ответ"));
   // The field lets the cursor go first: a card is not drawn again under it.
   const send=()=>{box.querySelector("textarea").blur();ctlSubmit(field,"controller_act",{id:task.id,do:"answer"},"Ответ не отправлен")};
   const answer=ctlButton(tr("Ответить"),send,"ctl-btn pri");answer.dataset.send=field;answer.disabled=ctlLocked(field);
-  return el("div","ctl-question",el("p","",task.question||""),box,answer);
+  return el("div","ctl-question",...locals,el("p","",task.question||""),box,answer);
 }
 async function ctlStop(task){
   if(task.state!=="queued"&&!await confirmAction(tr("Отменить задачу?"),{text:tr("Агент остановится. Сделанное останется в отдельной рабочей копии."),confirm:tr("Отменить задачу"),danger:true}))return;
@@ -256,9 +318,9 @@ function ctlQueue({queue,now:current},data){
 function ctlPast(task,newest){
   const rounds=ctlRounds(task),minutes=task.started&&task.finished?Math.max(1,Math.round((task.finished-task.started)/60)):0;
   const facts=[tr(task.shipped?"выкачено":task.prepare&&task.state==="done"?"готово":CTL_ENDED[task.state]),task.finished?relativeTime(task.finished):"",minutes?tr("{0} мин",[minutes]):"",rounds>1?tr("переделок: {0}",[rounds-1]):task.state==="done"&&!task.prepare?tr("с первого раза"):""];
-  const key="t"+task.id,open=ctl.open.has(key)!==newest,head=el("button","ctl-past-head",el("span","ctl-dot "+(task.state==="done"?"ok":"stopped"),svgIcon(task.state==="done"?"check":"x")),el("span","ctl-task-text",el("b","",task.title),el("span","ctl-dim",facts.filter(Boolean).join(" · "))),svgIcon(open?"chevron-down":"chevron-right"));
+  const key="t"+task.id,open=ctl.open.has(key)!==newest,head=el("button","ctl-past-head",el("span","ctl-dot "+(task.state==="done"?"ok":"stopped"),svgIcon(task.state==="done"?"check":"x")),el("span","ctl-task-text",el("b","",task.title),el("span","ctl-dim",facts.filter(Boolean).join(" · ")),...ctlLocals(task).map(found=>ctlLocalLine(found,task))),svgIcon(open?"chevron-down":"chevron-right"));
   head.type="button";head.setAttribute("aria-expanded",String(open));head.onclick=()=>ctlToggle(key);
-  return el("div","ctl-past",head,...(open?[ctlPipeline(task),ctlResult(task),ctlRuns(task)]:[]),
+  return el("div","ctl-past",head,...(open?[ctlPipeline(task),ctlResult(task),ctlJudge(task),ctlRuns(task)]:[]),
     ...(task.prepare&&task.state==="cancelled"?[ctlButton(tr("Подготовить ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"again"},"Не начато"))]:[]),
     ...(task.state==="done"&&task.ships&&!task.shipped?[ctlButton(tr("Выкатить"),()=>ctlShip(task),"ctl-btn pri")]:[]));
 }
@@ -270,7 +332,7 @@ function ctlDetails(task){
   if(!task.runs.length)return "";
   const key="t"+task.id,open=ctl.open.has(key),more=ctlButton(open?tr("Скрыть ход работы"):tr("Ход работы: шагов {0}",[task.runs.length]),()=>ctlToggle(key),"ctl-link");
   more.setAttribute("aria-expanded",String(open));
-  return el("div","",more,...(open?[ctlResult(task),ctlRuns(task)]:[]));
+  return el("div","",more,...(open?[ctlResult(task),ctlJudge(task),ctlRuns(task)]:[]));
 }
 function ctlResult(task){
   const built=task.runs.filter(run=>run.stage==="build"&&run.state==="ok").at(-1)?.report||{},box=el("div","ctl-result");
@@ -298,9 +360,11 @@ function ctlRuns(task){
   for(const run of task.runs){
     if(run.round!==round){round=run.round;if(round>1)list.append(el("div","ctl-round",tr("Круг {0}: переделка по замечаниям",[round])))}
     const key="r"+run.id,open=ctl.open.has(key),minutes=run.finished?Math.round((run.finished-run.started)/60):0;
-    const head=el("button","ctl-run-head",ctlAgent(run.agent),el("span","ctl-run-name",el("b","",tr(CTL_STAGES[run.stage]||CTL_PREPARE[run.stage])),el("span","ctl-dim",[ctlName(run),minutes?tr("{0} мин",[minutes]):""].filter(Boolean).join(" · "))),el("span","ctl-verdict "+run.state,tr(run.agent==="code"&&run.state==="ok"?"готово":CTL_RUN[run.state])));
+    // One judgment on a line: a mark stands instead of "accepted", and a model that did not start has not failed.
+    const mark=run.local?.mark,end=CTL_LOCAL_ENDS[run.local?.end],verdict=mark?ctlBad(""):end?el("span","ctl-mark",tr(end)):el("span","ctl-verdict "+run.state,tr(run.agent==="code"&&run.state==="ok"?"готово":CTL_RUN[run.state]));
+    const head=el("button","ctl-run-head"+(run.agent==="local"?" local":""),ctlAgent(run.agent),el("span","ctl-run-name",el("b","",tr(CTL_STAGES[run.stage]||CTL_PREPARE[run.stage])),el("span","ctl-dim",[ctlName(run),minutes?tr("{0} мин",[minutes]):""].filter(Boolean).join(" · "))),verdict);
     head.type="button";head.title=run.model||"";head.setAttribute("aria-expanded",String(open));head.onclick=()=>{ctlToggle(key);if(ctl.open.has(key))ctlLog(run)};
-    list.append(el("div","ctl-run",head,...(open?[ctlReport(run)]:run.report.summary?[el("p","ctl-summary",run.report.summary)]:[])));
+    list.append(el("div","ctl-run",head,...(mark?[el("p","ctl-why",...ctlWhy(mark))]:[]),...(open?[ctlReport(run)]:run.report.summary?[el("p","ctl-summary",run.report.summary)]:[])));
   }
   return list;
 }
@@ -386,4 +450,4 @@ function ctlSettings(){
     el("div","ctl-fields",ctlField(tr("Начинать с, час"),from),ctlField(tr("и до, час"),to),ctlField(tr("Задач в час"),pace)),
     el("label","ctl-check",paused,el("span","",tr("Пауза: новые задачи не начинать"))),ctlButton(tr("Сохранить"),save,"ctl-btn pri")];
 }
-if(typeof module!=="undefined")module.exports={ctlModel,ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit};
+if(typeof module!=="undefined")module.exports={ctlModel,ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit,ctlLocals,ctlJudged};

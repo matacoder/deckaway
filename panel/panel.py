@@ -1704,8 +1704,26 @@ def controller_service():
     with _controller_lock:
         if _controller is None:
             from integrations.controller import Controller
-            _controller = Controller(os.path.expanduser('~/.config/cc-panel'), tmux, usage, DEFAULT_LANGUAGE, tr=tray_text, notify=controller_notice, local=local_now)
+            _controller = Controller(os.path.expanduser('~/.config/cc-panel'), tmux, usage, DEFAULT_LANGUAGE, tr=tray_text, notify=controller_notice, local=local_now, models=controller_models)
         return _controller
+
+
+def controller_models():
+    """Local models a controller may give a step to, this computer's first, named in the owner's words. Asks connected computers."""
+    from integrations.local_worker import candidate
+    model_service()
+    _model_relay.start()
+    rows = []
+    for profile in worker_profiles():
+        try:
+            entry = candidate(profile)
+        except ValueError:
+            continue
+        if entry and (paired := profile.get('paired_model')):  # The profile's own name has the computer's glued to it.
+            rows.append({**entry, 'name': profile['models'][0]['name'], 'computer': remote_decks.get(paired['deck'])['name']})
+        elif entry:
+            rows.append({**entry, 'computer': network_settings.get()['name'] or socket.gethostname()})
+    return rows
 
 
 def controller_notice(text, task, can_stop, pictures=()):

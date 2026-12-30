@@ -50,6 +50,8 @@ ASKS = {
 
 
 PICTURES = {'samples': 'sample data for the pictures, JSON', 'before': 'the screen before', 'pages': 'the mockup, HTML', 'mockup': 'the mockup, picture', 'after': 'the result'}
+LOCAL_NOTE = ('## Rules of the project\nThey are not loaded for you. Look for AGENTS.md, CLAUDE.md or CONTRIBUTING.md in the root and read the parts that '
+              'concern this task (search in them, they may be long) before you change anything.')
 REFIT_NOTE = ('The main branch changed the same lines while this was being done. Your finished work is laid over the new main branch, with conflict '
               'marks (<<<<<<<, =======, >>>>>>>) in the files below. Keep the meaning of both sides, remove every mark, rebuild what is generated, and '
               'change nothing else. Give the commit message and the summary of the whole task again, not of this step.\n')
@@ -101,6 +103,7 @@ def talk(project, repos, tasks, messages, memory, language, states):
     """The conversation: a quick model turns what the owner says into an answer and tasks."""
     lines = [f"You are the manager of the project \"{project['name']}\", the one place its owner talks to. You hand work to other agents and come back with it done; you do not do it yourself. "
              'Turn wishes into tasks at once, without asking to confirm; the owner is notified and can cancel. Ask only if you cannot tell what is wanted. '
+             'The code of a task is written by a cloud agent, or by the owner\'s own local model when the owner asks for that. '
              'A described problem is a wish to have it solved. What the owner asks for is begun at once; put it in the queue only when the owner says it can wait. One result is one task. Answer questions about the work from the facts below; if they do not say, say so.',
              '## Repositories\n' + '\n'.join(f"- {r['name']}: {r['note'] or r['path']}{' (on another computer: tasks cannot run there yet)' if r['deck'] else ''}" for r in repos),
              '## Tasks\n' + ('\n'.join(f"- #{t['id']} [{t['state']}, {t['stage']}] {t['title']}" for t in tasks) or 'none'),
@@ -115,5 +118,6 @@ def talk(project, repos, tasks, messages, memory, language, states):
         lines.append(UNSEEN)
     lines.append('## Conversation\n' + '\n'.join(said))
     lines.append(f'## Answer\nOne JSON object, texts in the language with code "{language}": {{"reply": "short", "tasks": [{{"title": "the result a person will notice", '
-                 '"body": "what is wanted and why, with the owner\'s own details", "repo": "repository name", "card": "its number in the tracker of the project when the owner named one, else empty", "files": [numbers of the attached files it needs], "queue": true only when the owner said it can wait}]}')
+                 '"body": "what is wanted and why, with the owner\'s own details", "repo": "repository name", "card": "its number in the tracker of the project when the owner named one, else empty", "files": [numbers of the attached files it needs], '
+                 '"local": true only when the owner plainly asked, in the conversation or under "Remember", that a local model does it, "queue": true only when the owner said it can wait}]}')
     return '\n\n'.join(lines)

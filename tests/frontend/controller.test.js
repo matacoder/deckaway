@@ -1,4 +1,4 @@
-const {ctlModel,ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit}=require('../../frontend/controller.js');
+const {ctlModel,ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit,ctlLocals,ctlJudged}=require('../../frontend/controller.js');
 const {ctlChoices,ctlWanted,ctlPickState,ctlCounted}=require('../../frontend/controller-new.js');
 const {ctlPlace,ctlNameParts,ctlRest}=require('../../frontend/controller-compose.js');
 const run=(stage,state,round=1)=>({stage,state,round,agent:'claude',report:{}});
@@ -10,6 +10,37 @@ test.each([
   ['antigravity','gemini-helium-low','Antigravity · Gemini Helium'],['antigravity','gemini-4-neon-high','Antigravity · Gemini 4 Neon'],['antigravity','gemini-4-neon','Antigravity · Gemini 4 Neon'],
   ['antigravity','other-low','Antigravity · other-low'],['code','',''],['','',''],[undefined,undefined,''],
 ])('%s with the model "%s" is called "%s"',(agent,model,name)=>expect(ctlModel(agent,model)).toBe(name));
+
+describe('a local model',()=>{
+  const lent=(id,local,round=1,state='ok')=>({...run('build',state,round),id,agent:'local',model:'alias',local:{name:'Qwen4 27B',computer:'Office',end:'done',mark:null,...local}});
+  const mark={by:'program',reason:'review',at:1},locals=runs=>ctlLocals({runs}).map(({run,rounds})=>[run.id,run.local.name,rounds]);
+  beforeAll(()=>{global.tr=text=>text});
+  afterAll(()=>{delete global.tr});
+  test('is called by the owner\'s name for it and its computer, or by what is known',()=>{
+    expect(ctlModel('local','alias',{name:'Qwen4 27B',computer:'Office'})).toBe('Локальная модель · Qwen4 27B · Office');
+    expect(ctlModel('local','alias')).toBe('Локальная модель · alias');
+    expect(ctlModel('local','',{name:'',computer:''})).toBe('Локальная модель');
+  });
+  test('is told once per task with the rounds that are marked, each computer apart',()=>{
+    expect(locals([lent(1,{mark}),run('code_review','changes'),lent(2,{},2),lent(3,{mark},3)])).toEqual([[3,'Qwen4 27B',[1,3]]]);
+    expect(locals([lent(1,{}),lent(2,{computer:'Laptop',mark},2)])).toEqual([[1,'Qwen4 27B',[]],[2,'Qwen4 27B',[2]]]);
+  });
+  test('that was not found is told only while nothing came after it',()=>{
+    const none=id=>lent(id,{name:'',computer:'',end:'unavailable'},1,'failed');
+    expect(locals([lent(1,{}),none(2)])).toEqual([[1,'Qwen4 27B',[]],[2,'',[]]]);
+    expect(locals([none(1),lent(2,{})])).toEqual([[2,'Qwen4 27B',[]]]);
+  });
+  test('is judged by every mark, else by its last finished work',()=>{
+    const judged=runs=>ctlJudged({runs}).map(run=>run.id);
+    expect(judged([lent(1,{mark}),lent(2,{},2)])).toEqual([1]);
+    expect(judged([lent(1,{}),lent(2,{},2),lent(3,{end:'late'},3,'failed')])).toEqual([2]);
+    expect(judged([lent(1,{end:'unavailable'},1,'failed'),run('build','ok')])).toEqual([]);
+  });
+  test('is not looked for in the answer of an earlier version',()=>{
+    expect(locals([run('build','ok'),{...run('build','ok'),local:{}}])).toEqual([]);
+    expect(ctlJudged({runs:[run('build','ok')]})).toEqual([]);
+  });
+});
 
 test('steps show what is done, what runs and what is ahead',()=>{
   const task={state:'running',stage:'build',size:'M',ui:true,runs:[run('journey','ok'),run('architecture','ok'),run('arch_review','ok'),run('build','running')]};

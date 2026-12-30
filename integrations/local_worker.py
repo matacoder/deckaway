@@ -11,7 +11,7 @@ from .pi import model_config
 from .relay import IDENTITY, paired_model_descriptor, private_write
 
 MAX_WORKERS = 8
-MAX_RUNTIME = 1800
+MAX_RUNTIME = 3600  # A stage of a controller; the skill's own workers ask for at most half of it.
 HEARTBEAT_TTL = 45
 TOKEN = re.compile(r'[0-9a-f]{64}\Z')
 ALIAS = re.compile(r'[A-Za-z0-9][A-Za-z0-9._/+:-]{0,239}\Z')

@@ -4,6 +4,8 @@ import shlex
 
 from .controller_shots import SHOTS
 
+FAILS, LONGEST = 3, 3600  # Starts of a stage in a row without a result; seconds one may take.
+
 
 def branch(task):
     return f'deckaway/task-{task}'

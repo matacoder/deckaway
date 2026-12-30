@@ -586,6 +586,66 @@ test('an old page says so instead of showing the number of the new version', asy
   await expect(page.locator('#ver')).toHaveText('Обновить страницу');
 });
 
+const lent = (id, state, summary, local, extra = {}) => run(id, 'build', state, 'local', summary, { model: 'qwen4-alias', local: { name: 'Qwen4 80B Heretic Uncensored 256K (Q4_K_M)', computer: 'Игровой компьютер в офисе', end: 'done', mark: null, ...local }, ...extra });
+const bad = (by, reason) => ({ by, reason, at: at - 600 });
+
+for (const width of [390, 1280]) test(`the work of a local model is named, and a bad result stays marked (${width})`, async ({ app, page }) => {
+  const one = project();
+  Object.assign(one.tasks[1], { stage: 'build', runs: [lent(1, 'ok', 'Первая попытка', { mark: bad('program', 'checks') }), run(2, 'checks', 'changes', 'code', 'Упали 2 теста'), lent(3, 'running', '', { end: '' }, { round: 2, report: {} })] });
+  Object.assign(one.tasks[2], { round: 2, runs: [lent(11, 'ok', 'Поиск работает', { mark: bad('program', 'review') }), run(12, 'code_review', 'changes', 'claude', 'Ищет не то'), lent(13, 'ok', 'Исправлено', {}, { round: 2 })] });
+  app.controllers = [one];
+  await app.open({ width, height: 844 });
+  await page.evaluate(() => openController('1'));
+  const fits = async () => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    expect(await page.locator('.ctl-work').evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  };
+  const doing = page.locator('#ctl_now .ctl-doing-local'), past = page.locator('.ctl-past');
+  await expect(doing.locator('.ctl-doing b')).toHaveText('Локальная модель');
+  await expect(doing.locator('.ctl-local')).toContainText('Qwen4 80B Heretic Uncensored 256K (Q4_K_M) · Игровой компьютер в офисе');
+  await expect(doing.locator('.ctl-mark.bad')).toHaveText('Плохой результат · круг 1');
+  await expect(past.locator('.ctl-past-head .ctl-mark.bad')).toHaveText('Плохой результат · круг 1');
+  await fits();
+  await past.locator('.ctl-past-head').click();
+  const judge = past.locator('.ctl-judge');
+  await expect(judge).toContainText('Ревью вернуло работу');
+  await expect(judge).toContainText('замените эту модель на компьютере «Игровой компьютер в офисе»');
+  await expect(past.locator('.ctl-run .ctl-mark.bad')).toHaveCount(1);
+  await fits();
+  await judge.getByRole('button', { name: 'Снять отметку' }).click();
+  await expect.poll(() => app.controllerActions.at(-1)).toEqual(['act', { id: 1, do: 'mark', run: 11, bad: false }]);
+  one.tasks[2].runs[0].local.mark = null;
+  await page.evaluate(() => loadController());
+  await expect(past.locator('.ctl-mark')).toHaveCount(0);
+  // Without a mark the block is about the last work.
+  await judge.getByRole('button', { name: 'Плохой результат' }).click();
+  await expect.poll(() => app.controllerActions.at(-1)).toEqual(['act', { id: 1, do: 'mark', run: 13, bad: true }]);
+  one.tasks[2].runs[2].local.mark = bad('owner', '');
+  await page.evaluate(() => loadController());
+  await expect(judge).toContainText('Отмечено вами');
+  await judge.getByRole('button', { name: 'Локальные модели' }).click();
+  await expect(page.locator('#settings_dlg')).toBeVisible();
+});
+
+test('a local model that did not start leaves two buttons, and a cloud agent only on a tap', async ({ app, page }) => {
+  const one = project();
+  Object.assign(one.tasks[1], { state: 'asks', stage: 'build', choice: 'local', round: 1, question: 'Локальная модель недоступна или занята.', runs: [lent(1, 'failed', 'Недоступна', { end: 'unavailable' })] });
+  app.controllers = [one];
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  const question = page.locator('.ctl-question');
+  await expect(question.getByRole('button')).toHaveText(['Попробовать ещё раз', 'Передать облачному агенту']);
+  await expect(question.locator('textarea')).toHaveCount(0);
+  await expect(question.locator('.ctl-mark')).toHaveText('Не запустилась');
+  await expect(question.locator('.ctl-mark.bad')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await question.getByRole('button', { name: 'Передать облачному агенту' }).click();
+  await expect.poll(() => app.controllerActions.at(-1)).toEqual(['act', { id: 2, do: 'cloud' }]);
+  Object.assign(one.tasks[1], { choice: '', question: 'Какой банк?' });
+  await page.evaluate(() => loadController());
+  await expect(question.locator('textarea')).toHaveCount(1);
+});
+
 test('a failed command is run again with one button, and the rollout by itself is a switch', async ({ app, page }) => {
   const one = project();
   Object.assign(one.tasks[0], { state: 'asks', stage: 'show', question: 'Команда проекта не может работать на этом компьютере:\nno browser' });

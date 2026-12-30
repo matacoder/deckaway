@@ -118,7 +118,7 @@ class Files:
         rest = [file for file in files.values() if file['file'] not in taken]
         for (repo, item), own in zip(wanted, named):
             self.add_task(project['id'], repo, str(item['title'])[:200], item.get('body') or '', ''.join(re.findall(r'\d', str(item.get('card') or '')))[:12],
-                          now=item.get('queue') is not True, files=[*own, *rest])
+                          now=item.get('queue') is not True, files=[*own, *rest], local=item.get('local') is True)
 
 
 def folders(paths):

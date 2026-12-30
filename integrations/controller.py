@@ -12,15 +12,16 @@ import tempfile
 import threading
 import time
 
-from . import controller_agents as agents, controller_briefs as briefs, controller_places as places, controller_shots as shots
+from . import controller_agents as agents, controller_briefs as briefs, controller_local as launcher, controller_places as places, controller_shots as shots
 from .controller_files import Files, folders, worded
+from .controller_judge import Judge, named
 from .controller_prepare import STEPS, Prepare
-from .controller_rules import branch, checked, clean, commit_message, following, given, notes_of, pages_of
+from .controller_rules import FAILS, LONGEST, branch, checked, clean, commit_message, following, given, notes_of, pages_of
 from .controller_runs import Runs, git
 from .controller_store import Store
 from .controller_view import View
 
-EVERY, ROUNDS, PLAN_ROUNDS, FAILS, LONGEST = 3, 3, 2, 3, 3600
+EVERY, ROUNDS, PLAN_ROUNDS = 3, 3, 2
 REVIEWS = ('code_review', 'design_review', 'journey_review')
 SEEING = ('samples', 'mockup', 'build', 'design_review', 'journey_review')  # Stages that are given the pictures.
 COMMANDS = ('card', 'before', 'checks', 'show', 'commit', 'ship')
@@ -32,11 +33,12 @@ CROWDED = 60  # Seconds before a busy pool of trees is looked at again.
 OPEN = ('queued', 'running', 'asks')
 
 
-class Controller(View, Prepare, Files):
-    def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time, local=lambda: None):
+class Controller(View, Prepare, Files, Judge):
+    def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time, local=lambda: None, models=list):
         self.store, self.runs = Store(Path(directory) / 'controllers.sqlite3', clock), Runs(Path(directory) / 'controller', tmux)
         self.usage, self.language, self.tr, self.clock = usage, language, tr, clock
         self.local = local  # The local model's state, only shown: agents are chosen by `usage`.
+        self.models = models  # () -> the local models that answer now, this computer's first; it asks other computers.
         self.notify = notify or (lambda text, task, can_stop, pictures: None)
         self.lock, self.thread, self.crowded = threading.RLock(), None, {}
         self.thinking = {}  # {project: the agent and model asked right now, {} until one is}
@@ -122,14 +124,19 @@ class Controller(View, Prepare, Files):
                 return self.skip(project, task)
             agent, chosen, argv, text = 'code', '', ['sh', '-c', line], commit_message(task) if stage == 'commit' else ''
         else:
-            agent = self.choose(stage, data)
+            lent = self.borrow() if stage == 'build' and data.get('local') else None
+            if lent == {}:
+                return self.nothing_lent(task)
+            agent = 'local' if lent else self.choose(stage, data)
             if agent is None:
                 return self.ask(task, self.tr('Ни один агент сейчас не может взять этот шаг: лимиты исчерпаны или агенты не отвечают. Попробовать ещё раз?'))
-            chosen, pictures = agents.model(agent, stage), self.runs.shots(task['id'], 'x').parent
+            chosen, pictures = lent['model'] if lent else agents.model(agent, stage), self.runs.shots(task['id'], 'x').parent
             seen = [*([str(pictures)] if stage in SEEING and pictures.is_dir() else []), *folders(self.paths(data))]
             argv, text = agents.command(agent, stage, chosen, data['tree'], seen), agents.stdin_text(agent, self.brief(stage, task, repo, settings))
+            if lent:
+                argv, text = launcher.wrap(lent, argv), f'{briefs.LOCAL_NOTE}\n\n{text}'
         run = self.store.add('runs', task=task['id'], stage=stage, round=data.get('round', 1), agent=agent, model=chosen, state='running',
-                             started=self.clock(), report={})
+                             started=self.clock(), report={}, local=named(lent) if agent == 'local' else {})
         self.store.update('tasks', task['id'], data={**data, 'run': run})
         self.runs.start(run, argv, tree, text, agents.FOLDERS, {**given(task), **({} if agent == 'code' else agents.NO_PUSH)})
 
@@ -186,12 +193,14 @@ class Controller(View, Prepare, Files):
                       'summary': (tail.splitlines() or [''])[-1][:300]}
         else:
             report = agents.report(agents.answer(run['agent'], output))
+            if run['agent'] == 'local' and (code != 0 or not report or not isinstance(report.get('summary'), str)):
+                return self.local_failed(project, task, run, code)
         if code is None or not isinstance(report, dict) or not isinstance(report.get('summary'), str):
             return self.failed(project, task, run, code, output)
         if stage in ('samples', 'mockup') and not self.drawn(task, stage):
             return self.failed(project, task, run, code, output, 'Агент не подготовил файл')
         state = 'changes' if report.get('verdict') == 'changes' else 'ok'
-        self.store.update('runs', run['id'], state=state, finished=self.clock(), report=report)
+        self.store.update('runs', run['id'], state=state, finished=self.clock(), report=report, local={**run['local'], 'end': 'done'} if run['agent'] == 'local' else {})
         data = {**task['data'], 'run': None, 'tried': [], 'fails': 0}
         if stage not in COMMANDS:
             data['reports'] = {**data.get('reports', {}), stage: report}
@@ -278,10 +287,10 @@ class Controller(View, Prepare, Files):
 
     def built(self, project, task):
         data, fresh = task['data'], self.own_shots(task)
-        data['notes'] = []
         _, data['size_of_change'], exact = places.change(data['tree'], data['base'])
         if not data['size_of_change']:
-            return self.ask(task, self.tr('Агент ничего не изменил. Попробовать ещё раз?'))
+            return self.ask(task, self.tr('Агент ничего не изменил. Попробовать ещё раз?'), self.choice(data))
+        data['notes'] = []
         # Only the commit message was wrong: the reviews have seen this very content.
         seen = exact == data.get('reviewed')
         if data.pop('redo', False) and not (seen or fresh):  # The pictures left are of the work before it was redone.
@@ -290,11 +299,12 @@ class Controller(View, Prepare, Files):
 
     def back(self, project, task, report):
         data = task['data']
+        self.blame(task)
         data['notes'] = notes_of(report)
         data['reviewed'] = places.change(data['tree'], data['base'])[2] if task['stage'] == 'commit' else ''
         if data.get('round', 1) >= ROUNDS:
             task['stage'] = 'build'
-            return self.ask(task, self.tr('Переделывали {0} раза, замечания остались. Продолжить?').replace('{0}', str(ROUNDS)))
+            return self.ask(task, self.tr('Переделывали {0} раза, замечания остались. Продолжить?').replace('{0}', str(ROUNDS)), self.choice(data))
         data.update(round=data.get('round', 1) + 1, redo=True)  # Until it is built again, the page shows no result.
         return self.enter(project, task, 'build')
 
@@ -372,8 +382,9 @@ class Controller(View, Prepare, Files):
             print(f'Controller tracker: {type(error).__name__}', flush=True)
             self.store.say(task['project'], 'event', self.tr('Не получилось отметить результат в трекере проекта'), task['id'])
 
-    def ask(self, task, question):
-        self.store.update('tasks', task['id'], stage=task['stage'], data={**task['data'], 'question': question, 'run': None})
+    def ask(self, task, question, choice=''):
+        """`choice`: the page offers two buttons, again or a cloud agent, instead of a field to answer in."""
+        self.store.update('tasks', task['id'], stage=task['stage'], data={**task['data'], 'question': question, 'choice': choice, 'run': None})
         if self.store.move(task['id'], ('queued', 'running'), 'asks'):
             self.tell(task, f"{task['title']}\n{question}")
 
@@ -410,20 +421,21 @@ class Controller(View, Prepare, Files):
             raise ValueError('Этот репозиторий уже в проекте')
         return {'id': self.store.add('repos', project=project['id'], name=Path(path).name, deck=deck, path=path, note=str(d.get('note') or '')[:300], settings=places.checked(d.get('settings') or {}))}
 
-    def add_task(self, project, repo, title, body='', card='', now=False, files=()):
+    def add_task(self, project, repo, title, body='', card='', now=False, files=(), local=False):
         """The owner hears of it and can say no. `now`: the owner's own wish, begun at once whatever the hour and the pace;
-        anything else waits `hold` seconds and its turn."""
+        anything else waits `hold` seconds and its turn. `local`: the owner asked that a local model writes the code."""
         repo = self.store.one('repos', repo)
         if repo['project'] != project or repo['deck']:
             raise ValueError('Задачи пока выполняются только на этом компьютере')
         hold = 0 if now else self.store.settings(self.store.one('projects', project))['hold']
         task = self.store.add('tasks', project=project, repo=repo['id'], title=clean(title, 200, 'Задача'), body=str(body)[:8000], state='queued',
-                              stage='journey', start_after=self.clock() + hold, created=self.clock(), data={**({'number': card} if card else {}), **({'force': True} if now else {}), **({'files': list(files)} if files else {})})
+                              stage='journey', start_after=self.clock() + hold, created=self.clock(), data={**({'number': card} if card else {}), **({'force': True} if now else {}), **({'files': list(files)} if files else {}), **({'local': True} if local else {})})
         self.tell(self.store.one('tasks', task), self.tr('Беру в работу: {0}' if now else 'В очереди: {0}').replace('{0}', title), can_stop=True)
         return task
 
     def act(self, d):
-        """stop: also in the middle of a run; go: now, whatever the hour and the pace; answer: to the task's question."""
+        """stop: also in the middle of a run; go: now, whatever the hour and the pace; answer: to the task's question;
+        mark: a local model's work as bad, or not; cloud: a cloud agent goes on instead of the local model."""
         with self.lock:
             task, what = self.store.one('tasks', d.get('id')), d.get('do')
             if what == 'stop' and task['stage'] == 'ship' and task['state'] == 'running':
@@ -431,10 +443,14 @@ class Controller(View, Prepare, Files):
             if what == 'stop' and self.store.move(task['id'], OPEN, 'cancelled', finished=self.clock()):
                 if run := task['data'].get('run'):
                     self.runs.stop(run)
-                    self.store.update('runs', run, state='stopped', finished=self.clock())
+                    self.stopped(run)
                 if task['data'].get('tree'):
                     places.park(self.store.one('repos', task['repo']), task['data']['tree'], task['data']['base'], task['id'])
                 self.store.say(task['project'], 'event', self.tr('Отменено: {0}').replace('{0}', task['title']), task['id'])
+            elif what == 'mark':
+                self.mark(task, d.get('run'), d.get('bad'))
+            elif what == 'cloud' and task['state'] == 'asks' and task['data'].get('choice') == 'local':
+                self.to_cloud(task)
             elif what == 'again':
                 self.prepare_again(task)
             elif what == 'go' and task['state'] == 'queued':
@@ -462,7 +478,7 @@ class Controller(View, Prepare, Files):
     def answered(self, task, text, files=()):
         message = self.say_with(task['project'], text, list(files), task['id'])
         answer = {'question': task['data'].get('question', ''), 'answer': text, **({'files': [file['name'] for file in files]} if files else {})}
-        data = {**task['data'], 'answers': [*task['data'].get('answers', []), answer], 'question': '', 'tried': [], 'fails': 0, 'run': None,
+        data = {**task['data'], 'answers': [*task['data'].get('answers', []), answer], 'question': '', 'choice': '', 'tried': [], 'fails': 0, 'run': None,
                 'files': [*task['data'].get('files', []), *({'name': file['name'], 'file': f"{message}/{file['file']}"} for file in files)]}
         if data.get('round', 1) >= ROUNDS:
             data['round'] = data['round'] + 1 - ROUNDS  # Another set of rounds; the history keeps every run.

@@ -1557,6 +1557,22 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-drop{display:grid;place-items:center;width:var(--h-sm);height:var(--h-sm);color:var(--mut)}
 .acts #n_go,.ctl-offer-do .pri{font-variant-numeric:tabular-nums}
 .ctl-offer-do{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:4px}.ctl-commands{margin:4px 0;width:100%}.ctl-commands dt{margin-top:6px}.ctl-commands dd{margin:0;font:var(--t-12)/1.5 var(--mono);overflow-wrap:anywhere}
+/* Work of a local model, one line everywhere: icon, "Local model", its name, its computer, a label. The name wraps, never cut. */
+.ctl-local{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s-4) var(--s-8);min-width:0}
+.ctl-local-who{display:flex;align-items:flex-start;gap:var(--s-8);min-width:0;font-size:var(--t-12);line-height:18px;color:var(--mut)}
+.ctl-local-who>span:last-child{min-width:0;overflow-wrap:anywhere}
+.ctl-local-who b,.ctl-task-text .ctl-local-who b{font-weight:500;color:var(--fg)}
+.ctl-local-who .ag{width:var(--icon-sm);height:18px}.ctl-local-who .ag svg{width:var(--icon-sm);height:var(--icon-sm)}
+.ctl-card .ctl-local-who .ag{width:var(--icon-lg)}.ctl-card .ctl-local-who .ag svg{width:var(--icon-lg);height:var(--icon-lg)}
+.ctl-mark{flex:none;padding:0 var(--s-8);border-radius:var(--r-xs);font-size:var(--t-12);font-weight:600;line-height:20px;white-space:nowrap;background:var(--sel);color:var(--fg)}
+.ctl-mark.bad{background:var(--bad-wash);color:var(--bad-text)}
+.ctl-doing-local{display:flex;flex-direction:column;gap:var(--s-8)}.ctl-under{margin-left:calc(var(--icon-lg) + var(--s-8))}
+.ctl-choice{display:flex;flex-wrap:wrap;gap:var(--s-8)}
+.ctl-judge{margin:0 0 var(--s-16);border:1px solid var(--bd);border-radius:var(--r-md);background:var(--side)}.ctl-past>.ctl-judge{margin-left:36px}
+.ctl-judge-row{display:flex;align-items:center;gap:var(--s-16);padding:var(--s-12) var(--s-16)}.ctl-judge-row+.ctl-judge-row{border-top:1px solid var(--bd)}
+.ctl-judge-text{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s-4);flex:1;min-width:0}
+.ctl-judge-text p{margin:0;overflow-wrap:anywhere}.ctl-judge-text b{font-weight:500;color:var(--fg2)}.ctl-judge-row .ctl-btn{min-width:148px}
+.ctl-why{margin:0 0 var(--s-4) 30px;color:var(--fg);overflow-wrap:anywhere}
 .ctl-tail{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow-y:auto}
 .ctl-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
 .ctl-check{display:flex;align-items:center;gap:8px}
@@ -1588,6 +1604,9 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
   .ctl-task .ctl-btn{flex:1}
   .ctl-past>.ctl-result,.ctl-past>.ctl-runs,.ctl-past>.ctl-btn{margin-left:0}
   .ctl-was{grid-template-columns:1fr;gap:12px}
+  .ctl-local-who,.ctl-mark{font-size:var(--t-13)}.ctl-choice .ctl-btn{flex:1 1 100%}
+  .ctl-past>.ctl-judge{margin-left:0}.ctl-judge-row{flex-direction:column;align-items:stretch;gap:var(--s-12);padding:var(--s-12)}
+  .ctl-run-head.local{flex-wrap:wrap;row-gap:var(--s-4)}.ctl-run-head.local .ctl-run-name{flex:1 1 calc(100% - 30px)}.ctl-run-head.local>:last-child{margin-left:30px}
   .ctl-pick{height:clamp(160px,22vh,240px)}
 }
 @media (max-width:760px),(pointer:coarse){

@@ -6,6 +6,10 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 
 - **The limits line shows your local model.** Under the message field of a session and of a project, after the subscriptions: "ready", "42 tok/s" while it writes, "waiting for an answer" while it reads a request, "in use" while an agent holds it, "unavailable" when it is off. The hint names the model. It stays in sight on a phone, where only the subscriptions fold under "…"; with no local model nothing is added.
 - It is the model of the computer the session or project lives on, or one of a computer connected to it. Only work that goes through DeckAway is seen: a model loaded past it shows as "ready".
+- **A project's local model can write the code of a task.** Ask for it in the conversation ("do it with the local model"): the step "Code" goes to a verified model of the project's computer, or of a connected one; the plan and the reviews stay with the cloud agents.
+- **You can see that a local model did it.** The running task, its steps and the finished task name the model and its computer.
+- **Bad work of a local model is marked "Bad result".** The mark appears when the checks, the pictures or a review send its work back, or when it gives no usable answer, and it stays after the work was redone, given to another agent or finished. You can set or remove it yourself in the opened task; a button leads to the local models, to replace one that fails again and again.
+- A model that did not start, was cut off or ran out of time gets no such mark: the task says what happened. A lost connection is tried again by itself; otherwise the task asks with two buttons, "Try again" and "Hand over to a cloud agent". A cloud agent never takes over without your tap.
 
 ## 3.5.1
 

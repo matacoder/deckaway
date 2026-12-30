@@ -33,7 +33,7 @@ class View:
             task['held'] = task['state'] == 'queued' and task['repo'] in unready
             # Being redone: the earlier result is no result. It stands last, so the numbers `shot` takes stay right.
             pictures = [(kind, path) for kind, path in pictures_of(data) if kind != 'after' or not data.get('redo')]
-            task.update({name: data.get(name) for name in ('size', 'ui', 'stand', 'shipped', 'round', 'question', 'size_of_change')}, number=data.get('number') or card_number(data), branch=branch(task['id']) if data.get('base') and not data.get('prepare') else '',
+            task.update({name: data.get(name) for name in ('size', 'ui', 'stand', 'shipped', 'round', 'question', 'choice', 'size_of_change')}, number=data.get('number') or card_number(data), branch=branch(task['id']) if data.get('base') and not data.get('prepare') else '',
                         shots=[{'kind': kind, 'name': Path(path).stem} for kind, path in pictures], runs=[run for run in runs if run['task'] == task['id']])
         messages = self.store.rows('SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 60', project['id'])[::-1]
         for message in messages:

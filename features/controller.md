@@ -122,6 +122,16 @@ Files of the owner (3.3.0):
 Which model answers (3.5.0): the page names the one asked right now (`thinker`), and an answer keeps the one that gave it;
 there is no fixed brain to name before a message is sent. Every agent's limit used up is said in words of its own.
 
+Local models (3.6.0):
+- Only the code, and only when the owner asks. The plan and the reviews stay with cloud agents: a weak model must not
+  judge its own work.
+- "Bad result" is a judgment of the work, so it comes only from what looked at the work: checks, pictures, reviews, an
+  answer in no usable form. A computer that is off, a lost connection or too little time says nothing about the model.
+- The mark belongs to a run, not to the task, and stays after the rework: the question it answers is whether the model
+  should be replaced. Only the owner removes it.
+- Nothing moves to the cloud by itself: the owner chose the local model, perhaps for the limits or for privacy.
+- Not marked: a local model's help inside an ordinary session (`deck-local`).
+
 Learned from the first live run: Codex cannot work in a tree where Linux forbids its sandbox (Ubuntu 24.04 without
 an AppArmor permission), so it is left out there and the page says so; an agent without a browser takes no screenshots,
 and the design review then judges by code only.

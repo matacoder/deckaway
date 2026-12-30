@@ -15,6 +15,7 @@ from .limits_plan import pace, verdict
 
 FOLDERS = ('~/.local/bin', '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin')
 PROGRAMS = {'claude': 'claude', 'codex': 'codex', 'antigravity': 'agy'}
+SPEAKS = {'local': 'claude'}  # A local model works through Claude Code: the same command and the same events.
 # Antigravity only reads: without a window it cannot ask for a command's permission and gives up at the first one.
 FIT = {
     'journey': ('claude', 'antigravity', 'codex'),
@@ -107,9 +108,9 @@ def model(agent, stage):
 
 def command(agent, stage, chosen, tree, folders=()):
     """The argument list; the brief comes on stdin (`stdin_text`). `folders`: outside the tree, it may read them."""
-    writes = stage in WRITES
+    agent, writes = SPEAKS.get(agent, agent), stage in WRITES
     extra = [] if agent == 'codex' else [part for folder in folders for part in ('--add-dir', str(folder))]
-    path = program(agent)
+    path = program(agent) or PROGRAMS[agent]  # A missing one is reported by the launcher of a local model.
     if agent == 'claude':
         mode = ['--permission-mode', 'acceptEdits', '--settings', SANDBOX, '--disallowedTools', ','.join(REFUSED)] if writes else ['--tools', '' if stage == 'talk' else 'Read,Grep,Glob']
         return [path, '-p', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--model', chosen, *mode, *extra]
@@ -138,7 +139,7 @@ def events(output):
 
 def answer(agent, output):
     """The agent's last message."""
-    last = ''
+    agent, last = SPEAKS.get(agent, agent), ''
     for event in events(output):
         if agent == 'claude' and event.get('type') == 'result':
             last = event.get('result') or last
@@ -177,7 +178,7 @@ def report(text):
 
 def steps(agent, output, limit=60):
     """What the agent did, one short line each, for the history: its words and the names of its actions."""
-    lines = []
+    agent, lines = SPEAKS.get(agent, agent), []
     for event in events(output):
         if agent == 'claude' and event.get('type') == 'assistant':
             for part in (event.get('message') or {}).get('content') or []:

@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, project INTEGER NOT NU
 CREATE INDEX IF NOT EXISTS tasks_state ON tasks(project, state);
 CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, task INTEGER NOT NULL REFERENCES tasks(id), stage TEXT NOT NULL,
     round INTEGER NOT NULL, agent TEXT NOT NULL, model TEXT NOT NULL, state TEXT NOT NULL
-    CHECK (state IN ('running', 'ok', 'changes', 'failed', 'stopped', 'skipped')), started REAL NOT NULL, finished REAL, report TEXT NOT NULL);
+    CHECK (state IN ('running', 'ok', 'changes', 'failed', 'stopped', 'skipped')), started REAL NOT NULL, finished REAL, report TEXT NOT NULL,
+    local TEXT NOT NULL DEFAULT '{}');
 CREATE INDEX IF NOT EXISTS runs_task ON runs(task);
 CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects(id),
     who TEXT NOT NULL CHECK (who IN ('owner', 'controller', 'event')), text TEXT NOT NULL, task INTEGER, at REAL NOT NULL,
@@ -31,7 +32,8 @@ CREATE INDEX IF NOT EXISTS messages_project ON messages(project, id);
 # hours: local time, a task starts only inside them; per_hour: tasks started in any 60 minutes; hold: seconds
 # between the notice "taking this" and the start, when the owner can still say no.
 DEFAULTS = {'hours': [10, 23], 'per_hour': 1, 'hold': 120, 'checks': '', 'paused': False, 'memory': ''}
-JSON_FIELDS = ('settings', 'data', 'report', 'notices', 'files')
+JSON_FIELDS = ('settings', 'data', 'report', 'notices', 'files', 'local')
+ADDED = (('messages', 'files', '[]'), ('messages', 'agent', ''), ('messages', 'model', ''), ('runs', 'local', '{}'))
 
 
 class Store:
@@ -44,11 +46,10 @@ class Store:
         self.path.chmod(0o600)
         with self.connect() as db:
             db.executescript(SCHEMA)
-            # A database from before attachments or signed answers; an earlier panel goes on writing messages without the columns.
-            known = {row['name'] for row in db.execute('PRAGMA table_info(messages)')}
-            for name, default in (('files', '[]'), ('agent', ''), ('model', '')):
-                if name not in known:
-                    db.execute(f"ALTER TABLE messages ADD COLUMN {name} TEXT NOT NULL DEFAULT '{default}'")
+            # A database from an earlier version; an earlier panel, put back, goes on writing without these columns.
+            for table, name, default in ADDED:
+                if name not in {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}:
+                    db.execute(f"ALTER TABLE {table} ADD COLUMN {name} TEXT NOT NULL DEFAULT '{default}'")
 
     @contextmanager
     def connect(self):
