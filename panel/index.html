@@ -250,20 +250,35 @@ iframe[inert]{pointer-events:none}
 .img-thumb{flex:none;display:block;height:120px;max-width:240px;padding:0;border:1px solid var(--bd);border-radius:var(--r-xs);overflow:hidden;background:var(--side2);cursor:zoom-in}
 .img-thumb img{display:block;height:100%;width:auto;max-width:240px;object-fit:cover}
 @media (hover:hover){.img-thumb:hover{border-color:var(--bd-hover)}}
-/* Flex, not grid: a grid row sizes to the picture, so a tall screenshot ignored max-height and ran off the screen. */
 /* The picture viewer stays dark in every theme, like a photo app's. */
-.viewer{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;background:rgba(10,10,12,.94);padding:calc(var(--sat) + 56px) 12px calc(var(--sab) + 64px)}
-.viewer[hidden]{display:none}
-.viewer img{flex:none;width:auto;height:auto;max-width:min(100%,calc(100vw - 24px));max-height:min(100%,calc(var(--app-h) - var(--sat) - var(--sab) - 120px));object-fit:contain;border-radius:6px;box-shadow:0 10px 40px #000a;touch-action:pinch-zoom;background:#fff1}
+.viewer{position:fixed;inset:0;z-index:70;background:rgba(10,10,12,.94)}
+/* Only the picture scrolls, inside this area; the controls stay around it and never cover it. */
+.viewer-scroll{position:absolute;top:calc(var(--sat) + 56px);right:68px;bottom:calc(var(--sab) + 64px);left:68px;display:flex;overflow:auto;overscroll-behavior:contain;touch-action:pinch-zoom}
+.viewer-scroll img{display:block;flex:none;width:auto;height:auto;max-width:100%;max-height:100%;margin:auto;border-radius:6px;background:#fff1;cursor:zoom-in}
+.viewer-scroll img.loading{visibility:hidden}.viewer-scroll.same img{cursor:default}
+/* Sideways a finger still flips the pictures. */
+.viewer-scroll.wide{touch-action:pan-y pinch-zoom}.viewer-scroll.wide img{max-height:none;cursor:zoom-out}
+.viewer-scroll p{margin:auto;color:var(--viewer-fg);font-size:var(--t-13)}
 /* The controls follow the visible part of a pinch-zoomed page at their own size: a zoomed picture hid them past the edge. */
 .viewer-chrome{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;transform-origin:0 0}.viewer-chrome>*{pointer-events:auto}
-.viewer-close{position:absolute;top:calc(var(--sat) + 10px);right:12px;display:grid;place-items:center;width:var(--tap);height:var(--tap);border-radius:50%;background:#ffffff1a;color:#fff}
-.viewer-close svg,.viewer-step svg{width:20px;height:20px}
-.viewer-step{position:absolute;top:50%;display:grid;place-items:center;width:var(--tap);height:var(--tap);margin-top:-22px;border-radius:50%;background:#ffffff1a;color:#fff}
-.viewer-step.prev{left:12px;transform:scaleX(-1)}.viewer-step.next{right:12px}
-.viewer-bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px calc(var(--sab) + 12px);color:var(--viewer-fg);font-size:var(--t-13)}
-.viewer-bar span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono)}
-.viewer-bar a{flex:none;color:#fff;text-decoration:none;padding:8px 12px;border-radius:var(--r-xs);background:#ffffff1a}
+.viewer-caption{position:absolute;top:var(--sat);left:16px;right:68px;height:56px;display:flex;align-items:center;color:var(--viewer-fg);font-size:var(--t-13);line-height:18px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.viewer-caption span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.viewer-caption b{font-weight:600;color:#fff}
+.viewer-close,.viewer-step{position:absolute;display:grid;place-items:center;width:var(--tap);height:var(--tap);border-radius:50%;background:#ffffff1a;color:#fff}
+.viewer-close{top:calc(var(--sat) + 6px);right:12px}
+.viewer-close svg,.viewer-step svg,.viewer-bar svg{width:20px;height:20px}
+.viewer-step{top:50%;margin-top:-22px}.viewer-step.prev{left:12px;transform:scaleX(-1)}.viewer-step.next{right:12px}
+.viewer-bar{position:absolute;left:0;right:0;bottom:var(--sab);height:64px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:var(--t-13)}
+.viewer-bar button,.viewer-bar a{display:flex;align-items:center;justify-content:center;min-height:var(--h-sm);padding:0 12px;border-radius:var(--r-xs);background:#ffffff1a;color:#fff;text-decoration:none}
+.viewer-bar a svg{display:none}
+@media (max-width:760px){
+  .viewer-scroll{left:12px;right:12px}
+  .viewer-caption{font-size:var(--t-15);line-height:20px}.viewer-scroll p{font-size:var(--t-15)}
+  /* The arrows leave the picture for the bottom row, under the thumb. */
+  .viewer-step{top:auto;bottom:calc(var(--sab) + 10px);margin:0}
+  .viewer-bar{left:64px;right:64px;font-size:var(--t-15)}
+  .viewer-bar button{flex:1;min-width:0;min-height:var(--tap)}
+  .viewer-bar a{flex:none;width:var(--tap);min-height:var(--tap);padding:0}.viewer-bar a span{display:none}.viewer-bar a svg{display:block}
+}
 #pre .screen-history{white-space:normal;word-break:normal;font:var(--t-14)/1.5 var(--sans);color:var(--fg2);padding:4px 0 0}
 #pre .screen-history-end{margin:4px 0 14px;padding-top:8px;border-top:1px dashed var(--bd);color:var(--mut);font-size:var(--t-12)}
 #pre .preview-empty{color:var(--mut);white-space:normal;padding:16px 0}
@@ -1470,8 +1485,15 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-result{display:flex;flex-direction:column;gap:12px;margin:4px 0 12px}.ctl-result:empty{display:none}.ctl-result p{margin:0;overflow-wrap:anywhere}
 .ctl-was{display:grid;grid-template-columns:1fr 1fr;gap:16px}.ctl-was p{margin-top:4px}
 .ctl-shots{display:flex;flex-wrap:wrap;gap:16px 24px}.ctl-shot-group{min-width:0;max-width:100%;margin:0}.ctl-shot-group figcaption{margin-bottom:8px}
-.ctl-shot-row{display:flex;gap:12px;overflow-x:auto}.ctl-shot-row a{flex:none}
-.ctl-shot-row img{display:block;height:240px;max-width:320px;object-fit:cover;object-position:top;border:1px solid var(--bd);border-radius:var(--r-xs)}
+.ctl-shot-row{display:flex;gap:12px;overflow-x:auto}
+/* Of a fixed size, the picture cropped from its top left corner: a long one would shrink to a strip. */
+.ctl-shot{flex:none;display:block;height:240px;min-width:112px;max-width:320px;padding:0;overflow:hidden;border:1px solid var(--bd);border-radius:var(--r-xs);background:var(--side2);cursor:zoom-in}
+.ctl-shot.desktop{width:320px}.ctl-shot.phone{width:112px}
+.ctl-shot img{display:block;width:100%;height:100%;object-fit:cover;object-position:left top}
+.ctl-shot span{display:grid;place-items:center;height:100%;padding:8px;color:var(--mut);font-size:var(--t-12);text-align:center;overflow-wrap:anywhere}
+.ctl-shot:focus-visible{outline-offset:-2px}
+@media (hover:hover){.ctl-shot:hover{border-color:var(--bd-hover)}}
+@media (max-width:760px){.ctl-shot-group{width:100%}.ctl-shot{height:200px;min-width:92px}.ctl-shot.phone{width:92px}.ctl-shot.desktop{width:calc(100% - 104px)}}
 .ctl-run{border-top:1px solid var(--bd-soft)}
 .ctl-run-head{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:8px 0;text-align:left}
 .ctl-run-name{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}.ctl-run-name b{font-weight:500;color:var(--fg2)}
@@ -1865,13 +1887,14 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 </div>
 <div id="drop_zone" class="drop-zone" hidden><div class="drop-card"><svg class="ui-icon"><use href="#i-paperclip"/></svg><b id="drop_title"></b><span>До 10 файлов, до 200 МБ каждый</span></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="viewer" class="viewer" hidden role="dialog" aria-modal="true" aria-label="Просмотр картинки" onclick="if(event.target===this)closeViewer()">
-  <img id="viewer_img" alt="">
+<div id="viewer" class="viewer" hidden role="dialog" aria-modal="true" aria-label="Просмотр картинки" onclick="viewerFieldClick(event)">
+  <div id="viewer_scroll" class="viewer-scroll"><img id="viewer_img" alt="" onclick="toggleViewerFit()"><p id="viewer_error" hidden>Картинка недоступна</p></div>
   <div id="viewer_chrome" class="viewer-chrome">
+  <div class="viewer-caption"><span id="viewer_caption"></span></div>
   <button type="button" id="viewer_close" class="viewer-close" onclick="closeViewer()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button>
   <button type="button" id="viewer_prev" class="viewer-step prev" onclick="stepViewer(-1)" aria-label="Предыдущая картинка"><svg class="ui-icon"><use href="#i-chevron-right"/></svg></button>
   <button type="button" id="viewer_next" class="viewer-step next" onclick="stepViewer(1)" aria-label="Следующая картинка"><svg class="ui-icon"><use href="#i-chevron-right"/></svg></button>
-  <div class="viewer-bar"><span id="viewer_caption"></span><a id="viewer_open" target="_blank" rel="noopener">Открыть оригинал</a></div>
+  <div class="viewer-bar"><button type="button" id="viewer_fit" onclick="toggleViewerFit()" hidden></button><a id="viewer_open" target="_blank" rel="noopener" aria-label="Открыть оригинал"><svg class="ui-icon"><use href="#i-external"/></svg><span>Открыть оригинал</span></a></div>
 </div>
 </div>
 <dialog id="voice_dlg"><div class="dlg"><div class="hub-heading"><h3 tabindex="-1" autofocus>Голосовой ввод</h3><button type="button" onclick="$('voice_dlg').close()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div><div class="dlg-body"><p id="voice_summary" class="voice-summary"></p><p class="hint">Текст добавляется в конец поля сообщения, к тому, что там уже есть; отправляете его вы. Запись распознаёт whisper.cpp на вашем компьютере и никуда больше не уходит.</p><details id="voice_more" class="voice-more" hidden><summary>Компьютеры · <span id="voice_more_count"></span></summary><div id="voice_computers"></div></details><h4 id="voice_texts_title" hidden>Последние записи</h4><div id="voice_texts" class="voice-texts"></div></div></div></dialog>
@@ -3026,7 +3049,8 @@ function imageStrip(session,paths,kept){
 }
 
 // The viewer walks a list of pictures: the screenshots on the screen, or the session's gallery.
-let viewerItems=[];
+// An item: url, name, title (the full name) and, for a picture of a kind, its group.
+let viewerItems=[],viewerWide=false;
 function openViewer(path){
   if(!screenImages.includes(path))screenImages=[path];
   showViewer(screenImages.map(p=>({url:imageUrl(active,p),name:p.split("/").pop(),title:p})),screenImages.indexOf(path));
@@ -3039,6 +3063,22 @@ function showViewer(items,index){
   (modal||document.body).append($("viewer"));
   renderViewer();$("viewer").hidden=false;fitViewerChrome();$("viewer_close").focus();
 }
+// Whole or by width, never larger than the picture is. A strip much taller than wide is unreadable whole.
+function viewerFit(width,height,areaWidth,areaHeight){
+  const wide=Math.min(1,areaWidth/width),whole=Math.min(wide,areaHeight/height);
+  return {long:height>2.5*width,same:!(whole<wide)};
+}
+function setViewerWide(wide){
+  const scroll=$("viewer_scroll"),img=$("viewer_img"),{same}=viewerFit(img.naturalWidth,img.naturalHeight,scroll.clientWidth,scroll.clientHeight);
+  viewerWide=wide;scroll.classList.toggle("wide",wide&&!same);scroll.classList.toggle("same",same);
+  $("viewer_fit").hidden=same;$("viewer_fit").textContent=tr(wide?"Целиком":"По ширине");
+}
+function toggleViewerFit(){if(!$("viewer_scroll").classList.contains("same"))setViewerWide(!viewerWide)}
+function viewerLoaded(){
+  const img=$("viewer_img");
+  img.classList.remove("loading");setViewerWide(viewerFit(img.naturalWidth,img.naturalHeight,1,1).long);
+}
+function viewerFailed(){$("viewer_img").hidden=true;$("viewer_error").hidden=false}
 // A pinch on the picture zooms the whole page on an iPhone: the controls are kept over the part still on screen.
 function viewerChromeStyle(vv){
   const scale=vv?.scale||1;
@@ -3054,14 +3094,31 @@ function resetPageZoom(){
   setTimeout(()=>{meta.content=was},300);
 }
 function renderViewer(){
-  const item=viewerItems[viewerIndex];
-  $("viewer_img").src=item.url;$("viewer_open").href=item.url;
-  $("viewer_caption").textContent=(viewerItems.length>1?(viewerIndex+1)+" / "+viewerItems.length+"  ·  ":"")+item.name;
+  const item=viewerItems[viewerIndex],img=$("viewer_img"),scroll=$("viewer_scroll");
+  // The address already in the picture may bring no second "load": what came of the first one is shown.
+  const same=img.getAttribute("src")===item.url;
+  img.classList.add("loading");img.hidden=false;$("viewer_error").hidden=$("viewer_fit").hidden=true;
+  scroll.classList.remove("wide");scroll.scrollTop=0;
+  if(!same)img.src=item.url;else if(img.complete){if(img.naturalWidth)viewerLoaded();else viewerFailed()}
+  $("viewer_open").href=item.url;
+  $("viewer_caption").replaceChildren(viewerItems.length>1?(viewerIndex+1)+" / "+viewerItems.length+" · ":"",...(item.group?[el("b","",item.group),item.name?" · ":""]:[]),item.name);
   $("viewer_caption").title=item.title;
   $("viewer_prev").hidden=$("viewer_next").hidden=viewerItems.length<2;
 }
-function stepViewer(delta){viewerIndex=(viewerIndex+delta+viewerItems.length)%viewerItems.length;renderViewer()}
-let viewerReturn=null;
+function stepViewer(delta){
+  if(viewerItems.length<2)return;
+  viewerIndex=(viewerIndex+delta+viewerItems.length)%viewerItems.length;renderViewer();
+}
+let viewerReturn=null,viewerBarPressed=false;
+// A press on the scroll bar reports the area itself, like one on the empty field. A bar drawn over the content
+// (macOS) takes no width of its own, so the edge it stands on counts as the bar.
+function onScrollBar(box,x){
+  return box.scrollHeight>box.clientHeight&&x>=box.getBoundingClientRect().left+Math.min(box.clientWidth,box.offsetWidth-16);
+}
+// Judged by where the press began: a dragged bar is often let go beside it.
+function viewerFieldClick(event){
+  if(!viewerBarPressed&&(event.target===$("viewer")||event.target===$("viewer_scroll")))closeViewer();
+}
 function closeViewer(){
   if($("viewer").hidden)return;
   $("viewer").hidden=true;$("viewer_img").removeAttribute("src");resetPageZoom();
@@ -3076,23 +3133,35 @@ if(typeof document!=="undefined"&&document.getElementById("viewer")){
       const index=items.indexOf(document.activeElement),next=items[(index+(e.shiftKey?-1:1)+items.length)%items.length];
       if(next){e.preventDefault();next.focus()}return;
     }
-    if(e.key==="Escape")closeViewer();else if(e.key==="ArrowRight")stepViewer(1);else if(e.key==="ArrowLeft")stepViewer(-1);else return;
+    if(e.key==="Escape")closeViewer();else if(e.key==="ArrowRight")stepViewer(1);else if(e.key==="ArrowLeft")stepViewer(-1);
+    else if(e.key==="ArrowDown"||e.key==="ArrowUp")$("viewer_scroll").scrollBy(0,e.key==="ArrowDown"?80:-80);else return;
     e.preventDefault();e.stopPropagation();
   },true);
-  // Horizontal swipe flips between screenshots on a phone, a swipe down closes the viewer; not while zoomed in,
-  // where a finger moves the page. Runs before app.js defines $, so the element is looked up directly.
-  const viewer=document.getElementById("viewer");let touch=null;
-  viewer.addEventListener("touchstart",e=>{touch=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null},{passive:true});
+  // Horizontal swipe flips between screenshots on a phone, a swipe down from the top of the picture closes the viewer;
+  // not while zoomed in, where a finger moves the page. Runs before app.js defines $, so elements are looked up directly.
+  const viewer=document.getElementById("viewer"),scroll=document.getElementById("viewer_scroll"),img=document.getElementById("viewer_img");let touch=null;
+  viewer.addEventListener("pointerdown",e=>{viewerBarPressed=e.target===scroll&&onScrollBar(scroll,e.clientX)});
+  img.addEventListener("load",viewerLoaded);img.addEventListener("error",viewerFailed);
+  viewer.addEventListener("touchstart",e=>{touch=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY,top:scroll.scrollTop<=0}:null},{passive:true});
+  // A browser that begins to scroll says nothing more of the finger, and at the top there is nothing to scroll to.
+  viewer.addEventListener("touchmove",e=>{
+    if(!touch?.top||e.touches.length!==1||!e.cancelable||(window.visualViewport?.scale||1)>1.01)return;
+    const dx=e.touches[0].clientX-touch.x,dy=e.touches[0].clientY-touch.y;
+    if(dy>Math.abs(dx))e.preventDefault();
+  },{passive:false});
+  viewer.addEventListener("touchcancel",()=>{touch=null},{passive:true});
   viewer.addEventListener("touchend",e=>{
     if(!touch||(window.visualViewport?.scale||1)>1.01){touch=null;return}
-    const dx=e.changedTouches[0].clientX-touch.x,dy=e.changedTouches[0].clientY-touch.y;touch=null;
-    if(dy>90&&Math.abs(dx)<60)closeViewer();
-    else if(Math.abs(dx)>60&&viewerItems.length>1)stepViewer(dx<0?1:-1);
+    const dx=e.changedTouches[0].clientX-touch.x,dy=e.changedTouches[0].clientY-touch.y,top=touch.top;touch=null;
+    if(top&&dy>90&&Math.abs(dx)<60)closeViewer();
+    else if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)&&viewerItems.length>1)stepViewer(dx<0?1:-1);
   },{passive:true});
+  // Another window size: whether there is anything to enlarge is asked again.
+  addEventListener("resize",()=>{if(!viewer.hidden&&!img.hidden&&!img.classList.contains("loading"))setViewerWide(viewerWide)});
   for(const event of ["resize","scroll"])window.visualViewport?.addEventListener(event,()=>{if(!viewer.hidden)fitViewerChrome()});
 }
 
-if(typeof module!=="undefined")module.exports={viewerChromeStyle,stripKey,imageMatches,joinImageLines,IMAGE_PATH_RE,imageMissing,missingImages};
+if(typeof module!=="undefined")module.exports={viewerFit,onScrollBar,viewerChromeStyle,stripKey,imageMatches,joinImageLines,IMAGE_PATH_RE,imageMissing,missingImages};
 // Versions of every connected computer and "update all" from the gateway.
 const fleet={versions:new Map(),gateway:null,updating:false,loadedAt:0};
 const UPDATING=new Set(["checking","downloading","installing","restarting"]);
@@ -7102,6 +7171,21 @@ function ctlSplit(tasks){
     queue:tasks.filter(t=>t.state==="queued").sort((a,b)=>a.id-b.id),past:tasks.filter(t=>CTL_ENDED[t.state])};
 }
 
+// The pictures of a task the owner sees, in order. A result makes the mockup history. `n` is the server's own number.
+const CTL_SHOTS={before:"Как было",mockup:"Мокап",after:"Как стало"};
+const CTL_SHOT_SIZES={phone:"Телефон",desktop:"Компьютер"};
+const CTL_SHOT_MAKERS={before:["before"],mockup:["mockup"],after:["build","checks","show"]};
+function ctlPictures(task){
+  const all=task.shots.map((shot,n)=>({...shot,n,size:shot.name.match(/-(phone|desktop)$/)?.[1]||""})),result=all.some(shot=>shot.kind==="after");
+  return Object.keys(CTL_SHOTS).filter(kind=>!(kind==="mockup"&&result)).flatMap(kind=>{
+    const group=all.filter(shot=>shot.kind===kind);
+    // A picture made again keeps its address but for this: the browser would show the earlier one from its cache.
+    const version=kind+Math.max(0,...task.runs.filter(run=>run.finished&&CTL_SHOT_MAKERS[kind].includes(run.stage)).map(run=>run.id));
+    // Its own name only where the size does not tell it from the others.
+    return group.map(shot=>({...shot,version,extra:!shot.size?shot.name:group.filter(other=>other.size===shot.size).length>1?shot.name.slice(0,-shot.size.length-1):""}));
+  });
+}
+
 /* ---------- data ---------- */
 // A project lives on one computer and works there; the page reaches it through the gateway like that computer's sessions.
 function ctlKey(deck,id){return deck?deck+"/"+id:String(id)}
@@ -7172,7 +7256,7 @@ function openController(key,form=""){
   if(!ctl.on||ctl.key!==key||form)leaveVoice();
   // Tasks of two computers have the same numbers: nothing opened or read for one is kept for the other.
   if(ctl.key!==key){
-    ctl.data=null;ctl.signs.clear();for(const part of ["ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
+    closeViewer();ctl.data=null;ctl.signs.clear();for(const part of ["ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
     ctl.open.clear();ctl.logs.clear();
   }
   ctl.deck=deck;ctl.id=Number(id);ctl.key=key;ctl.back="";ctl.on=true;ctl.form=form;ctl.error="";
@@ -7196,6 +7280,8 @@ function toggleCtlForm(){leaveVoice();ctl.form=ctl.form?"":"settings";if(ctl.for
 /* ---------- view ---------- */
 // A part is drawn again only when what it shows changed, and never under a field someone types in.
 function ctlDraw(id,shown,build){
+  // Under an open picture the page stands still: closing it returns to the same place and button.
+  if(!$("viewer").hidden)return;
   const box=$(id),sign=JSON.stringify(shown);
   if(ctl.signs.get(id)===sign||box.contains(document.activeElement)&&document.activeElement.matches("textarea,input"))return;
   ctl.signs.set(id,sign);box.replaceChildren(...build());
@@ -7301,19 +7387,18 @@ function ctlResult(task){
   if(task.branch)box.append(el("p","ctl-dim",tr("Ветка {0}",[task.branch])+(task.size_of_change?" · "+task.size_of_change:"")));
   return box;
 }
-// The same screen before, as drawn and as built, side by side: the owner judges the look without opening anything.
-const CTL_SHOTS={before:"Как было",mockup:"Мокап",after:"Как стало"};
+// The same screen before and as built (until then, as drawn), side by side; a tap opens it large, with the others beside it.
 function ctlShots(task){
-  const groups=el("div","ctl-shots");
-  for(const [kind,title] of Object.entries(CTL_SHOTS)){
-    const row=el("div","ctl-shot-row");
-    task.shots.forEach((shot,n)=>{
-      if(shot.kind!==kind)return;
-      const link=el("a"),image=el("img");link.href=image.src=instancePath(ctl.deck,"/api/controller_shot?id="+task.id+"&n="+n+"&v="+kind+task.round);
-      link.target="_blank";link.rel="noopener";image.alt=tr(title)+": "+shot.name;image.loading="lazy";link.append(image);row.append(link);
-    });
-    if(row.children.length)groups.append(el("figure","ctl-shot-group",el("figcaption","ctl-dim",tr(title)),row));
-  }
+  const groups=el("div","ctl-shots"),rows={},shots=ctlPictures(task);
+  const items=shots.map(shot=>({url:instancePath(ctl.deck,"/api/controller_shot?id="+task.id+"&n="+shot.n+"&v="+shot.version),title:shot.name,
+    group:tr(CTL_SHOTS[shot.kind]),name:[shot.size?tr(CTL_SHOT_SIZES[shot.size]):"",shot.extra].filter(Boolean).join(" · ")}));
+  shots.forEach((shot,i)=>{
+    const {url,group,name}=items[i],image=el("img"),button=el("button",("ctl-shot "+shot.size).trim(),image);
+    button.type="button";button.title=shot.name;button.setAttribute("aria-label",group+" · "+name);button.onclick=()=>showViewer(items,i);
+    image.alt="";image.loading="lazy";image.onerror=()=>image.replaceWith(el("span","",tr("Картинка недоступна")));image.src=url;
+    if(!rows[shot.kind]){rows[shot.kind]=el("div","ctl-shot-row");groups.append(el("figure","ctl-shot-group",el("figcaption","ctl-dim",group),rows[shot.kind]))}
+    rows[shot.kind].append(button);
+  });
   return groups;
 }
 function ctlRuns(task){
@@ -7397,7 +7482,7 @@ function ctlSettings(){
     el("div","ctl-fields",ctlField(tr("Начинать с, час"),from),ctlField(tr("и до, час"),to),ctlField(tr("Задач в час"),pace)),
     el("label","ctl-check",paused,el("span","",tr("Пауза: новые задачи не начинать"))),ctlButton(tr("Сохранить"),save,"ctl-btn pri")];
 }
-if(typeof module!=="undefined")module.exports={ctlSteps,ctlPhases,ctlRounds,ctlSplit};
+if(typeof module!=="undefined")module.exports={ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit};
 // A controller for a project that exists: the "+" of a computer or of a folder offers it beside a single agent and
 // lists the repositories of that computer, then of the owner's GitHub. Chosen ones show the commands they bring
 // before anything runs. The same list adds more to a project later. Bundled before app.js; nothing runs at load.

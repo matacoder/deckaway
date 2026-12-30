@@ -39,7 +39,7 @@ test('a project shows its work, the reviews behind it and takes a wish @smoke', 
   await expect(review).toContainText('Что делал агент: 2');
   await page.locator('.ctl-past-head').click();
   await expect(page.locator('.ctl-past')).toContainText('Хватает четырёх цифр');
-  await expect(page.locator('.ctl-past figcaption')).toHaveText(['Как было', 'Мокап', 'Как стало']);
+  await expect(page.locator('.ctl-past figcaption')).toHaveText(['Как было', 'Как стало']);
   await page.locator('#ctl_queue .ctl-btn', { hasText: 'Не брать' }).click();
   await expect.poll(() => app.controllerActions.at(-1)).toEqual(['act', { id: 3, do: 'stop' }]);
   await page.locator('#ctl_tabs [data-tab=talk]').click();
@@ -47,6 +47,59 @@ test('a project shows its work, the reviews behind it and takes a wish @smoke', 
   await page.locator('#ctl_reply .sendbtn').click();
   await expect.poll(() => app.controllerActions.at(-1)).toEqual(['say', { project: 1, text: 'Добавь фильтр по клубу' }]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+const SHOTS = ['before', 'mockup', 'after'].flatMap(kind => ['desktop', 'phone'].map(size => ({ kind, name: '1-panel-' + size })));
+const shownPicture = page => page.locator('#viewer_img').evaluate(img => { const url = new URL(img.src);return url.pathname + ' ' + url.searchParams.get('id') + ' ' + url.searchParams.get('n'); });
+
+test('a picture of a task opens over the page, each its own, without the mockups of a finished one @smoke', async ({ app, page }) => {
+  const one = project();
+  Object.assign(one.tasks[1], { shots: SHOTS.slice(0, 4) });
+  Object.assign(one.tasks[2], { shots: SHOTS });
+  app.controllers = [one];
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  await expect(page.locator('#ctl_now figcaption')).toHaveText(['Как было', 'Мокап']);
+  await page.locator('.ctl-past-head').click();
+  const shots = page.locator('.ctl-past .ctl-shot');
+  await expect(shots).toHaveCount(4);
+  for (const [i, n] of [0, 1, 4, 5].entries()) {
+    await shots.nth(i).click();
+    expect(await shownPicture(page)).toBe('/api/controller_shot 1 ' + n);
+    await expect(page.locator('#viewer_caption')).toHaveText(`${i + 1} / 4 · ${i < 2 ? 'Как было' : 'Как стало'} · ${i % 2 ? 'Телефон' : 'Компьютер'}`);
+    await page.locator('#viewer_close').click();
+  }
+  // WebKit gives a clicked button no focus: it is there first, as with a keyboard.
+  await shots.nth(3).focus();
+  await page.keyboard.press('Enter');
+  await page.locator('#viewer_next').click();
+  await expect(page.locator('#viewer_caption')).toHaveText('1 / 4 · Как было · Компьютер');
+  // The page asks its server on, and what stands under the picture waits.
+  const place = await shots.nth(3).evaluate(button => { button.dataset.same = 'yes';return button.getBoundingClientRect().top; });
+  one.tasks[2].title = 'Другое название';
+  await page.evaluate(() => { clearInterval(ctl.timer);return loadController(); });
+  await expect(page.locator('#viewer')).toBeVisible();
+  expect(await shownPicture(page)).toBe('/api/controller_shot 1 0');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#viewer')).toBeHidden();
+  await expect(page.locator('.ctl-shot[data-same]')).toBeFocused();
+  expect(await page.locator('.ctl-shot[data-same]').evaluate(button => button.getBoundingClientRect().top)).toBe(place);
+  await page.evaluate(() => loadController());
+  await expect(page.locator('.ctl-past')).toContainText('Другое название');
+  expect(page.context().pages()).toHaveLength(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test('a small picture that did not load says so', async ({ app, page }) => {
+  const one = project();
+  Object.assign(one.tasks[1], { shots: SHOTS.slice(0, 1) });
+  app.controllers = [one];
+  await page.route('**/api/controller_shot?*', route => route.fulfill({ status: 404, json: { error: 'Запись не найдена' } }));
+  await app.open({ width: 1280, height: 860 });
+  await page.evaluate(() => openController('1'));
+  await expect(page.locator('#ctl_now .ctl-shot')).toHaveText('Картинка недоступна');
+  await page.locator('#ctl_now .ctl-shot').click();
+  await expect(page.locator('#viewer_error')).toBeVisible();
 });
 
 test('a question waits for an answer, and the page returns to the project after a reload', async ({ app, page }) => {
@@ -309,6 +362,10 @@ test('a project of another computer stands under it and is asked there', async (
   const mac = page.locator('.ctl-row', { hasText: 'DeckAway' });
   await expect(mac).toContainText('ждёт вас');
   await mac.click();
+  await page.locator('.ctl-past-head').click();
+  await page.locator('.ctl-past .ctl-shot').last().click();
+  expect(await shownPicture(page)).toBe(`/deck/${deck}/api/controller_shot 1 2`);
+  await page.locator('#viewer_close').click();
   await page.locator('#ctl_say').fill('Сделай иконку');
   await page.locator('#ctl_reply .sendbtn').click();
   await expect.poll(() => asked).toContain('controller_say');

@@ -107,6 +107,8 @@ off where the vendor lets it be.
    notices with cancel, pace and hours, history. The result waits in the branch `deckaway/task-N`: nothing merges it.
 2. Built: a repository's own settings (fixed trees, base branch, commands for screenshots, tracker and commit), a mockup
    before the code and pictures before and after. The rollout is the repository's own command on a tap.
+   The page opens these pictures in the panel's one viewer. A result hides the mockup; work sent back hides the earlier
+   result (`redo` in the task) from the page until it is built again, while its builder still gets those pictures.
 3. Duty as code, working groups.
 4. Repositories on other computers; finding them; several tasks at once with reserved limits.
 

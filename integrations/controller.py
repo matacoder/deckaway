@@ -272,16 +272,19 @@ class Controller(View, Prepare, Files):
         data = task['data']
         if found := shots.take_shots(data['tree'], self.runs.shots(task['id'], 'after')):
             data['shots'] = {**data.get('shots', {}), 'after': found}
+        return found
 
     def built(self, project, task):
-        data = task['data']
-        self.own_shots(task)
+        data, fresh = task['data'], self.own_shots(task)
         data['notes'] = []
         _, data['size_of_change'], exact = places.change(data['tree'], data['base'])
         if not data['size_of_change']:
             return self.ask(task, self.tr('Агент ничего не изменил. Попробовать ещё раз?'))
         # Only the commit message was wrong: the reviews have seen this very content.
-        return self.enter(project, task, 'commit' if exact == data.get('reviewed') else 'checks')
+        seen = exact == data.get('reviewed')
+        if data.pop('redo', False) and not (seen or fresh):  # The pictures left are of the work before it was redone.
+            data['shots'] = {**data.get('shots', {}), 'after': []}
+        return self.enter(project, task, 'commit' if seen else 'checks')
 
     def back(self, project, task, report):
         data = task['data']
@@ -290,7 +293,7 @@ class Controller(View, Prepare, Files):
         if data.get('round', 1) >= ROUNDS:
             task['stage'] = 'build'
             return self.ask(task, self.tr('Переделывали {0} раза, замечания остались. Продолжить?').replace('{0}', str(ROUNDS)))
-        data['round'] = data.get('round', 1) + 1
+        data.update(round=data.get('round', 1) + 1, redo=True)  # Until it is built again, the page shows no result.
         return self.enter(project, task, 'build')
 
     def enter(self, project, task, stage):
@@ -339,7 +342,7 @@ class Controller(View, Prepare, Files):
         repo, data = self.store.one('repos', task['repo']), {**task['data'], 'run': None}
         data['refits'] = data.get('refits', 0) + 1
         data['base'], conflicts = places.refit(repo, data['tree'], task['id'])
-        data['notes'] = [briefs.REFIT_NOTE + '\n'.join(conflicts)] if conflicts else []
+        data['notes'], data['redo'] = [briefs.REFIT_NOTE + '\n'.join(conflicts)] if conflicts else [], bool(conflicts)
         self.store.say(task['project'], 'event', self.tr('Основная ветка изменилась, подгоняю под неё: {0}').replace('{0}', task['title']), task['id'])
         return self.enter(project, {**task, 'data': data}, 'build' if conflicts else 'checks')
 
@@ -461,6 +464,7 @@ class Controller(View, Prepare, Files):
                 'files': [*task['data'].get('files', []), *({'name': file['name'], 'file': f"{message}/{file['file']}"} for file in files)]}
         if data.get('round', 1) >= ROUNDS:
             data['round'] = data['round'] + 1 - ROUNDS  # Another set of rounds; the history keeps every run.
+            data['redo'] = data.get('redo', False) or task['stage'] == 'build'
         self.store.update('tasks', task['id'], data=data)
         # Never begun: it goes back to the queue, where its tree is made.
         self.store.move(task['id'], ('asks',), 'running' if data.get('base') else 'queued')

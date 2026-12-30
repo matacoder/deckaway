@@ -78,7 +78,8 @@ function imageStrip(session,paths,kept){
 }
 
 // The viewer walks a list of pictures: the screenshots on the screen, or the session's gallery.
-let viewerItems=[];
+// An item: url, name, title (the full name) and, for a picture of a kind, its group.
+let viewerItems=[],viewerWide=false;
 function openViewer(path){
   if(!screenImages.includes(path))screenImages=[path];
   showViewer(screenImages.map(p=>({url:imageUrl(active,p),name:p.split("/").pop(),title:p})),screenImages.indexOf(path));
@@ -91,6 +92,22 @@ function showViewer(items,index){
   (modal||document.body).append($("viewer"));
   renderViewer();$("viewer").hidden=false;fitViewerChrome();$("viewer_close").focus();
 }
+// Whole or by width, never larger than the picture is. A strip much taller than wide is unreadable whole.
+function viewerFit(width,height,areaWidth,areaHeight){
+  const wide=Math.min(1,areaWidth/width),whole=Math.min(wide,areaHeight/height);
+  return {long:height>2.5*width,same:!(whole<wide)};
+}
+function setViewerWide(wide){
+  const scroll=$("viewer_scroll"),img=$("viewer_img"),{same}=viewerFit(img.naturalWidth,img.naturalHeight,scroll.clientWidth,scroll.clientHeight);
+  viewerWide=wide;scroll.classList.toggle("wide",wide&&!same);scroll.classList.toggle("same",same);
+  $("viewer_fit").hidden=same;$("viewer_fit").textContent=tr(wide?"Целиком":"По ширине");
+}
+function toggleViewerFit(){if(!$("viewer_scroll").classList.contains("same"))setViewerWide(!viewerWide)}
+function viewerLoaded(){
+  const img=$("viewer_img");
+  img.classList.remove("loading");setViewerWide(viewerFit(img.naturalWidth,img.naturalHeight,1,1).long);
+}
+function viewerFailed(){$("viewer_img").hidden=true;$("viewer_error").hidden=false}
 // A pinch on the picture zooms the whole page on an iPhone: the controls are kept over the part still on screen.
 function viewerChromeStyle(vv){
   const scale=vv?.scale||1;
@@ -106,14 +123,31 @@ function resetPageZoom(){
   setTimeout(()=>{meta.content=was},300);
 }
 function renderViewer(){
-  const item=viewerItems[viewerIndex];
-  $("viewer_img").src=item.url;$("viewer_open").href=item.url;
-  $("viewer_caption").textContent=(viewerItems.length>1?(viewerIndex+1)+" / "+viewerItems.length+"  ·  ":"")+item.name;
+  const item=viewerItems[viewerIndex],img=$("viewer_img"),scroll=$("viewer_scroll");
+  // The address already in the picture may bring no second "load": what came of the first one is shown.
+  const same=img.getAttribute("src")===item.url;
+  img.classList.add("loading");img.hidden=false;$("viewer_error").hidden=$("viewer_fit").hidden=true;
+  scroll.classList.remove("wide");scroll.scrollTop=0;
+  if(!same)img.src=item.url;else if(img.complete){if(img.naturalWidth)viewerLoaded();else viewerFailed()}
+  $("viewer_open").href=item.url;
+  $("viewer_caption").replaceChildren(viewerItems.length>1?(viewerIndex+1)+" / "+viewerItems.length+" · ":"",...(item.group?[el("b","",item.group),item.name?" · ":""]:[]),item.name);
   $("viewer_caption").title=item.title;
   $("viewer_prev").hidden=$("viewer_next").hidden=viewerItems.length<2;
 }
-function stepViewer(delta){viewerIndex=(viewerIndex+delta+viewerItems.length)%viewerItems.length;renderViewer()}
-let viewerReturn=null;
+function stepViewer(delta){
+  if(viewerItems.length<2)return;
+  viewerIndex=(viewerIndex+delta+viewerItems.length)%viewerItems.length;renderViewer();
+}
+let viewerReturn=null,viewerBarPressed=false;
+// A press on the scroll bar reports the area itself, like one on the empty field. A bar drawn over the content
+// (macOS) takes no width of its own, so the edge it stands on counts as the bar.
+function onScrollBar(box,x){
+  return box.scrollHeight>box.clientHeight&&x>=box.getBoundingClientRect().left+Math.min(box.clientWidth,box.offsetWidth-16);
+}
+// Judged by where the press began: a dragged bar is often let go beside it.
+function viewerFieldClick(event){
+  if(!viewerBarPressed&&(event.target===$("viewer")||event.target===$("viewer_scroll")))closeViewer();
+}
 function closeViewer(){
   if($("viewer").hidden)return;
   $("viewer").hidden=true;$("viewer_img").removeAttribute("src");resetPageZoom();
@@ -128,20 +162,32 @@ if(typeof document!=="undefined"&&document.getElementById("viewer")){
       const index=items.indexOf(document.activeElement),next=items[(index+(e.shiftKey?-1:1)+items.length)%items.length];
       if(next){e.preventDefault();next.focus()}return;
     }
-    if(e.key==="Escape")closeViewer();else if(e.key==="ArrowRight")stepViewer(1);else if(e.key==="ArrowLeft")stepViewer(-1);else return;
+    if(e.key==="Escape")closeViewer();else if(e.key==="ArrowRight")stepViewer(1);else if(e.key==="ArrowLeft")stepViewer(-1);
+    else if(e.key==="ArrowDown"||e.key==="ArrowUp")$("viewer_scroll").scrollBy(0,e.key==="ArrowDown"?80:-80);else return;
     e.preventDefault();e.stopPropagation();
   },true);
-  // Horizontal swipe flips between screenshots on a phone, a swipe down closes the viewer; not while zoomed in,
-  // where a finger moves the page. Runs before app.js defines $, so the element is looked up directly.
-  const viewer=document.getElementById("viewer");let touch=null;
-  viewer.addEventListener("touchstart",e=>{touch=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY}:null},{passive:true});
+  // Horizontal swipe flips between screenshots on a phone, a swipe down from the top of the picture closes the viewer;
+  // not while zoomed in, where a finger moves the page. Runs before app.js defines $, so elements are looked up directly.
+  const viewer=document.getElementById("viewer"),scroll=document.getElementById("viewer_scroll"),img=document.getElementById("viewer_img");let touch=null;
+  viewer.addEventListener("pointerdown",e=>{viewerBarPressed=e.target===scroll&&onScrollBar(scroll,e.clientX)});
+  img.addEventListener("load",viewerLoaded);img.addEventListener("error",viewerFailed);
+  viewer.addEventListener("touchstart",e=>{touch=e.touches.length===1?{x:e.touches[0].clientX,y:e.touches[0].clientY,top:scroll.scrollTop<=0}:null},{passive:true});
+  // A browser that begins to scroll says nothing more of the finger, and at the top there is nothing to scroll to.
+  viewer.addEventListener("touchmove",e=>{
+    if(!touch?.top||e.touches.length!==1||!e.cancelable||(window.visualViewport?.scale||1)>1.01)return;
+    const dx=e.touches[0].clientX-touch.x,dy=e.touches[0].clientY-touch.y;
+    if(dy>Math.abs(dx))e.preventDefault();
+  },{passive:false});
+  viewer.addEventListener("touchcancel",()=>{touch=null},{passive:true});
   viewer.addEventListener("touchend",e=>{
     if(!touch||(window.visualViewport?.scale||1)>1.01){touch=null;return}
-    const dx=e.changedTouches[0].clientX-touch.x,dy=e.changedTouches[0].clientY-touch.y;touch=null;
-    if(dy>90&&Math.abs(dx)<60)closeViewer();
-    else if(Math.abs(dx)>60&&viewerItems.length>1)stepViewer(dx<0?1:-1);
+    const dx=e.changedTouches[0].clientX-touch.x,dy=e.changedTouches[0].clientY-touch.y,top=touch.top;touch=null;
+    if(top&&dy>90&&Math.abs(dx)<60)closeViewer();
+    else if(Math.abs(dx)>60&&Math.abs(dx)>Math.abs(dy)&&viewerItems.length>1)stepViewer(dx<0?1:-1);
   },{passive:true});
+  // Another window size: whether there is anything to enlarge is asked again.
+  addEventListener("resize",()=>{if(!viewer.hidden&&!img.hidden&&!img.classList.contains("loading"))setViewerWide(viewerWide)});
   for(const event of ["resize","scroll"])window.visualViewport?.addEventListener(event,()=>{if(!viewer.hidden)fitViewerChrome()});
 }
 
-if(typeof module!=="undefined")module.exports={viewerChromeStyle,stripKey,imageMatches,joinImageLines,IMAGE_PATH_RE,imageMissing,missingImages};
+if(typeof module!=="undefined")module.exports={viewerFit,onScrollBar,viewerChromeStyle,stripKey,imageMatches,joinImageLines,IMAGE_PATH_RE,imageMissing,missingImages};

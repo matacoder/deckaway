@@ -236,20 +236,35 @@ iframe[inert]{pointer-events:none}
 .img-thumb{flex:none;display:block;height:120px;max-width:240px;padding:0;border:1px solid var(--bd);border-radius:var(--r-xs);overflow:hidden;background:var(--side2);cursor:zoom-in}
 .img-thumb img{display:block;height:100%;width:auto;max-width:240px;object-fit:cover}
 @media (hover:hover){.img-thumb:hover{border-color:var(--bd-hover)}}
-/* Flex, not grid: a grid row sizes to the picture, so a tall screenshot ignored max-height and ran off the screen. */
 /* The picture viewer stays dark in every theme, like a photo app's. */
-.viewer{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;background:rgba(10,10,12,.94);padding:calc(var(--sat) + 56px) 12px calc(var(--sab) + 64px)}
-.viewer[hidden]{display:none}
-.viewer img{flex:none;width:auto;height:auto;max-width:min(100%,calc(100vw - 24px));max-height:min(100%,calc(var(--app-h) - var(--sat) - var(--sab) - 120px));object-fit:contain;border-radius:6px;box-shadow:0 10px 40px #000a;touch-action:pinch-zoom;background:#fff1}
+.viewer{position:fixed;inset:0;z-index:70;background:rgba(10,10,12,.94)}
+/* Only the picture scrolls, inside this area; the controls stay around it and never cover it. */
+.viewer-scroll{position:absolute;top:calc(var(--sat) + 56px);right:68px;bottom:calc(var(--sab) + 64px);left:68px;display:flex;overflow:auto;overscroll-behavior:contain;touch-action:pinch-zoom}
+.viewer-scroll img{display:block;flex:none;width:auto;height:auto;max-width:100%;max-height:100%;margin:auto;border-radius:6px;background:#fff1;cursor:zoom-in}
+.viewer-scroll img.loading{visibility:hidden}.viewer-scroll.same img{cursor:default}
+/* Sideways a finger still flips the pictures. */
+.viewer-scroll.wide{touch-action:pan-y pinch-zoom}.viewer-scroll.wide img{max-height:none;cursor:zoom-out}
+.viewer-scroll p{margin:auto;color:var(--viewer-fg);font-size:var(--t-13)}
 /* The controls follow the visible part of a pinch-zoomed page at their own size: a zoomed picture hid them past the edge. */
 .viewer-chrome{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none;transform-origin:0 0}.viewer-chrome>*{pointer-events:auto}
-.viewer-close{position:absolute;top:calc(var(--sat) + 10px);right:12px;display:grid;place-items:center;width:var(--tap);height:var(--tap);border-radius:50%;background:#ffffff1a;color:#fff}
-.viewer-close svg,.viewer-step svg{width:20px;height:20px}
-.viewer-step{position:absolute;top:50%;display:grid;place-items:center;width:var(--tap);height:var(--tap);margin-top:-22px;border-radius:50%;background:#ffffff1a;color:#fff}
-.viewer-step.prev{left:12px;transform:scaleX(-1)}.viewer-step.next{right:12px}
-.viewer-bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px calc(var(--sab) + 12px);color:var(--viewer-fg);font-size:var(--t-13)}
-.viewer-bar span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--mono)}
-.viewer-bar a{flex:none;color:#fff;text-decoration:none;padding:8px 12px;border-radius:var(--r-xs);background:#ffffff1a}
+.viewer-caption{position:absolute;top:var(--sat);left:16px;right:68px;height:56px;display:flex;align-items:center;color:var(--viewer-fg);font-size:var(--t-13);line-height:18px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.viewer-caption span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.viewer-caption b{font-weight:600;color:#fff}
+.viewer-close,.viewer-step{position:absolute;display:grid;place-items:center;width:var(--tap);height:var(--tap);border-radius:50%;background:#ffffff1a;color:#fff}
+.viewer-close{top:calc(var(--sat) + 6px);right:12px}
+.viewer-close svg,.viewer-step svg,.viewer-bar svg{width:20px;height:20px}
+.viewer-step{top:50%;margin-top:-22px}.viewer-step.prev{left:12px;transform:scaleX(-1)}.viewer-step.next{right:12px}
+.viewer-bar{position:absolute;left:0;right:0;bottom:var(--sab);height:64px;display:flex;align-items:center;justify-content:center;gap:8px;font-size:var(--t-13)}
+.viewer-bar button,.viewer-bar a{display:flex;align-items:center;justify-content:center;min-height:var(--h-sm);padding:0 12px;border-radius:var(--r-xs);background:#ffffff1a;color:#fff;text-decoration:none}
+.viewer-bar a svg{display:none}
+@media (max-width:760px){
+  .viewer-scroll{left:12px;right:12px}
+  .viewer-caption{font-size:var(--t-15);line-height:20px}.viewer-scroll p{font-size:var(--t-15)}
+  /* The arrows leave the picture for the bottom row, under the thumb. */
+  .viewer-step{top:auto;bottom:calc(var(--sab) + 10px);margin:0}
+  .viewer-bar{left:64px;right:64px;font-size:var(--t-15)}
+  .viewer-bar button{flex:1;min-width:0;min-height:var(--tap)}
+  .viewer-bar a{flex:none;width:var(--tap);min-height:var(--tap);padding:0}.viewer-bar a span{display:none}.viewer-bar a svg{display:block}
+}
 #pre .screen-history{white-space:normal;word-break:normal;font:var(--t-14)/1.5 var(--sans);color:var(--fg2);padding:4px 0 0}
 #pre .screen-history-end{margin:4px 0 14px;padding-top:8px;border-top:1px dashed var(--bd);color:var(--mut);font-size:var(--t-12)}
 #pre .preview-empty{color:var(--mut);white-space:normal;padding:16px 0}
@@ -1456,8 +1471,15 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-result{display:flex;flex-direction:column;gap:12px;margin:4px 0 12px}.ctl-result:empty{display:none}.ctl-result p{margin:0;overflow-wrap:anywhere}
 .ctl-was{display:grid;grid-template-columns:1fr 1fr;gap:16px}.ctl-was p{margin-top:4px}
 .ctl-shots{display:flex;flex-wrap:wrap;gap:16px 24px}.ctl-shot-group{min-width:0;max-width:100%;margin:0}.ctl-shot-group figcaption{margin-bottom:8px}
-.ctl-shot-row{display:flex;gap:12px;overflow-x:auto}.ctl-shot-row a{flex:none}
-.ctl-shot-row img{display:block;height:240px;max-width:320px;object-fit:cover;object-position:top;border:1px solid var(--bd);border-radius:var(--r-xs)}
+.ctl-shot-row{display:flex;gap:12px;overflow-x:auto}
+/* Of a fixed size, the picture cropped from its top left corner: a long one would shrink to a strip. */
+.ctl-shot{flex:none;display:block;height:240px;min-width:112px;max-width:320px;padding:0;overflow:hidden;border:1px solid var(--bd);border-radius:var(--r-xs);background:var(--side2);cursor:zoom-in}
+.ctl-shot.desktop{width:320px}.ctl-shot.phone{width:112px}
+.ctl-shot img{display:block;width:100%;height:100%;object-fit:cover;object-position:left top}
+.ctl-shot span{display:grid;place-items:center;height:100%;padding:8px;color:var(--mut);font-size:var(--t-12);text-align:center;overflow-wrap:anywhere}
+.ctl-shot:focus-visible{outline-offset:-2px}
+@media (hover:hover){.ctl-shot:hover{border-color:var(--bd-hover)}}
+@media (max-width:760px){.ctl-shot-group{width:100%}.ctl-shot{height:200px;min-width:92px}.ctl-shot.phone{width:92px}.ctl-shot.desktop{width:calc(100% - 104px)}}
 .ctl-run{border-top:1px solid var(--bd-soft)}
 .ctl-run-head{display:flex;align-items:center;gap:12px;width:100%;min-height:48px;padding:8px 0;text-align:left}
 .ctl-run-name{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}.ctl-run-name b{font-weight:500;color:var(--fg2)}

@@ -45,6 +45,21 @@ function ctlSplit(tasks){
     queue:tasks.filter(t=>t.state==="queued").sort((a,b)=>a.id-b.id),past:tasks.filter(t=>CTL_ENDED[t.state])};
 }
 
+// The pictures of a task the owner sees, in order. A result makes the mockup history. `n` is the server's own number.
+const CTL_SHOTS={before:"Как было",mockup:"Мокап",after:"Как стало"};
+const CTL_SHOT_SIZES={phone:"Телефон",desktop:"Компьютер"};
+const CTL_SHOT_MAKERS={before:["before"],mockup:["mockup"],after:["build","checks","show"]};
+function ctlPictures(task){
+  const all=task.shots.map((shot,n)=>({...shot,n,size:shot.name.match(/-(phone|desktop)$/)?.[1]||""})),result=all.some(shot=>shot.kind==="after");
+  return Object.keys(CTL_SHOTS).filter(kind=>!(kind==="mockup"&&result)).flatMap(kind=>{
+    const group=all.filter(shot=>shot.kind===kind);
+    // A picture made again keeps its address but for this: the browser would show the earlier one from its cache.
+    const version=kind+Math.max(0,...task.runs.filter(run=>run.finished&&CTL_SHOT_MAKERS[kind].includes(run.stage)).map(run=>run.id));
+    // Its own name only where the size does not tell it from the others.
+    return group.map(shot=>({...shot,version,extra:!shot.size?shot.name:group.filter(other=>other.size===shot.size).length>1?shot.name.slice(0,-shot.size.length-1):""}));
+  });
+}
+
 /* ---------- data ---------- */
 // A project lives on one computer and works there; the page reaches it through the gateway like that computer's sessions.
 function ctlKey(deck,id){return deck?deck+"/"+id:String(id)}
@@ -115,7 +130,7 @@ function openController(key,form=""){
   if(!ctl.on||ctl.key!==key||form)leaveVoice();
   // Tasks of two computers have the same numbers: nothing opened or read for one is kept for the other.
   if(ctl.key!==key){
-    ctl.data=null;ctl.signs.clear();for(const part of ["ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
+    closeViewer();ctl.data=null;ctl.signs.clear();for(const part of ["ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
     ctl.open.clear();ctl.logs.clear();
   }
   ctl.deck=deck;ctl.id=Number(id);ctl.key=key;ctl.back="";ctl.on=true;ctl.form=form;ctl.error="";
@@ -139,6 +154,8 @@ function toggleCtlForm(){leaveVoice();ctl.form=ctl.form?"":"settings";if(ctl.for
 /* ---------- view ---------- */
 // A part is drawn again only when what it shows changed, and never under a field someone types in.
 function ctlDraw(id,shown,build){
+  // Under an open picture the page stands still: closing it returns to the same place and button.
+  if(!$("viewer").hidden)return;
   const box=$(id),sign=JSON.stringify(shown);
   if(ctl.signs.get(id)===sign||box.contains(document.activeElement)&&document.activeElement.matches("textarea,input"))return;
   ctl.signs.set(id,sign);box.replaceChildren(...build());
@@ -244,19 +261,18 @@ function ctlResult(task){
   if(task.branch)box.append(el("p","ctl-dim",tr("Ветка {0}",[task.branch])+(task.size_of_change?" · "+task.size_of_change:"")));
   return box;
 }
-// The same screen before, as drawn and as built, side by side: the owner judges the look without opening anything.
-const CTL_SHOTS={before:"Как было",mockup:"Мокап",after:"Как стало"};
+// The same screen before and as built (until then, as drawn), side by side; a tap opens it large, with the others beside it.
 function ctlShots(task){
-  const groups=el("div","ctl-shots");
-  for(const [kind,title] of Object.entries(CTL_SHOTS)){
-    const row=el("div","ctl-shot-row");
-    task.shots.forEach((shot,n)=>{
-      if(shot.kind!==kind)return;
-      const link=el("a"),image=el("img");link.href=image.src=instancePath(ctl.deck,"/api/controller_shot?id="+task.id+"&n="+n+"&v="+kind+task.round);
-      link.target="_blank";link.rel="noopener";image.alt=tr(title)+": "+shot.name;image.loading="lazy";link.append(image);row.append(link);
-    });
-    if(row.children.length)groups.append(el("figure","ctl-shot-group",el("figcaption","ctl-dim",tr(title)),row));
-  }
+  const groups=el("div","ctl-shots"),rows={},shots=ctlPictures(task);
+  const items=shots.map(shot=>({url:instancePath(ctl.deck,"/api/controller_shot?id="+task.id+"&n="+shot.n+"&v="+shot.version),title:shot.name,
+    group:tr(CTL_SHOTS[shot.kind]),name:[shot.size?tr(CTL_SHOT_SIZES[shot.size]):"",shot.extra].filter(Boolean).join(" · ")}));
+  shots.forEach((shot,i)=>{
+    const {url,group,name}=items[i],image=el("img"),button=el("button",("ctl-shot "+shot.size).trim(),image);
+    button.type="button";button.title=shot.name;button.setAttribute("aria-label",group+" · "+name);button.onclick=()=>showViewer(items,i);
+    image.alt="";image.loading="lazy";image.onerror=()=>image.replaceWith(el("span","",tr("Картинка недоступна")));image.src=url;
+    if(!rows[shot.kind]){rows[shot.kind]=el("div","ctl-shot-row");groups.append(el("figure","ctl-shot-group",el("figcaption","ctl-dim",group),rows[shot.kind]))}
+    rows[shot.kind].append(button);
+  });
   return groups;
 }
 function ctlRuns(task){
@@ -340,4 +356,4 @@ function ctlSettings(){
     el("div","ctl-fields",ctlField(tr("Начинать с, час"),from),ctlField(tr("и до, час"),to),ctlField(tr("Задач в час"),pace)),
     el("label","ctl-check",paused,el("span","",tr("Пауза: новые задачи не начинать"))),ctlButton(tr("Сохранить"),save,"ctl-btn pri")];
 }
-if(typeof module!=="undefined")module.exports={ctlSteps,ctlPhases,ctlRounds,ctlSplit};
+if(typeof module!=="undefined")module.exports={ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit};

@@ -241,13 +241,14 @@ __PANEL_STYLE__</style></head><body>
 </div>
 <div id="drop_zone" class="drop-zone" hidden><div class="drop-card"><svg class="ui-icon"><use href="#i-paperclip"/></svg><b id="drop_title"></b><span>До 10 файлов, до 200 МБ каждый</span></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
-<div id="viewer" class="viewer" hidden role="dialog" aria-modal="true" aria-label="Просмотр картинки" onclick="if(event.target===this)closeViewer()">
-  <img id="viewer_img" alt="">
+<div id="viewer" class="viewer" hidden role="dialog" aria-modal="true" aria-label="Просмотр картинки" onclick="viewerFieldClick(event)">
+  <div id="viewer_scroll" class="viewer-scroll"><img id="viewer_img" alt="" onclick="toggleViewerFit()"><p id="viewer_error" hidden>Картинка недоступна</p></div>
   <div id="viewer_chrome" class="viewer-chrome">
+  <div class="viewer-caption"><span id="viewer_caption"></span></div>
   <button type="button" id="viewer_close" class="viewer-close" onclick="closeViewer()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button>
   <button type="button" id="viewer_prev" class="viewer-step prev" onclick="stepViewer(-1)" aria-label="Предыдущая картинка"><svg class="ui-icon"><use href="#i-chevron-right"/></svg></button>
   <button type="button" id="viewer_next" class="viewer-step next" onclick="stepViewer(1)" aria-label="Следующая картинка"><svg class="ui-icon"><use href="#i-chevron-right"/></svg></button>
-  <div class="viewer-bar"><span id="viewer_caption"></span><a id="viewer_open" target="_blank" rel="noopener">Открыть оригинал</a></div>
+  <div class="viewer-bar"><button type="button" id="viewer_fit" onclick="toggleViewerFit()" hidden></button><a id="viewer_open" target="_blank" rel="noopener" aria-label="Открыть оригинал"><svg class="ui-icon"><use href="#i-external"/></svg><span>Открыть оригинал</span></a></div>
 </div>
 </div>
 <dialog id="voice_dlg"><div class="dlg"><div class="hub-heading"><h3 tabindex="-1" autofocus>Голосовой ввод</h3><button type="button" onclick="$('voice_dlg').close()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div><div class="dlg-body"><p id="voice_summary" class="voice-summary"></p><p class="hint">Текст добавляется в конец поля сообщения, к тому, что там уже есть; отправляете его вы. Запись распознаёт whisper.cpp на вашем компьютере и никуда больше не уходит.</p><details id="voice_more" class="voice-more" hidden><summary>Компьютеры · <span id="voice_more_count"></span></summary><div id="voice_computers"></div></details><h4 id="voice_texts_title" hidden>Последние записи</h4><div id="voice_texts" class="voice-texts"></div></div></div></dialog>

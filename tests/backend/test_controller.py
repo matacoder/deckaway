@@ -165,6 +165,36 @@ class PipelineTest(ControllerCase):
         self.turn()
         self.assertEqual(self.state(task)['state'], 'done')
 
+    def kinds(self):
+        return [shot['kind'] for shot in self.control.payload(self.project)['tasks'][0]['shots']]
+
+    def test_a_result_being_redone_is_hidden_from_the_page_but_not_from_its_builder(self):
+        self.answers['architecture'] = [PLAN]
+        self.answers['design_review'] = [{'verdict': 'changes', 'summary': 'gaps', 'notes': ['Card gap']}, OK]
+        task = self.task()
+        self.now += 121
+        for _ in range(40):
+            self.control.tick()
+            if self.names().count('build') == 2:
+                break
+        self.assertTrue(self.state(task)['data']['redo'])
+        self.assertEqual(self.kinds(), ['mockup'])
+        second = self.control.store.rows("SELECT id FROM runs WHERE stage='build' AND round=2")[0]['id']
+        self.assertIn('the result: ', self.control.runs.text(second, 'in'))
+        self.assertTrue(self.control.shot(task, 1).startswith(shots.PNG))
+        self.turn()
+        self.assertEqual((self.state(task)['state'], self.kinds()), ('done', ['mockup', 'after']))
+
+    def test_another_set_of_rounds_hides_the_result_again(self):
+        self.answers['architecture'] = [PLAN]
+        self.answers['design_review'] = [{'verdict': 'changes', 'summary': 'gaps', 'notes': ['Card gap']}]
+        task = self.task()
+        self.now += 121
+        self.turn()
+        self.assertEqual((self.state(task)['state'], self.kinds()), ('asks', ['mockup', 'after']))
+        self.control.act({'id': task, 'do': 'answer', 'text': 'yes'})
+        self.assertEqual(self.kinds(), ['mockup'])
+
     def test_failed_checks_go_back_to_the_builder(self):
         self.answers['architecture'] = [PLAN]
         self.control.save_project({'id': self.project, 'settings': {'checks': "mkdir -p .deckaway-shots; printf '\\211PNG\\r\\n\\032\\n' > .deckaway-shots/wide.png; grep -q 'round 2' a.txt"}})

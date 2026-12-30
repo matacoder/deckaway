@@ -2,6 +2,12 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.4.0
+
+- **A task's pictures open over the page.** A tap on a picture of a task opens it in the panel's own viewer instead of a bare file in a new tab: "2 / 4 · Result · Phone", arrows and swipes through all pictures of the task, and closing returns to the same place.
+- Once there are pictures of the result, the mockup is no longer shown, neither among the small pictures nor in the viewer; "Before" stays. While a task is being redone its earlier result is hidden, and the mockup is back until new pictures are made.
+- The viewer reads long screenshots: they open at the width of the screen and scroll, others open whole, and a tap or a button switches between the two. The same goes for pictures in sessions. A picture that did not load says so.
+
 ## 3.3.0
 
 - **A controller for a project you already have, in one step.** Every "+" offers two things side by side: a controller or one agent. For a controller the dialog lists the repositories of that computer and of your GitHub: tap one or several, their commands are shown and the name is filled in. The "+" of a folder brings its repository chosen.

@@ -1,4 +1,4 @@
-const {ctlSteps,ctlPhases,ctlRounds,ctlSplit}=require('../../frontend/controller.js');
+const {ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit}=require('../../frontend/controller.js');
 const {ctlChoices,ctlWanted}=require('../../frontend/controller-new.js');
 const {ctlPlace,ctlNameParts,ctlRest}=require('../../frontend/controller-compose.js');
 const run=(stage,state,round=1)=>({stage,state,round,agent:'claude',report:{}});
@@ -55,6 +55,28 @@ test('what was typed or spoken while a message was going stays in the field',()=
   expect(ctlRest('Готово и ещё','Готово')).toBe('и ещё');
   expect(ctlRest('Другое','Готово')).toBe('Другое');
 });
+
+const pictures=(...names)=>names.map(name=>{const [kind,...rest]=name.split(':');return {kind,name:rest.join(':')}});
+test('a result hides the mockup, and every picture keeps the number the server knows it by',()=>{
+  const shots=pictures('before:1-panel-desktop','before:1-panel-phone','mockup:1-panel-desktop','mockup:1-panel-phone','after:1-panel-desktop','after:1-panel-phone');
+  expect(ctlPictures({shots,runs:[]}).map(shot=>[shot.kind,shot.size,shot.n])).toEqual([['before','desktop',0],['before','phone',1],['after','desktop',4],['after','phone',5]]);
+  expect(ctlPictures({shots:shots.slice(0,4),runs:[]}).map(shot=>[shot.kind,shot.n])).toEqual([['before',0],['before',1],['mockup',2],['mockup',3]]);
+  expect(ctlPictures({shots:[],runs:[]})).toEqual([]);
+});
+test('a file name is shown only where the size does not tell pictures apart',()=>{
+  const extra=(...names)=>ctlPictures({shots:pictures(...names),runs:[]}).map(shot=>shot.extra);
+  expect(extra('before:1-panel-phone','after:1-panel-phone','after:1-panel-desktop')).toEqual(['','','']);
+  expect(extra('after:1-list-phone','after:2-card-phone','after:2-card-desktop')).toEqual(['1-list','2-card','']);
+  expect(extra('after:wide')).toEqual(['wide']);
+});
+test('a picture made again gets another address, the others keep theirs',()=>{
+  const shots=pictures('before:1-panel-phone','after:1-panel-phone'),done=(id,stage)=>({...run(stage,'ok'),id,finished:5});
+  const versions=runs=>ctlPictures({shots,runs}).map(shot=>shot.version),first=[done(1,'before'),done(2,'build'),done(3,'show')];
+  expect(versions(first)).toEqual(['before1','after3']);
+  expect(versions([...first,done(4,'code_review'),{...run('build','running'),id:5,finished:null}])).toEqual(['before1','after3']);
+  expect(versions([...first,done(5,'build'),done(6,'show')])).toEqual(['before1','after6']);
+});
+
 test('a repository already on the computer is not offered again from GitHub',()=>{
   const here=[{name:'tool',path:'/p/tool',github:'me/tool',changed:1}],github=[{full_name:'Me/Tool'},{full_name:'me/site',private:true}];
   expect(ctlChoices(here,github).map(repo=>[repo.path||repo.git,Boolean(repo.lock)])).toEqual([['/p/tool',false],['me/site',true]]);

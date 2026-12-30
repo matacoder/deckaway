@@ -12,11 +12,31 @@ const sizes = { phone: { viewport: { width: 390, height: 844 }, isMobile: true, 
 const problems = new Set(), missing = new Set();
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1X8AAAAASUVORK5CYII=', 'base64');
 
+// Pictures of tasks: an invented timetable, the phone's a long one, so that thumbnails and the viewer have something to show.
+const drawn = {};
+async function drawPictures(browser) {
+  const row = hour => `<tr><th>${hour}:00</th>${[0, 1, 2, 3].map(court => `<td>${(hour * 7 + court * 5) % 3 ? '' : `<b style="background:${['#e6f0ff', '#e0f4e7', '#ece5ff'][(hour + court) % 3]}">Корт ${court + 1}</b>`}</td>`).join('')}</tr>`;
+  const timetable = '<!doctype html><meta name="viewport" content="width=device-width"><style>body{margin:16px;font:14px system-ui,sans-serif;color:#1c2330;background:#fff}h1{font-size:22px}table{width:100%;border-collapse:collapse;table-layout:fixed}th{width:44px;font-weight:400;color:#5c6678;vertical-align:top}td{height:76px;border:1px solid #e6e9ef;padding:2px}b{display:block;height:64px;padding:6px;border-radius:5px;font-size:12px}</style>'
+    + `<h1>Расписание</h1><table>${Array.from({ length: 15 }, (_, i) => row(i + 8)).join('')}</table>`;
+  for (const [size, options] of Object.entries(sizes)) {
+    const context = await browser.newContext(options), page = await context.newPage();
+    await page.setContent(timetable);
+    drawn[size] = await page.screenshot({ fullPage: size === 'phone' });
+    await context.close();
+  }
+}
+
+function taskPicture(url) {
+  const task = (known['/api/controller']?.tasks || []).find(found => String(found.id) === url.searchParams.get('id'));
+  return drawn[/-desktop$/.test(task?.shots?.[url.searchParams.get('n')]?.name || '') ? 'desktop' : 'phone'];
+}
+
 function answer(route) {
   const url = new URL(route.request().url());
   if (url.pathname === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
   if (!url.pathname.startsWith('/api/')) return route.fulfill({ status: 404, body: '' });
-  if (url.pathname.endsWith('_shot') || url.pathname === '/api/image') return route.fulfill({ contentType: 'image/png', body: PNG });
+  if (url.pathname.endsWith('/api/controller_shot')) return route.fulfill({ contentType: 'image/png', body: taskPicture(url) });
+  if (url.pathname === '/api/image') return route.fulfill({ contentType: 'image/png', body: PNG });
   const body = known[url.pathname + url.search] ?? known[url.pathname];
   if (body === undefined) missing.add(url.pathname);
   return route.fulfill({ contentType: 'application/json', body: JSON.stringify(body ?? {}) });
@@ -45,6 +65,7 @@ async function picture(browser, address, number, size) {
   if (!pages.length) throw new Error('the plan names no pages');
   fs.mkdirSync(out, { recursive: true });
   const browser = await chromium.launch();
+  await drawPictures(browser);
   for (const [index, address] of pages.entries()) for (const size of Object.keys(sizes)) await picture(browser, address, index + 1, size);
   await browser.close();
   if (missing.size) console.log('No sample for: ' + [...missing].sort().join(', '));

@@ -70,6 +70,24 @@ test('successive wrapped paths keep styles and trim trailing whitespace across r
  expect(first[1].text).toBe('  ');
 });
 
+test('a long picture is read by width, others whole; a picture with nothing to enlarge has no switch',()=>{
+  const {viewerFit}=require('../../frontend/images');
+  expect(viewerFit(780,2624,366,724)).toEqual({long:true,same:false});
+  expect(viewerFit(780,1688,366,724)).toEqual({long:false,same:false});
+  expect(viewerFit(1440,900,366,724)).toEqual({long:false,same:true});  // A desktop's screen on a phone already has its full width.
+  expect(viewerFit(1440,900,1304,780)).toEqual({long:false,same:false});
+  expect(viewerFit(100,300,1304,780)).toEqual({long:true,same:true});  // Never larger than it is.
+});
+
+test('the scroll bar of a long picture is told from the empty field beside it',()=>{
+  const {onScrollBar}=require('../../frontend/images');
+  const box=(clientWidth,scrollHeight)=>({clientWidth,offsetWidth:1000,clientHeight:700,scrollHeight,getBoundingClientRect:()=>({left:68})});
+  expect(onScrollBar(box(985,4000),68+990)).toBe(true);
+  expect(onScrollBar(box(985,4000),68+900)).toBe(false);
+  expect(onScrollBar(box(1000,4000),68+990)).toBe(true);  // A bar drawn over the content.
+  expect(onScrollBar(box(1000,700),68+990)).toBe(false);  // Nothing to scroll, no bar.
+});
+
 test('viewer controls follow the visible part of a pinch-zoomed page at their normal size', () => {
   const {viewerChromeStyle}=require('../../frontend/images');
   expect(viewerChromeStyle({scale:1,offsetLeft:0,offsetTop:0,width:390,height:844}).transform).toBe('');
