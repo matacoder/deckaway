@@ -149,6 +149,19 @@ def answer(agent, output):
     return last if isinstance(last, str) else ''
 
 
+class Spent(RuntimeError):
+    """Nobody can answer until a limit resets."""
+
+
+def spent(output, errors):
+    """Does a run without an answer say that its limit is used up? Claude Code names its commands and the state of its
+    limit in every run, also while there is plenty: such lines count only when the limit refuses."""
+    def heard(line):
+        event = next(events(line), {})
+        return event.get('type') not in ('system', 'rate_limit_event') or (event.get('rate_limit_info') or {}).get('status') == 'rejected'
+    return bool(LIMIT.search(errors[-4000:] + '\n' + '\n'.join(line for line in output.splitlines() if heard(line))[-4000:]))
+
+
 def report(text):
     """The last JSON object of an answer: agents put words or a fence around it however they are asked."""
     decoder, found = json.JSONDecoder(), None

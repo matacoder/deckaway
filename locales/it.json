@@ -111,6 +111,8 @@
     "Ветка {0}": "Branch {0}",
     "Добавить репозиторий": "Add a repository",
     "Думает…": "Thinking…",
+    "{0} думает…": "{0} is thinking…",
+    "Лимиты исчерпаны, ответить сейчас некому. Напишите, когда они обновятся.": "The limits are used up, nobody can answer now. Write when they reset.",
     "Задач в час": "Tasks per hour",
     "Задача отменена": "Task cancelled",
     "Задачи пока выполняются только на этом компьютере": "Tasks run only on this computer for now",

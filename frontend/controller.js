@@ -39,6 +39,17 @@ function ctlPhases(task){
     return {phase,title,state,any:inside.length>0};
   }).filter(phase=>phase.any);
 }
+// Whose limit is spent and on which model, in one form everywhere; "" for a command, which has neither.
+// An unknown model keeps its own name, an unnamed one (Codex chose it itself) leaves the program alone.
+const CTL_PROGRAMS={claude:"Claude",codex:"Codex",antigravity:"Antigravity"};
+function ctlModel(agent,model){
+  if(!agent||agent==="code")return "";
+  const program=CTL_PROGRAMS[agent]||agent,name=String(model||""),words=text=>text.split("-").map(word=>word[0].toUpperCase()+word.slice(1)).join(" ");
+  if(!name)return program;
+  if(agent==="claude"&&/^[a-z]+$/.test(name))return program+" "+words(name);
+  const gpt=agent==="codex"&&name.match(/^gpt-([\d.]+)((?:-[a-z]+)*)$/),gemini=agent==="antigravity"&&name.match(/^(gemini(?:-[a-z\d.]+)+?)(?:-(?:low|medium|high))?$/);
+  return program+" · "+(gpt?"GPT-"+gpt[1]+(gpt[2]?" "+words(gpt[2].slice(1)):""):gemini?words(gemini[1]):name);
+}
 function ctlRounds(task){return Math.max(1,...task.runs.map(run=>run.round))}
 function ctlSplit(tasks){
   return {now:tasks.filter(t=>t.state==="running"||t.state==="asks").sort((a,b)=>(a.state==="asks"?0:1)-(b.state==="asks"?0:1)||a.id-b.id),
@@ -178,12 +189,14 @@ function renderController(){
   ctlDraw("ctl_queue",[parts.queue,data.waits,data.settings,data.repos.length,parts.now.length,Math.floor(now()/10)],()=>ctlQueue(parts,data));
   ctlDraw("ctl_past",[parts.past,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[]);
   // Just opened (the other tab, the settings or another page stood here), the conversation begins at its last message.
-  ctlStayLow(()=>{ctlDraw("ctl_talk",[data.messages,data.thinking],()=>ctlTalk(data));ctlSettle()},!ctl.read);
+  ctlStayLow(()=>{ctlDraw("ctl_talk",[data.messages,data.thinking,data.thinker],()=>ctlTalk(data));ctlSettle()},!ctl.read);
   ctl.read=$("ctl_talk").clientHeight>0;
 }
 function ctlHeading(text,count){return el("h3","ctl-heading",el("span","",text),...(count?[el("span","board-count",String(count))]:[]))}
 function ctlAgent(agent){return agent&&agent!=="code"?agentIcon({agent}):el("span","ag",svgIcon("terminal"))}
-function ctlName(agent){return agent==="code"?tr("Программа"):AGENTS[agent]?.label||agent}
+function ctlName({agent,model}){return ctlModel(agent,model)||tr("Программа")}
+// Who is at work and on what. The model's own full name is in the hint.
+function ctlDoing(who,...kids){const line=el("p","ctl-doing",ctlAgent(who.agent),...kids);line.title=who.model||"";return line}
 function ctlButton(text,run,cls="ctl-btn"){const b=el("button",cls,text);b.type="button";b.onclick=run;return b}
 function ctlLimits(data){
   return ["claude","codex","antigravity"].map(agent=>{
@@ -205,7 +218,7 @@ function ctlCurrent(task){
   const run=task.runs.at(-1),asks=task.state==="asks",rounds=ctlRounds(task);
   const card=el("article","ctl-card"+(asks?" asks":""),el("div","ctl-card-top",el("h3","",task.title),ctlButton(tr("Отменить"),()=>ctlStop(task))));
   if(asks)card.append(ctlQuestion(task));
-  else if(run)card.append(el("p","ctl-doing",ctlAgent(run.agent),el("b","",ctlName(run.agent)),el("span","",tr(CTL_DOING[run.stage])),el("span","ctl-dim",[tr("{0} мин",[Math.max(0,Math.round((now()-run.started)/60))]),rounds>1?tr("круг {0}",[rounds]):""].filter(Boolean).join(" · "))));
+  else if(run)card.append(ctlDoing(run,el("b","",ctlName(run)),el("span","",tr(CTL_DOING[run.stage])),el("span","ctl-dim",[tr("{0} мин",[Math.max(0,Math.round((now()-run.started)/60))]),rounds>1?tr("круг {0}",[rounds]):""].filter(Boolean).join(" · "))));
   card.append(ctlPipeline(task));
   if(!asks&&run?.stage==="trial")card.append(el("p","ctl-dim",tr("Проверки проекта идут на чистой копии, это может занять несколько минут.")));
   if(!asks&&run?.tail)card.append(el("p","ctl-live",run.tail));
@@ -284,8 +297,8 @@ function ctlRuns(task){
   for(const run of task.runs){
     if(run.round!==round){round=run.round;if(round>1)list.append(el("div","ctl-round",tr("Круг {0}: переделка по замечаниям",[round])))}
     const key="r"+run.id,open=ctl.open.has(key),minutes=run.finished?Math.round((run.finished-run.started)/60):0;
-    const head=el("button","ctl-run-head",ctlAgent(run.agent),el("span","ctl-run-name",el("b","",tr(CTL_STAGES[run.stage]||CTL_PREPARE[run.stage])),el("span","ctl-dim",[ctlName(run.agent),run.model,minutes?tr("{0} мин",[minutes]):""].filter(Boolean).join(" · "))),el("span","ctl-verdict "+run.state,tr(run.agent==="code"&&run.state==="ok"?"готово":CTL_RUN[run.state])));
-    head.type="button";head.setAttribute("aria-expanded",String(open));head.onclick=()=>{ctlToggle(key);if(ctl.open.has(key))ctlLog(run)};
+    const head=el("button","ctl-run-head",ctlAgent(run.agent),el("span","ctl-run-name",el("b","",tr(CTL_STAGES[run.stage]||CTL_PREPARE[run.stage])),el("span","ctl-dim",[ctlName(run),minutes?tr("{0} мин",[minutes]):""].filter(Boolean).join(" · "))),el("span","ctl-verdict "+run.state,tr(run.agent==="code"&&run.state==="ok"?"готово":CTL_RUN[run.state])));
+    head.type="button";head.title=run.model||"";head.setAttribute("aria-expanded",String(open));head.onclick=()=>{ctlToggle(key);if(ctl.open.has(key))ctlLog(run)};
     list.append(el("div","ctl-run",head,...(open?[ctlReport(run)]:run.report.summary?[el("p","ctl-summary",run.report.summary)]:[])));
   }
   return list;
@@ -312,9 +325,21 @@ async function ctlLog(run){
   if(ctl.logs.has(run.id)&&run.state!=="running")return;
   try{ctl.logs.set(run.id,await ctlApi("/api/controller_log?id="+run.id));ctl.signs.delete("ctl_past");ctl.signs.delete("ctl_now");renderController()}catch(e){toast(e.message)}
 }
+// The name stands out inside the sentence, wherever the language puts it.
+function ctlThinks(thinker){
+  const [before,after]=tr("{0} думает…",["{0}"]).split("{0}").map(part=>part.trim());
+  return ctlDoing(thinker,...(before?[el("span","",before)]:[]),el("b","",ctlName(thinker)),...(after?[el("span","",after)]:[]));
+}
+// Under an answer: who gave it and when. The owner's words, notices and answers from before 3.5 have only the time.
+function ctlBy(message){
+  if(!message.agent)return el("span","ctl-dim",relativeTime(message.at));
+  const line=el("span","ctl-dim ctl-by",ctlAgent(message.agent),el("span","",ctlName(message)+" · "+relativeTime(message.at)));
+  line.title=message.model||"";return line;
+}
 function ctlTalk(data){
-  const rows=data.messages.map(m=>el("div","ctl-msg "+m.who,...(m.text?[el("p","",m.text)]:[]),...(m.files?.length?[ctlSent(m.files)]:[]),el("span","ctl-dim",relativeTime(m.at))));
-  if(data.thinking)rows.push(el("div","ctl-msg controller ctl-dim",tr("Думает…")));
+  const rows=data.messages.map(m=>el("div","ctl-msg "+m.who,...(m.text?[el("p","",m.text)]:[]),...(m.files?.length?[ctlSent(m.files)]:[]),ctlBy(m)));
+  // A computer on an earlier version does not say who thinks.
+  if(data.thinking)rows.push(data.thinker?.agent?el("div","ctl-msg controller",ctlThinks(data.thinker)):el("div","ctl-msg controller ctl-dim",tr("Думает…")));
   return rows.length?rows:[el("p","ctl-dim",tr("Здесь ваш разговор с контроллером и его уведомления."))];
 }
 
@@ -360,4 +385,4 @@ function ctlSettings(){
     el("div","ctl-fields",ctlField(tr("Начинать с, час"),from),ctlField(tr("и до, час"),to),ctlField(tr("Задач в час"),pace)),
     el("label","ctl-check",paused,el("span","",tr("Пауза: новые задачи не начинать"))),ctlButton(tr("Сохранить"),save,"ctl-btn pri")];
 }
-if(typeof module!=="undefined")module.exports={ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit};
+if(typeof module!=="undefined")module.exports={ctlModel,ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit};

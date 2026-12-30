@@ -1,8 +1,15 @@
-const {ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit}=require('../../frontend/controller.js');
+const {ctlModel,ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit}=require('../../frontend/controller.js');
 const {ctlChoices,ctlWanted}=require('../../frontend/controller-new.js');
 const {ctlPlace,ctlNameParts,ctlRest}=require('../../frontend/controller-compose.js');
 const run=(stage,state,round=1)=>({stage,state,round,agent:'claude',report:{}});
 const states=task=>Object.fromEntries(ctlSteps(task).map(step=>[step.stage,step.state]));
+
+test.each([
+  ['claude','haiku','Claude Haiku'],['claude','opus','Claude Opus'],['claude','claude-opus-5-6','Claude · claude-opus-5-6'],
+  ['codex','gpt-6-luna','Codex · GPT-6 Luna'],['codex','gpt-6.3-astra','Codex · GPT-6.3 Astra'],['codex','o9_new','Codex · o9_new'],['codex','','Codex'],['codex',undefined,'Codex'],
+  ['antigravity','gemini-helium-low','Antigravity · Gemini Helium'],['antigravity','gemini-4-neon-high','Antigravity · Gemini 4 Neon'],['antigravity','gemini-4-neon','Antigravity · Gemini 4 Neon'],
+  ['antigravity','other-low','Antigravity · other-low'],['code','',''],['','',''],[undefined,undefined,''],
+])('%s with the model "%s" is called "%s"',(agent,model,name)=>expect(ctlModel(agent,model)).toBe(name));
 
 test('steps show what is done, what runs and what is ahead',()=>{
   const task={state:'running',stage:'build',size:'M',ui:true,runs:[run('journey','ok'),run('architecture','ok'),run('arch_review','ok'),run('build','running')]};

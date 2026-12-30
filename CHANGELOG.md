@@ -2,6 +2,13 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.5.0
+
+- **You can see which model a project's controller uses.** While it answers, the conversation says for example "Claude Haiku is thinking…" with the icon of the program whose limit is spent; when another model has to be asked instead, the name changes.
+- The name stays under every new answer beside its time, also after a restart. Answers from before this version, notices and error messages have none.
+- A task's card and its steps name the model in the same words: "Claude Opus", "Codex · GPT-6 Astra", "Antigravity · Gemini Helium". When Codex chose the model itself, only "Codex" is shown. The model's full name is in the hint.
+- When every agent's limit is used up, the controller says so instead of asking to write again.
+
 ## 3.4.1
 
 - **On a phone you can write to the controller from "Work" too.** The field with the paperclip, the microphone and the send button stands at the bottom of both tabs of a project. It is the same field: its text, files and recording stay when you switch tabs.

@@ -605,13 +605,79 @@ class StartTest(ControllerCase):
                 checked(wrong)
 
     def test_the_conversation_makes_tasks_and_survives_an_unknown_repository(self):
-        self.control.quick = lambda prompt, states: {'reply': 'On it', 'tasks': [{'title': 'Fix it', 'body': 'b', 'repo': 'nowhere'}]}
+        self.control.quick = lambda *asked: ({'reply': 'On it', 'tasks': [{'title': 'Fix it', 'body': 'b', 'repo': 'nowhere'}]}, {'agent': 'claude', 'model': 'haiku'})
         project = self.control.store.one('projects', self.project)
         self.control.store.say(self.project, 'owner', 'fix it')
         self.control.think(project)
         page = self.control.payload(self.project)
         self.assertEqual([task['title'] for task in page['tasks']], ['Fix it'])
         self.assertEqual([m['who'] for m in page['messages']][:2], ['owner', 'controller'])
+
+
+class ThinkerTest(ControllerCase):
+    """Which model the controller asks right now, and which one gave an answer."""
+
+    def talk(self, **outputs):
+        """The owner's message with `subprocess.run` scripted per agent; -> what the page showed at every attempt."""
+        shown, chosen = [], []
+
+        def run(argv, **options):
+            thinker = self.control.payload(self.project)['thinker']
+            shown.append((thinker['agent'], thinker['model']))
+            chosen.append(argv[argv.index('--model' if '--model' in argv else '-m') + 1])
+            output = outputs[thinker['agent']]
+            if isinstance(output, Exception):
+                raise output
+            return subprocess.CompletedProcess(argv, 0, *output)
+        with patch.object(threading.Thread, 'start'):
+            self.control.say({'project': self.project, 'text': 'What is next?'})
+        page = self.control.payload(self.project)
+        self.assertEqual((page['thinking'], page['thinker']), (True, None))
+        with patch('integrations.controller.subprocess.run', run), patch.object(agents, 'codex_model', return_value='gpt-6-luna'):
+            self.control.think(self.control.store.one('projects', self.project))
+        self.assertEqual([model for _, model in shown], chosen)  # The page names exactly what the command was given.
+        page = self.control.payload(self.project)
+        self.assertEqual((page['thinking'], page['thinker']), (False, None))
+        return shown
+
+    def signed(self, control=None):
+        return [(m['who'], m['agent'], m['model']) for m in (control or self.control).payload(self.project)['messages']]
+
+    def test_the_next_model_is_named_when_the_first_does_not_answer_and_signs_its_answer_for_good(self):
+        shown = self.talk(claude=subprocess.TimeoutExpired('claude', 120), codex=(said('codex', {'reply': 'Two tasks', 'tasks': []}), ''))
+        self.assertEqual(shown, [('claude', 'haiku'), ('codex', 'gpt-6-luna')])
+        self.assertEqual(self.signed(), [('owner', '', ''), ('controller', 'codex', 'gpt-6-luna')])
+        again = Controller(self.root / 'config', self.tmux, lambda: self.usage, 'en', clock=lambda: self.now)
+        self.assertEqual(self.signed(again), self.signed())
+
+    def test_notices_and_the_program_s_own_words_are_not_signed(self):
+        self.control.store.add('repos', project=self.project, name='second', deck='', path='/nowhere', note='', settings={})
+        self.talk(claude=(said('claude', {'reply': 'On it', 'tasks': [{'title': 'Lost', 'repo': 'nowhere'}, {'title': 'Fix', 'repo': 'repo'}]}), ''))
+        self.assertEqual(self.signed(), [('owner', '', ''), ('controller', 'claude', 'haiku'), ('controller', '', ''), ('event', '', '')])
+
+    def refusal(self, **outputs):
+        self.talk(**outputs)
+        self.assertEqual(self.signed()[-1], ('controller', '', ''))
+        return self.control.payload(self.project)['messages'][-1]['text']
+
+    def test_used_up_limits_are_told_from_any_other_trouble(self):
+        spent, other = 'Лимиты исчерпаны, ответить сейчас некому. Напишите, когда они обновятся.', 'Не получилось ответить. Напишите ещё раз.'
+        limit = {'claude': (json.dumps({'type': 'result', 'is_error': True, 'result': "You've hit your limit"}), ''),
+                 'codex': (json.dumps({'type': 'error', 'message': "You've hit your usage limit."}), ''), 'antigravity': ('', 'Quota exceeded')}
+        self.assertEqual(self.refusal(**limit), spent)
+        self.assertEqual(self.refusal(**{**limit, 'codex': ('', 'no network')}), other)
+        self.assertEqual(self.refusal(**{**limit, 'codex': OSError()}), other)
+        self.usage = {'claude': {'windows': [{'label': 'week', 'percent': 100, 'secs': WEEK, 'resets_at': NOON + WEEK / 2}]}}
+        self.assertEqual(self.refusal(codex=limit['codex'], antigravity=limit['antigravity']), spent)
+        with patch.object(agents, 'program', return_value=None):
+            self.assertEqual(self.refusal(), other)
+
+    def test_a_limit_claude_only_reports_on_is_not_a_used_up_one(self):
+        event = {'type': 'rate_limit_event', 'rate_limit_info': {'status': 'allowed'}}
+        started = {'type': 'system', 'subtype': 'init', 'slash_commands': ['rate-limit-options']}
+        self.assertFalse(agents.spent('\n'.join((json.dumps(started), json.dumps(event), 'not json')), ''))
+        event['rate_limit_info']['status'] = 'rejected'
+        self.assertTrue(agents.spent(json.dumps(event), ''))
 
 
 class FilesTest(ControllerCase):
@@ -627,7 +693,7 @@ class FilesTest(ControllerCase):
     def talk(self, text, attachments, *reports):
         """One message of the owner and what the model of the conversation answers; -> its brief."""
         briefs, answers = [], list(reports)
-        self.control.quick = lambda prompt, states: briefs.append(prompt) or answers.pop(0)
+        self.control.quick = lambda project, prompt, states: briefs.append(prompt) or (answers.pop(0), {'agent': 'claude', 'model': 'haiku'})
         with patch.object(threading.Thread, 'start'):
             self.control.say({'project': self.project, 'text': text, 'attachments': attachments})
         self.control.think(self.control.store.one('projects', self.project))
@@ -735,7 +801,16 @@ class FilesTest(ControllerCase):
             Store(path)
         with contextlib.closing(sqlite3.connect(path)) as db, db:  # An earlier panel, put back, writes as it did.
             db.execute("INSERT INTO messages (project, who, text, at) VALUES (1, 'owner', 'after', 2)")
-        self.assertEqual([(row['text'], row['files']) for row in Store(path).rows('SELECT * FROM messages ORDER BY id')], [('before', []), ('after', [])])
+        self.assertEqual([(row['text'], row['files'], row['agent'], row['model']) for row in Store(path).rows('SELECT * FROM messages ORDER BY id')],
+                         [('before', [], '', ''), ('after', [], '', '')])
+
+    def test_a_database_from_before_signed_answers_keeps_its_messages_and_files(self):
+        path, files = self.root / 'signed.sqlite3', [{'name': 'a.png', 'file': '1.png'}]
+        with contextlib.closing(sqlite3.connect(path)) as db, db:
+            db.executescript("CREATE TABLE messages (id INTEGER PRIMARY KEY, project INTEGER NOT NULL, who TEXT NOT NULL, text TEXT NOT NULL, task INTEGER, at REAL NOT NULL, files TEXT NOT NULL DEFAULT '[]');")
+            db.execute("INSERT INTO messages (project, who, text, at, files) VALUES (1, 'controller', 'before', 1, ?)", (json.dumps(files),))
+        row = Store(path).rows('SELECT * FROM messages')[0]
+        self.assertEqual((row['text'], row['files'], row['agent'], row['model']), ('before', files, '', ''))
 
 
 class ChoiceTest(unittest.TestCase):

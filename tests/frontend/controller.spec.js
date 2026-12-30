@@ -260,7 +260,45 @@ test('the conversation opens at its last message, and stays where the owner scro
   expect(await left()).toBeLessThanOrEqual(1);
 });
 
-test('the send arrow and the cross of a file look like those of a session', async ({ app, page }) => {
+for (const width of [390, 1280]) test(`who thinks, who answered and who does a step are named (${width})`, async ({ app, page }) => {
+  const one = project(), say = (id, extra) => ({ id, who: 'controller', text: 'Ответ ' + id, task: null, at: at - 900 + id, agent: '', model: '', ...extra });
+  Object.assign(one, { thinking: true, thinker: { agent: 'claude', model: 'haiku' } });
+  one.messages.push(say(4, { agent: 'codex', model: 'gpt-6-luna' }), say(5, { agent: 'codex' }), say(6), say(7, { agent: 'antigravity', model: 'gemini-' + 'verylongname'.repeat(8) }));
+  Object.assign(one.tasks[1].runs.at(-1), { model: 'opus' });
+  Object.assign(one.tasks[1].runs[3], { model: 'gpt-6-astra' });
+  app.controllers = [one];
+  await app.open({ width, height: 844 });
+  await page.evaluate(() => openController('1'));
+  const fits = async () => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    for (const box of ['#ctl_talk', '.ctl-work']) expect(await page.locator(box).evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  };
+  const card = page.locator('#ctl_now .ctl-doing');
+  await expect(card.locator('b')).toHaveText('Claude Opus');
+  await expect(card).toHaveAttribute('title', 'opus');
+  await page.locator('.ctl-card .ctl-link').click();
+  await expect(page.locator('.ctl-run', { hasText: 'Причина отказа показана' })).toContainText('Codex · GPT-6 Astra');
+  await expect(page.locator('.ctl-run', { hasText: 'Проверки' }).first()).toContainText('Программа');
+  await fits();
+  if (width === 390) await page.locator('#ctl_tabs [data-tab=talk]').click();
+  const waiting = page.locator('#ctl_talk .ctl-doing'), message = n => page.locator('#ctl_talk .ctl-msg').nth(n - 1);
+  await expect(waiting.locator('b')).toHaveText('Claude Haiku');
+  await expect(waiting).toContainText('думает…');
+  await expect(message(4).locator('.ctl-by')).toContainText('Codex · GPT-6 Luna · ');
+  await expect(message(5).locator('.ctl-by')).toHaveText(/^◎Codex · [^·]+$/);
+  for (const n of [1, 2, 3, 6]) await expect(message(n).locator('.ctl-by')).toHaveCount(0);
+  await fits();
+
+  one.thinker = { agent: 'antigravity', model: 'gemini-helium-low' };
+  await page.evaluate(() => loadController());
+  await expect(waiting.locator('b')).toHaveText('Antigravity · Gemini Helium');
+  delete one.thinker;  // A computer on an earlier version.
+  await page.evaluate(() => loadController());
+  await expect(waiting).toHaveCount(0);
+  await expect(page.locator('#ctl_talk .ctl-msg').last()).toHaveText('Думает…');
+});
+
+test('the send arrow and the cross of a file look like those of a session',async ({ app, page }) => {
   app.controllers = [project()];
   await app.open({ width: 1280, height: 860 });
   await page.evaluate(() => openController('1'));

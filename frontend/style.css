@@ -1447,6 +1447,10 @@ body.keyboard-open .ctl-limits{display:none}
 .ctl-card-top{display:flex;align-items:flex-start;gap:12px}
 .ctl-card-top h3{flex:1;min-width:0;margin:0;padding-top:4px;font-size:var(--t-16);line-height:1.35;color:var(--fg2);overflow-wrap:anywhere}
 .ctl-doing{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0}
+/* A long name wraps beside its icon instead of going under it. */
+.ctl-doing b{min-width:0;max-width:calc(100% - var(--icon-lg) - var(--s-8));color:var(--fg2);overflow-wrap:anywhere}
+.ctl-by{display:flex;align-items:flex-start;gap:var(--s-4)}.ctl-by .ag{width:14px;height:1.2em;font-size:var(--t-14)}
+.ctl-by span:last-child{min-width:0;overflow-wrap:anywhere}
 .ctl-btn{flex:none;min-height:var(--h-sm);padding:0 var(--s-12);border:1px solid var(--bd);border-radius:var(--r-sm);background:var(--side2);color:var(--fg2)}
 .ctl-btn.pri{border-color:transparent;background:var(--acc-strong);color:var(--on-acc);align-self:flex-start}
 .ctl-link{min-height:var(--h-sm);color:var(--acc-text)}

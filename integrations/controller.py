@@ -37,7 +37,8 @@ class Controller(View, Prepare, Files):
         self.store, self.runs = Store(Path(directory) / 'controllers.sqlite3', clock), Runs(Path(directory) / 'controller', tmux)
         self.usage, self.language, self.tr, self.clock = usage, language, tr, clock
         self.notify = notify or (lambda text, task, can_stop, pictures: None)
-        self.lock, self.thread, self.thinking, self.crowded = threading.RLock(), None, set(), {}
+        self.lock, self.thread, self.crowded = threading.RLock(), None, {}
+        self.thinking = {}  # {project: the agent and model asked right now, {} until one is}
 
     def start(self):
         if self.thread is None:
@@ -478,7 +479,7 @@ class Controller(View, Prepare, Files):
         self.say_with(project['id'], text, files)
         with self.lock:
             busy = project['id'] in self.thinking
-            self.thinking.add(project['id'])
+            self.thinking.setdefault(project['id'], {})
         if not busy:
             threading.Thread(target=self.think, args=(project,), name='deckaway-controller-talk', daemon=True).start()
         return {'ok': True}
@@ -490,36 +491,44 @@ class Controller(View, Prepare, Files):
                 self.reply(project, messages)
                 with self.lock:  # Something said meanwhile is answered too.
                     if not self.store.rows("SELECT id FROM messages WHERE project=? AND who='owner' AND task IS NULL AND id>?", project['id'], messages[-1]['id']):
-                        self.thinking.discard(project['id'])
+                        self.thinking.pop(project['id'], None)
                         return
         except Exception as error:
             print(f'Controller talk: {type(error).__name__}', flush=True)
-            self.store.say(project['id'], 'controller', self.tr('Не получилось ответить. Напишите ещё раз.'))
+            self.store.say(project['id'], 'controller', self.tr('Лимиты исчерпаны, ответить сейчас некому. Напишите, когда они обновятся.' if isinstance(error, agents.Spent)
+                                                                else 'Не получилось ответить. Напишите ещё раз.'))
             with self.lock:
-                self.thinking.discard(project['id'])
+                self.thinking.pop(project['id'], None)
 
     def reply(self, project, messages):
         repos = self.store.rows('SELECT * FROM repos WHERE project=? ORDER BY id', project['id'])
         tasks = self.store.rows('SELECT * FROM tasks WHERE project=? ORDER BY id DESC LIMIT 30', project['id'])
         states = agents.standing(self.usage(), self.clock())
         prompt = briefs.talk(project, repos, tasks, messages, self.store.settings(project)['memory'], self.language, states)
-        report = self.quick(prompt, states)
+        report, author = self.quick(project['id'], prompt, states)
         if isinstance(report.get('reply'), str) and report['reply'].strip():
-            self.store.say(project['id'], 'controller', report['reply'].strip()[:4000])
+            self.store.say(project['id'], 'controller', report['reply'].strip()[:4000], **author)
         self.begin_tasks(project, repos, messages, report.get('tasks') or [])
 
-    def quick(self, prompt, states):
-        """A light model without tools, in an empty folder; the next vendor when one does not answer."""
+    def quick(self, project, prompt, states):
+        """A light model without tools, in an empty folder; the next vendor when one does not answer.
+        -> its report and who gave it; the page is told whom it asks before every attempt."""
         tried = []
         available = [agent for agent in agents.PROGRAMS if agents.program(agent)]
+        spent = {agent for agent in available if states.get(agent) == 'blocked'}
         while agent := agents.pick('talk', states, available, tried=tried):
             tried.append(agent)
+            author = {'agent': agent, 'model': agents.model(agent, 'talk')}
+            with self.lock:
+                self.thinking[project] = author
             with tempfile.TemporaryDirectory(prefix='deckaway-talk-') as empty:
                 try:
-                    result = subprocess.run(agents.command(agent, 'talk', agents.model(agent, 'talk'), empty), input=agents.stdin_text(agent, prompt),
+                    result = subprocess.run(agents.command(agent, 'talk', author['model'], empty), input=agents.stdin_text(agent, prompt),
                                             capture_output=True, text=True, errors='replace', timeout=120, cwd=empty)
                 except (OSError, subprocess.SubprocessError):
                     continue
             if report := agents.report(agents.answer(agent, result.stdout)):
-                return report
-        raise RuntimeError('no agent answered')
+                return report, author
+            if agents.spent(result.stdout, result.stderr):
+                spent.add(agent)
+        raise agents.Spent if available and spent == set(available) else RuntimeError('no agent answered')

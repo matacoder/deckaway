@@ -119,6 +119,9 @@ Files of the owner (3.3.0):
   after seven days; sent files stay.
 - The model of the conversation sees names only, and is told so. The agents of the stages get paths.
 
+Which model answers (3.5.0): the page names the one asked right now (`thinker`), and an answer keeps the one that gave it;
+there is no fixed brain to name before a message is sent. Every agent's limit used up is said in words of its own.
+
 Learned from the first live run: Codex cannot work in a tree where Linux forbids its sandbox (Ubuntu 24.04 without
 an AppArmor permission), so it is left out there and the page says so; an agent without a browser takes no screenshots,
 and the design review then judges by code only.

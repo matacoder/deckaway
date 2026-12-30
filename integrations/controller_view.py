@@ -38,10 +38,11 @@ class View:
         messages = self.store.rows('SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 60', project['id'])[::-1]
         for message in messages:
             message['files'] = [file['name'] for file in message['files']]  # Never where they lie.
+        thinker = self.thinking.get(project['id'])  # Without the lock: a page does not wait for a task's git.
         return {'id': project['id'], 'name': project['name'], 'settings': settings, 'tasks': tasks, 'usage': usage,
                 'standing': agents.standing(usage, self.clock()), 'workers': agents.workers(), 'waits': self.waits(project, settings, self.clock()),
                 'repos': repos, 'messages': messages, 'attaches': True,  # The page offers no files to a computer that would lose them.
-                'thinking': project['id'] in self.thinking}
+                'thinking': thinker is not None, 'thinker': thinker or None}
 
     def shot(self, task, number):
         pictures = pictures_of(self.store.one('tasks', task)['data'])
