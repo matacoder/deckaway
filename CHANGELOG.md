@@ -16,6 +16,11 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 - **A file dropped or pasted on a project's page goes to that project,** no longer to the session hidden behind it.
 - Dictation in a project needs no open session, puts the text into the field it was spoken to and never sends it. Leaving the page stops the microphone; what was said is kept.
 - What is typed or attached in a project survives an error, switching projects and a reload.
+- **One look for the whole panel.** Text, spacing and the height of fields and buttons follow one scale in every theme: buttons of one kind have the same height and corners, a label stands at the same distance from any field, and secondary buttons are grey with a border everywhere, also those that had no style at all.
+- **On a phone** the message row, answers, settings tabs and dialog buttons are 44 px high, enough for a finger; the round shapes are left to the send button. The buttons of an agent in Windows stand under its name, so its state is no longer cut into pieces.
+- Every list has the same arrow, also "Group" on the board and the choice of a computer. On a phone the answer field of a tile has the corners and spacing of the message field.
+- Questions on an agent's screen and questions it filed look the same: one card with the session, the question and the answers.
+- The buttons of the "path or command" and "paste with pictures" dialogs stand in the row at the bottom, as in every other dialog, and no longer scroll away with the content.
 
 ## 3.2.0
 

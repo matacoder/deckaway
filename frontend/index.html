@@ -300,13 +300,13 @@ __PANEL_STYLE__</style></head><body>
   <a id="page_open" target="_blank" rel="noopener" aria-label="Открыть в новой вкладке" title="Открыть в новой вкладке" hidden><svg class="ui-icon"><use href="#i-external"/></svg></a>
   <button type="button" onclick="$('page_dlg').close()" aria-label="Закрыть" title="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div>
   <div id="page_body" class="page-body"><p id="page_wait" class="page-note">Загрузка…</p><p id="page_error" class="page-note" role="alert" hidden></p></div></dialog>
-<dialog id="ref_dlg"><form class="dlg" method="dialog"><div class="dlg-body"><h3 id="ref_title"></h3><pre id="ref_value" class="ref-value"></pre>
-<div class="acts ref-actions" id="ref_actions"></div><div class="acts"><button type="submit">Закрыть</button></div></div></form></dialog>
+<dialog id="ref_dlg"><form class="dlg" method="dialog"><div class="dlg-body"><h3 id="ref_title"></h3><pre id="ref_value" class="ref-value"></pre></div>
+<div class="acts"><button type="submit">Закрыть</button><div class="ref-actions" id="ref_actions"></div></div></form></dialog>
 <div id="paste_catch" contenteditable="true" aria-hidden="true" tabindex="-1"></div>
 <dialog id="paste_dlg"><form class="dlg" method="dialog"><div class="dlg-body"><h3>Вставить с картинками</h3>
 <p class="hint">Вставьте сюда скопированные сообщения: текст попадёт в поле сообщения, картинки приложатся.</p>
-<div id="paste_box" class="paste-box" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Вставить с картинками"></div>
-<div class="acts"><button type="submit">Отмена</button></div></div></form></dialog>
+<div id="paste_box" class="paste-box" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Вставить с картинками"></div></div>
+<div class="acts"><button type="submit">Отмена</button></div></form></dialog>
 <dialog id="later_dlg"><form class="dlg" onsubmit="event.preventDefault();saveLater()"><div class="dlg-body"><h3 id="later_title">Отправить позже</h3>
 <textarea id="later_text" rows="3" maxlength="20000" aria-label="Сообщение агенту…" placeholder="Сообщение агенту…" autocapitalize="sentences"></textarea>
 <div class="later-when" role="radiogroup" aria-label="Когда отправить" onchange="syncLaterTime()">

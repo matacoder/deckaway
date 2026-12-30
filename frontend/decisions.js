@@ -223,7 +223,7 @@ function decisionCard(item){
     return card;
   }
   const field=document.createElement("textarea");
-  field.rows=2;field.value=decisionDraft(item);field.placeholder=tr("Ваш ответ");field.setAttribute("aria-label",tr("Ответ на вопрос"));
+  field.rows=1;field.value=decisionDraft(item);field.placeholder=tr("Ваш ответ");field.setAttribute("aria-label",tr("Ответ на вопрос"));
   field.oninput=()=>{fitDecisionField(field);setDecisionDraft(ref,field.value)};
   field.onblur=()=>{if(decisions.saves.has(ref))saveDecisionDraft(ref).catch(()=>{});setTimeout(flushDecisions,0)};
   if(item.options.length){
