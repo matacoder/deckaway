@@ -471,7 +471,8 @@ the chat (Telegram lets a bot delete only for two days; an older one just loses 
 text reply once it went, so the chat holds only what still waits.
 
 **Projects.** What a project's controller asks comes to the bot too, from this computer and every connected one: reply
-with text, or tap a button where the project page offers buttons. The answer goes to that very question; if it was
+with text, or tap a button where the project page offers buttons (which repository a task goes to is answered in words
+here). The answer goes to that very question; if it was
 closed meanwhile, or its computer is off, the bot says so. News of tasks (queued, taken on, mockup, ready, rolled out)
 come with their pictures, and "Wait, don't take it" under them cancels the task. Connected computers need DeckAway 3.8
 or later; the Telegram card names those that must be updated first.

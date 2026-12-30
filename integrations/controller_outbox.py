@@ -21,6 +21,8 @@ def accepts(task):
     """(buttons, whether the owner's own words are taken), as `ctlQuestion` on the page has it."""
     if task['data'].get('choice') == 'local':
         return ['again', 'cloud'], False
+    if task['data'].get('choice') == 'merge':
+        return ['merge', 'new'], False
     if task['data'].get('prepare') or task['stage'] in RETRIED:
         return ['again'], False
     return [], True
@@ -94,7 +96,7 @@ class Outbox:
         return data
 
     def take_answer(self, d):
-        """An answer from Telegram: `do` is text, again or cloud. The same steps as the page's, for this very question only."""
+        """An answer from Telegram: `do` is text or a button of `accepts`. The same steps as the page's, for this very question only."""
         what = d.get('do')
         with self.lock:
             found = next((question for question in self.questions() if question['name'] == d.get('question')), None)
@@ -105,4 +107,4 @@ class Outbox:
             text = clean(d.get('text'), 4000, 'Ответ') if what == 'text' else self.tr('Попробовать ещё раз')
             if found['task_id'] is None:
                 return self.say({'project': found['project_id'], 'text': text})
-            return self.act({'id': found['task_id'], 'do': 'cloud'} if what == 'cloud' else {'id': found['task_id'], 'do': 'answer', 'text': text})
+            return self.act({'id': found['task_id'], 'do': what} if what in ('cloud', 'merge', 'new') else {'id': found['task_id'], 'do': 'answer', 'text': text})

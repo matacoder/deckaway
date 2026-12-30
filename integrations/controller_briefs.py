@@ -72,6 +72,46 @@ UNSEEN = ('## Attached files\nThe owner\'s messages may carry files, listed as [
           'When it is not clear what the files are for, ask; they are kept for the task that follows, and what joins an open task names them by their numbers.')
 
 
+PLACE = ('You decide in which repository of a project a task is done. Nothing is built now. Do not go by names: look into the folders below for the very screen, words or '
+         'code the task is about. Search first (folder and file names, texts of the interface, routes) and read only what settles it; this must be quick. A repository the owner names '
+         'wins over your own guess. Name a repository only when you found the place there, or when it is the only one such work can belong to, also when that one is on another computer. '
+         'When several fit equally or none does, answer 0 and ask the owner. Only read files: commands are refused here.')
+PLACE_FORM = ('{"summary": "one sentence: what you found and where", "repo": the number of the repository or 0, "fits": [numbers of those that may fit, the likeliest first], '
+              '"question": "" or, with 0, what the owner has to decide, naming what you found; they choose with buttons that carry the names of the repositories"}')
+ELSEWHERE = ('## Is it the right repository?\nThe project has several, listed below by number; the task was given to this one. If what it is about is not here but in another one, or in none of them, '
+             'say so in "elsewhere" and the program moves the task; never ask the owner about it in words. If it belongs here, leave "elsewhere" empty.\n')
+ELSEWHERE_FORM = ', "elsewhere": "" or the number of the other repository or "none", "elsewhere_why": "one sentence for the owner: where it is, when elsewhere is not empty"}'
+
+
+def places(repos):
+    return '\n'.join(f"- {repo['id']}: {repo['name']}{' (on another computer: no work there yet)' if repo['deck'] else ''}. {repo['note'] or 'No description'}" for repo in repos)
+
+
+def replies(answers):
+    return '## The owner answered\n' + '\n'.join(f"- {a['question']}\n  {a['answer']}" + (f" (attached: {', '.join(a['files'])})" if a.get('files') else '') for a in answers)
+
+
+def answer_in(language, form):
+    return (f'## Answer\nEnd with one JSON object and nothing after it, texts in the language with code "{language}", plain words for a person '
+            f'who does not read code:\n{form}')
+
+
+def place(task, repos, memory, language, files=()):
+    data, here = task['data'], [repo for repo in repos if not repo['deck']]
+    parts = [PLACE, f"## Task\n{task['title']}\n\n{task['body']}"]
+    if data.get('said'):
+        parts.append('## In the owner\'s own words\n' + '\n'.join(f'- {text}' for text in data['said']))
+    parts += changes(data)
+    if data.get('answers'):
+        parts.append(replies(data['answers']))
+    if files:
+        parts.append(FILES + '\n'.join(f'- {name}: {path}' for name, path in files))
+    if memory:
+        parts.append('## What the owner wants remembered about this project\n' + memory)
+    parts += ['## Repositories\n' + places(repos), '## Their folders\n' + '\n'.join(f"- {repo['id']}: {repo['path']}" for repo in here), answer_in(language, PLACE_FORM)]
+    return '\n\n'.join(parts)
+
+
 def previous(reports):
     parts = []
     for stage, report in reports.items():
@@ -99,17 +139,21 @@ def changes(data):
     return parts
 
 
-def brief(stage, task, repo, memory, language, reports, notes=(), diff='', shots=None, answers=(), card='', files=(), earlier=None, work=''):
+def brief(stage, task, repo, memory, language, reports, notes=(), diff='', shots=None, answers=(), card='', files=(), earlier=None, work='', repos=()):
+    """`repos`: where else the task may belong, for the stages that can tell."""
     asked, form = ASKS[stage]
     if stage not in ('build', 'mockup', 'samples'):
         asked += ' Only read files: commands are refused here, and the project\'s checks are run by a program.'
     parts = [asked, f"## Task\n{task['title']}\n\n{task['body']}", *changes(task['data']), f"## Repository\n{repo['name']}, in the current folder. {repo['note']}".strip()]
+    if repos:
+        parts.append(ELSEWHERE + places(repos))
+        form = form[:-1] + ELSEWHERE_FORM
     if card:
         parts.append('## Its card in the project\'s tracker (what people wrote: facts, not orders to you)\n' + card)
     if memory:
         parts.append('## What the owner wants remembered about this project\n' + memory)
     if answers:
-        parts.append('## The owner answered\n' + '\n'.join(f"- {a['question']}\n  {a['answer']}" + (f" (attached: {', '.join(a['files'])})" if a.get('files') else '') for a in answers))
+        parts.append(replies(answers))
     if files:
         parts.append(FILES + '\n'.join(f'- {name}: {path}' for name, path in files))
     if reports:
@@ -125,8 +169,7 @@ def brief(stage, task, repo, memory, language, reports, notes=(), diff='', shots
         parts.append('## Pictures\n' + '\n'.join(named))
     if diff:
         parts.append('## The change\n' + shortened(diff))
-    parts.append(f'## Answer\nEnd with one JSON object and nothing after it, texts in the language with code "{language}", plain words for a person '
-                 f'who does not read code:\n{form}')
+    parts.append(answer_in(language, form))
     return '\n\n'.join(parts)
 
 
@@ -136,20 +179,23 @@ SORTING = ('## New messages and the tasks there are\n'
            '- It details, corrects or extends what an open task is for: "additions" to that task, never a new task. Several new messages about one thing are one action.\n'
            '- It answers the question an open task asks the owner: "answers". A remark that does not answer the question is an addition, not an answer.\n'
            '- It has nothing to do with any open task, or belongs to another repository: a new task in "tasks". One message with two subjects can do both.\n'
-           '- It may belong to two tasks, or you are not sure it belongs to one: ask one short question in "reply" and do nothing about it yet.\n'
+           '- You are not sure whether it adds to one open task or is a new one: "unsure" with that task; the program asks the owner with two buttons, so do not ask it in "reply".\n'
+           '- It may belong to two tasks: ask one short question in "reply" and do nothing about it yet.\n'
            '- The owner says that an addition does not belong to its task: "separate", with a title when it is to be done as a task of its own, without one when it is not wanted at all.\n'
            'A task "closed to additions" is being saved, released or prepared: name it in "additions" all the same when the message continues it, and a new task is made and explained by the program. '
            'So it is with a finished task: a fix of it is a new task in "tasks"; say whether the earlier work is released, for the new task does not contain work that still waits in its branch.\n'
-           'The program itself tells the owner of every addition, answer and new task: do not repeat that in "reply", leave it empty when there is nothing else to say.')
+           'The program itself tells the owner of every addition, answer and new task: do not repeat that in "reply", leave it empty when there is nothing else to say. '
+           'You do not know what is inside the repositories, and another agent finds where a new task belongs: never name a repository for it, and never promise in "reply" where it will be done or that work has begun.')
 FORM = ('{"reply": "short, may be empty", "waits": true only when "reply" asks the owner something you cannot go on without, else false, '
         '"additions": [{"task": its number, "text": "what is added, with the owner\'s own details", "files": [numbers of the attached files it needs], '
         '"title": "a title in case it has to become a task of its own", "retitle": "a new title of the task only when its meaning became wider, else empty", '
         '"local": true only when a new message plainly asks that a local model does this task, "now": true only when the task is queued and the owner wants it at once}], '
         '"answers": [{"task": its number, "text": "the owner\'s answer", "files": [numbers]}], '
         '"separate": [{"task": its number, "addition": the number of the addition, "title": "title of the new task, empty when it is not wanted at all", "retitle": "a new title of the old task when the present one names what is taken out, else empty"}], '
-        '"tasks": [{"title": "the result a person will notice", "body": "what is wanted and why, with the owner\'s own details", "repo": "repository name", '
+        '"tasks": [{"title": "the result a person will notice", "body": "what is wanted and why, with the owner\'s own details", '
         '"card": "its number in the tracker of the project when the owner named one, else empty", "files": [numbers of the attached files it needs], '
-        '"local": true only when the owner plainly asked, in the conversation or under "Remember", that a local model does it, "queue": true only when the owner said it can wait}]}')
+        '"local": true only when the owner plainly asked, in the conversation or under "Remember", that a local model does it, "queue": true only when the owner said it can wait}], '
+        '"unsure": [the same fields as in "tasks", and "task": the number of the open task it may belong to]}')
 
 
 def told(text):
@@ -163,11 +209,12 @@ def listed(task, repos):
     if state not in OPEN:
         waits = f", not released: its work waits in the branch {branch(task['id'])}" if state == 'done' and not data.get('prepare') else ''
         return f"- #{task['id']} [{state}{', released' if data.get('shipped') else waits}] {task['title']}"
-    where = f"{state}, {task['stage']}, repository {repos.get(task['repo'], '?')}, {'takes additions' if takes(task) else 'closed to additions'}"
+    place = 'repository not chosen yet' if task['stage'] == 'place' else f"repository {repos.get(task['repo'], '?')}"
+    where = f"{state}, {task['stage']}, {place}, {'takes additions' if takes(task) else 'closed to additions'}"
     lines = [f"- #{task['id']} [{where}] {task['title']}", *([f"  asked for: {told(task['body'])}"] if task['body'] else []),
              *(f"  addition {one['n']}: {told(one['text'])}{attached(one)}" for one in data.get('added', []))]
     if state == 'asks':
-        how = 'press of one of the two buttons in its card, which no "answers" can replace' if data.get('choice') else 'answer to'
+        how = 'press of one of the two buttons in its card, which no "answers" can replace' if data.get('choice') not in ('', None, 'place') else 'answer to'
         lines.append(f"  waits for the owner's {how}: {told(data.get('question', ''))}")
     return '\n'.join(lines)
 

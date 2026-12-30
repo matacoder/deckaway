@@ -2,6 +2,14 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.9.0
+
+- **A task goes to the repository it is about.** In a project with several repositories an agent first looks into them and finds the place; the model you talk to no longer names one. When it is not clear, the card asks: one button per repository, the likely ones first, or an answer in words. Nothing is started in a guessed repository. A project with one repository works as before, without an extra step.
+- **A task in the wrong repository is moved.** When the first steps show that the work belongs elsewhere, the task moves by itself once, with your answers and files, and says so; the second time it asks you. What it had written in the earlier repository is kept in Git, under `refs/deckaway/parked`.
+- **"An addition or a new task" is one tap.** When the controller cannot tell whether your words add to an open task, a card asks with two buttons, in Telegram too. Every addition under "What was asked" has the button "Make it a separate task"; a finished task keeps its work as it is.
+- The repository is named on the task's card, in the queue, in the history and in the notice that a task was taken.
+- "What is in it" in a repository's settings can be edited: the controller goes by it when it looks for the place.
+
 ## 3.8.0
 
 - **Questions of your projects come to Telegram, and you answer them there.** Reply with text, or tap "Try again" or "Hand over to a cloud agent" where the project page has these buttons. The bot says that the answer was passed on and removes the question. A question the controller asks in a project's conversation comes too, when it cannot go on without you.

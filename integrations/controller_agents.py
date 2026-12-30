@@ -28,6 +28,7 @@ FIT = {
     'design_review': ('antigravity', 'claude', 'codex'),
     'journey_review': ('antigravity', 'claude', 'codex'),
     'talk': ('claude', 'codex', 'antigravity'),
+    'place': ('claude', 'codex', 'antigravity'),
 }
 COST = {'plenty': 0, 'on_pace': 0.5, 'over_pace': 1.5, 'unknown': 2.5, 'tight': 4}
 STRONG = ('architecture', 'mockup', 'build')
@@ -102,7 +103,7 @@ def codex_model(kind, home=None):
 
 
 def model(agent, stage):
-    kind = 'talk' if stage == 'talk' else 'strong' if stage in STRONG else 'light'
+    kind = 'talk' if stage in ('talk', 'place') else 'strong' if stage in STRONG else 'light'
     return codex_model(kind) if agent == 'codex' else {'claude': CLAUDE_MODELS, 'antigravity': AGY_MODELS}[agent][kind]
 
 

@@ -658,10 +658,9 @@ class ThinkerTest(ControllerCase):
         again = Controller(self.root / 'config', self.tmux, lambda: self.usage, 'en', clock=lambda: self.now)
         self.assertEqual(self.signed(again), self.signed())
 
-    def test_notices_and_the_program_s_own_words_are_not_signed(self):
-        self.control.store.add('repos', project=self.project, name='second', deck='', path='/nowhere', note='', settings={})
-        self.talk(claude=(said('claude', {'reply': 'On it', 'tasks': [{'title': 'Lost', 'repo': 'nowhere'}, {'title': 'Fix', 'repo': 'repo'}]}), ''))
-        self.assertEqual(self.signed(), [('owner', '', ''), ('controller', 'claude', 'haiku'), ('controller', '', ''), ('event', '', '')])
+    def test_notices_are_not_signed(self):
+        self.talk(claude=(said('claude', {'reply': 'On it', 'tasks': [{'title': 'Fix'}]}), ''))
+        self.assertEqual(self.signed(), [('owner', '', ''), ('controller', 'claude', 'haiku'), ('event', '', '')])
 
     def refusal(self, **outputs):
         self.talk(**outputs)
@@ -715,7 +714,7 @@ class FilesTest(ControllerCase):
 
     def test_a_file_without_words_waits_for_the_task_that_follows_a_question(self):
         brief = self.talk('', [self.attach('Список.xlsx')], {'reply': 'What is it for?', 'tasks': []})
-        self.assertIn('owner: [file 1: Список.xlsx]', brief)
+        self.assertIn('[new] owner: [file 1: Список.xlsx]', brief)
         self.assertIn('You cannot open them', brief)
         self.assertEqual(self.tasks(), [])
         self.talk('Show who has not paid', [], {'reply': 'On it', 'tasks': [{'title': 'Unpaid', 'repo': 'repo'}]})

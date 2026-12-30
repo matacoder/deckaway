@@ -92,20 +92,25 @@ class Store:
             raise ValueError('Запись не найдена')
         return found[0]
 
+    @staticmethod
+    def written(values):
+        return {name: json.dumps(value, ensure_ascii=False) if name in JSON_FIELDS else value for name, value in values.items()}
+
     def add(self, table, **values):
-        values = {name: json.dumps(value, ensure_ascii=False) if name in JSON_FIELDS else value for name, value in values.items()}
+        values = self.written(values)
         marks = ','.join('?' * len(values))
         with self.connect() as db:
             return db.execute(f"INSERT INTO {table} ({','.join(values)}) VALUES ({marks})", tuple(values.values())).lastrowid
 
     def update(self, table, identity, **values):
-        values = {name: json.dumps(value, ensure_ascii=False) if name in JSON_FIELDS else value for name, value in values.items()}
+        values = self.written(values)
         with self.connect() as db:
             db.execute(f"UPDATE {table} SET {','.join(f'{name}=?' for name in values)} WHERE id=?", (*values.values(), identity))
 
     def move(self, task, states, state, **values):
-        """Changes a task's state only from one of `states`: a cancel and the engine never overwrite each other."""
-        marks = ','.join('?' * len(states))
+        """Changes a task's state only from one of `states`: a cancel and the engine never overwrite each other. What
+        goes with the new state is in the same write: a stop in between leaves no task half moved."""
+        values, marks = self.written(values), ','.join('?' * len(states))
         names = ''.join(f', {name}=?' for name in values)
         with self.connect() as db:
             return db.execute(f'UPDATE tasks SET state=?{names} WHERE id=? AND state IN ({marks})',

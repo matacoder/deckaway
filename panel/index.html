@@ -1464,7 +1464,8 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-card{display:flex;flex-direction:column;gap:16px;padding:16px;border:1px solid var(--bd);border-radius:var(--r-md);background:var(--side)}
 .ctl-card.asks{border-color:var(--warn)}
 .ctl-card-top{display:flex;align-items:flex-start;gap:12px}
-.ctl-card-top h3{flex:1;min-width:0;margin:0;padding-top:4px;font-size:var(--t-16);line-height:1.35;color:var(--fg2);overflow-wrap:anywhere}
+.ctl-card-title{display:flex;flex-direction:column;gap:var(--s-4);flex:1;min-width:0}
+.ctl-card-top h3{margin:0;padding-top:4px;font-size:var(--t-16);line-height:1.35;color:var(--fg2);overflow-wrap:anywhere}
 .ctl-doing{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0}
 /* A long name wraps beside its icon instead of going under it. */
 .ctl-doing b{min-width:0;max-width:calc(100% - var(--icon-lg) - var(--s-8));color:var(--fg2);overflow-wrap:anywhere}
@@ -1612,10 +1613,27 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-judge-text p{margin:0;overflow-wrap:anywhere}.ctl-judge-text b{font-weight:500;color:var(--fg2)}.ctl-judge-row .ctl-btn{min-width:148px}
 .ctl-why{margin:0 0 var(--s-4) 30px;color:var(--fg);overflow-wrap:anywhere}
 .ctl-tail{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow-y:auto}
+/* Where a task is done, the choice of it, and the way out for an addition. */
+.ctl-where{display:flex;align-items:flex-start;gap:6px;min-width:0;font-size:var(--t-12);line-height:18px;color:var(--mut)}
+.ctl-where .ui-icon{flex:none;width:var(--icon-sm);height:18px}.ctl-where span{min-width:0;overflow-wrap:anywhere}
+.ctl-places{display:flex;flex-direction:column;gap:var(--s-8);margin:0;padding:0;list-style:none}
+.ctl-place{display:flex;align-items:center;gap:var(--s-12);width:100%;min-height:52px;padding:var(--s-8) var(--s-12);border:1px solid var(--bd);border-radius:var(--r);background:var(--side2);text-align:left}
+.ctl-place-text{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;overflow-wrap:anywhere}
+.ctl-place-text b{font-weight:500;color:var(--fg2)}.ctl-place-text span{font-size:var(--t-12);line-height:16px;color:var(--mut)}
+.ctl-place>.ui-icon{flex:none;width:var(--icon-md);height:var(--icon-md);color:var(--mut)}
+.ctl-place.add{min-height:var(--h);background:none;color:var(--acc-text)}.ctl-place.add>.ui-icon{color:inherit}
+.ctl-place:disabled{opacity:.45;cursor:default}
+.ctl-question>.ctl-btn{align-self:flex-start}
+.ctl-asked .ctl-btn{flex:none;align-self:flex-start;margin-top:var(--s-4)}
+@media (hover:hover){.ctl-place:not(:disabled):hover{border-color:var(--bd-strong);background:var(--sel)}}
 .ctl-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
 .ctl-check{display:flex;align-items:center;gap:8px}
 .ctl-repo{padding:0 12px;border:1px solid var(--bd);border-radius:var(--r-sm)}.ctl-repo[open]{padding-bottom:12px}.ctl-repo .ctl-field+.ctl-field{margin-top:12px}
 .ctl-repo summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:var(--tap);cursor:pointer;overflow-wrap:anywhere}
+/* What a repository holds is seen without opening it: an empty description is easy to notice. */
+.ctl-repo summary:has(.ctl-repo-about){padding:var(--s-8) 0}.ctl-repo summary>b{flex:1 1 calc(100% - 24px);min-width:0}
+.ctl-repo summary>.ctl-dim,.ctl-repo-about{flex:1 1 100%;padding-left:24px}.ctl-repo-about.none{color:var(--mut)}
+.ctl-repo[open] .ctl-repo-about{display:none}
 @media (hover:hover){.ctl-file button:not(:disabled):hover{color:var(--fg2);background:var(--sel)}.ctl-btn:not(.pri):hover{background:var(--sel)}.ctl-past-head:hover b,.ctl-run-head:hover b{color:var(--acc-text)}}
 @media (max-width:1000px),(pointer:coarse) and (max-height:500px){
   .ctl-body{display:flex;flex-direction:column}
@@ -1650,9 +1668,11 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
   .ctl-past>.ctl-judge{margin-left:0}.ctl-judge-row{flex-direction:column;align-items:stretch;gap:var(--s-12);padding:var(--s-12)}
   .ctl-run-head.local{flex-wrap:wrap;row-gap:var(--s-4)}.ctl-run-head.local .ctl-run-name{flex:1 1 calc(100% - 30px)}.ctl-run-head.local>:last-child{margin-left:30px}
   .ctl-pick{height:clamp(160px,22vh,240px)}
+  .ctl-where,.ctl-place-text span{font-size:var(--t-13)}.ctl-place{min-height:56px}.ctl-place-text span{line-height:18px}
+  .ctl-asked .ctl-btn{align-self:stretch;margin-top:var(--s-8)}
 }
 @media (max-width:760px),(pointer:coarse){
-  .ctl-pick .repo,.ctl-one summary,.ctl-one-flat{min-height:var(--tap)}
+  .ctl-pick .repo,.ctl-one summary,.ctl-one-flat,.ctl-place.add{min-height:var(--tap)}
   .ctl-one{grid-template-columns:minmax(0,1fr) var(--tap)}.ctl-drop{width:var(--tap);height:var(--tap)}
 }
 /* A tablet keeps the wide layout; its fingers need the same size as on a phone. */
@@ -7257,10 +7277,10 @@ if(typeof module!=="undefined")module.exports={tileKey,tileState,boardTiles,boar
 // (integrations/controller.py) runs the agents; this page shows what is going on, what waits, and the history of
 // every stage: who did it, what it said, how often it was sent back. Bundled before app.js; nothing runs at load.
 const CTL_POLL=3000;
-const CTL_STAGES={card:"Карточка",journey:"Путь человека",architecture:"План",arch_review:"Ревью плана",samples:"Данные",before:"Как сейчас",mockup:"Мокап",build:"Код",checks:"Проверки",code_review:"Ревью кода",show:"Снимки",design_review:"Ревью дизайна",journey_review:"Ревью пути",commit:"Коммит",ship:"Выкат"};
+const CTL_STAGES={place:"Выбор репозитория",card:"Карточка",journey:"Путь человека",architecture:"План",arch_review:"Ревью плана",samples:"Данные",before:"Как сейчас",mockup:"Мокап",build:"Код",checks:"Проверки",code_review:"Ревью кода",show:"Снимки",design_review:"Ревью дизайна",journey_review:"Ревью пути",commit:"Коммит",ship:"Выкат"};
 // What the owner follows; the stages above are what is inside.
-const CTL_PHASES={plan:["Планирование",["card","journey","architecture","arch_review"]],design:["Дизайн",["samples","before","mockup"]],build:["Исполнение",["build","checks"]],review:["Ревью",["code_review","show","design_review","journey_review"]],ship:["Выкат",["commit","ship"]]};
-const CTL_DOING={card:"открывает карточку в трекере",samples:"готовит данные для снимков",before:"снимает экран как сейчас",mockup:"рисует мокап",show:"снимает результат",journey:"проходит путь человека",architecture:"составляет план",arch_review:"проверяет план",build:"пишет код",checks:"запускает проверки",code_review:"проверяет код",design_review:"проверяет дизайн",journey_review:"проходит путь по готовому",commit:"сохраняет коммит",ship:"выкатывает",clone:"скачивает репозиторий",setup:"готовит проект",trial:"запускает проверки"};
+const CTL_PHASES={plan:["Планирование",["place","card","journey","architecture","arch_review"]],design:["Дизайн",["samples","before","mockup"]],build:["Исполнение",["build","checks"]],review:["Ревью",["code_review","show","design_review","journey_review"]],ship:["Выкат",["commit","ship"]]};
+const CTL_DOING={place:"выбирает репозиторий",card:"открывает карточку в трекере",samples:"готовит данные для снимков",before:"снимает экран как сейчас",mockup:"рисует мокап",show:"снимает результат",journey:"проходит путь человека",architecture:"составляет план",arch_review:"проверяет план",build:"пишет код",checks:"запускает проверки",code_review:"проверяет код",design_review:"проверяет дизайн",journey_review:"проходит путь по готовому",commit:"сохраняет коммит",ship:"выкатывает",clone:"скачивает репозиторий",setup:"готовит проект",trial:"запускает проверки"};
 const CTL_PREPARE={clone:"Скачать",setup:"Подготовить",trial:"Проверить"};
 const CTL_RUN={running:"идёт",ok:"принято",changes:"вернул на доработку",failed:"не справился",stopped:"остановлено",skipped:"пропущено"};
 const CTL_ENDED={done:"готово, в ветке",cancelled:"отменено",failed:"не вышло"};
@@ -7274,7 +7294,7 @@ function ctlSteps(task){
   if(task.prepare)return Object.keys(CTL_PREPARE).map(stage=>({stage,agent:"",state:stage===task.stage&&task.state==="running"?"running":latest[stage]?.state||"ahead"}));
   // A task with a screen has the mockup and the pictures; what a project has no command for never appears ahead.
   const planned=Object.keys(CTL_STAGES).filter(stage=>latest[stage]||stage===task.stage||
-    !(stage==="arch_review"&&task.size==="S"||["mockup","show","design_review"].includes(stage)&&task.size&&!task.ui||stage==="card"||stage==="ship"&&!task.ships||["samples","before"].includes(stage)&&!(task.stand&&task.ui)));
+    !(stage==="arch_review"&&task.size==="S"||["mockup","show","design_review"].includes(stage)&&task.size&&!task.ui||stage==="place"||stage==="card"||stage==="ship"&&!task.ships||["samples","before"].includes(stage)&&!(task.stand&&task.ui)));
   const at=planned.indexOf(task.stage);
   return planned.map((stage,i)=>{
     const run=latest[stage];
@@ -7460,10 +7480,10 @@ function renderController(){
   for(const button of $("ctl_tabs").children)button.setAttribute("aria-pressed",String(button.dataset.tab===ctl.tab));
   $("ctl_error").hidden=!ctl.error;$("ctl_error").textContent=ctl.error;
   if(!data)return;
-  const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open];
-  ctlDraw("ctl_now",[parts.now,minute,opened,[...ctl.logs.keys()]],()=>parts.now.map(ctlCurrent));
-  ctlDraw("ctl_queue",[parts.queue,data.waits,data.settings,data.repos.length,parts.now.length,Math.floor(now()/10),opened],()=>ctlQueue(parts,data));
-  ctlDraw("ctl_past",[parts.past,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[]);
+  const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open],repos=data.repos.map(repo=>[repo.id,repo.name,repo.note]);
+  ctlDraw("ctl_now",[parts.now,repos,minute,opened,[...ctl.logs.keys()]],()=>parts.now.map(ctlCurrent));
+  ctlDraw("ctl_queue",[parts.queue,data.waits,data.settings,repos,parts.now.length,Math.floor(now()/10),opened],()=>ctlQueue(parts,data));
+  ctlDraw("ctl_past",[parts.past,repos,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[]);
   // Just opened (the other tab, the settings or another page stood here), the conversation begins at its last message.
   ctlStayLow(()=>{ctlDrawLimits(data);ctlDraw("ctl_talk",[data.messages,data.thinking,data.thinker],()=>ctlTalk(data));ctlSettle()},!ctl.read);
   ctl.read=$("ctl_talk").clientHeight>0;
@@ -7529,7 +7549,7 @@ function ctlPipeline(task){
 }
 function ctlCurrent(task){
   const run=task.runs.at(-1),asks=task.state==="asks",rounds=ctlRounds(task);
-  const card=el("article","ctl-card"+(asks?" asks":""),el("div","ctl-card-top",el("h3","",task.title),ctlButton(tr("Отменить"),()=>ctlStop(task))));
+  const card=el("article","ctl-card"+(asks?" asks":""),el("div","ctl-card-top",el("div","ctl-card-title",el("h3","",task.title),...ctlWhere(task)),ctlButton(tr(task.stage==="place"?"Не брать":"Отменить"),()=>ctlStop(task))));
   const locals=ctlLocals(task),mine=run?.agent==="local"&&locals.find(found=>found.run===run);
   if(asks)card.append(ctlQuestion(task));
   else if(run){
@@ -7544,20 +7564,26 @@ function ctlCurrent(task){
   return card;
 }
 function ctlRetry(task){return ctlButton(tr("Попробовать ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"answer",text:tr("Попробовать ещё раз")},"Ответ не отправлен"),"ctl-btn pri")}
+// The field for an answer in words and its button, which is blue only where words are the main answer.
+function ctlAnswerBox(task,label,cls){
+  const field=ctlAnswerField(task),box=ctlComposer(field,label);
+  // The field lets the cursor go first: a card is not drawn again under it.
+  const send=()=>{box.querySelector("textarea").blur();ctlSubmit(field,"controller_act",{id:task.id,do:"answer"},"Ответ не отправлен")};
+  const answer=ctlButton(tr("Ответить"),send,cls);answer.dataset.send=field;answer.disabled=ctlLocked(field);
+  return [box,answer];
+}
 function ctlQuestion(task){
+  if(task.choice==="place")return ctlPlaceQuestion(task);
+  if(task.choice==="merge")return ctlMergeQuestion(task);
   const locals=ctlLocals(task).map(found=>ctlLocalLine(found,task));
   if(task.choice==="local")return el("div","ctl-question",...locals,el("p","",task.question||""),
     el("div","ctl-choice",ctlRetry(task),ctlButton(tr("Передать облачному агенту"),()=>ctlSend("controller_act",{id:task.id,do:"cloud"},"Не передано"))));
   // A command that failed has nothing to be told: it is only run again.
   if(task.prepare||["checks","show","commit","ship"].includes(task.stage))return el("div","ctl-question",...locals,el("p","ctl-tail",task.question||""),ctlRetry(task));
-  const field=ctlAnswerField(task),box=ctlComposer(field,tr("Ваш ответ"));
-  // The field lets the cursor go first: a card is not drawn again under it.
-  const send=()=>{box.querySelector("textarea").blur();ctlSubmit(field,"controller_act",{id:task.id,do:"answer"},"Ответ не отправлен")};
-  const answer=ctlButton(tr("Ответить"),send,"ctl-btn pri");answer.dataset.send=field;answer.disabled=ctlLocked(field);
-  return el("div","ctl-question",...locals,el("p","",task.question||""),box,answer);
+  return el("div","ctl-question",...locals,el("p","",task.question||""),...ctlAnswerBox(task,tr("Ваш ответ"),"ctl-btn pri"));
 }
 async function ctlStop(task){
-  if(task.state!=="queued"&&!await confirmAction(tr("Отменить задачу?"),{text:tr("Агент остановится. Сделанное останется в отдельной рабочей копии."),confirm:tr("Отменить задачу"),danger:true}))return;
+  if(task.state!=="queued"&&task.stage!=="place"&&!await confirmAction(tr("Отменить задачу?"),{text:tr("Агент остановится. Сделанное останется в отдельной рабочей копии."),confirm:tr("Отменить задачу"),danger:true}))return;
   ctlSend("controller_act",{id:task.id,do:"stop"},"Не отменено");
 }
 function ctlQueue({queue,now:current},data){
@@ -7567,14 +7593,15 @@ function ctlQueue({queue,now:current},data){
   const rows=queue.map((task,i)=>{
     const wait=Math.round(task.start_after-now());
     const when=task.held?tr("Начну, когда репозиторий будет готов"):i||current.length?tr("после текущей"):wait>0?tr("начну через {0} с",[wait]):why||tr("начинаю");
-    return el("div","ctl-task",el("div","ctl-task-text",el("b","",task.title),el("div","ctl-task-when",el("span","ctl-dim",when),...ctlAskedLink(task))),...(ctl.open.has("a"+task.id)?ctlAskedList(task):[]),ctlButton(tr("Начать сейчас"),()=>ctlSend("controller_act",{id:task.id,do:"go"},"Не начато")),ctlButton(tr("Не брать"),()=>ctlStop(task)));
+    const where=[task.stage==="place"?tr("репозиторий ещё не выбран"):ctlRepoOf(task),when].filter(Boolean).join(" · ");
+    return el("div","ctl-task",el("div","ctl-task-text",el("b","",task.title),el("div","ctl-task-when",el("span","ctl-dim",where),...ctlAskedLink(task))),...(ctl.open.has("a"+task.id)?ctlAskedList(task):[]),ctlButton(tr("Начать сейчас"),()=>ctlSend("controller_act",{id:task.id,do:"go"},"Не начато")),ctlButton(tr("Не брать"),()=>ctlStop(task)));
   });
   return [ctlHeading(tr("Очередь"),queue.length),...rows];
 }
 // The newest result stands open while nothing else is going on: what was done is seen without looking for it.
 function ctlPast(task,newest){
   const rounds=ctlRounds(task),minutes=task.started&&task.finished?Math.max(1,Math.round((task.finished-task.started)/60)):0;
-  const facts=[tr(task.shipped?"выкачено":task.prepare&&task.state==="done"?"готово":CTL_ENDED[task.state]),task.finished?relativeTime(task.finished):"",minutes?tr("{0} мин",[minutes]):"",rounds>1?tr("переделок: {0}",[rounds-1]):task.state==="done"&&!task.prepare?tr("с первого раза"):""];
+  const facts=[ctlRepoOf(task),tr(task.shipped?"выкачено":task.prepare&&task.state==="done"?"готово":CTL_ENDED[task.state]),task.finished?relativeTime(task.finished):"",minutes?tr("{0} мин",[minutes]):"",rounds>1?tr("переделок: {0}",[rounds-1]):task.state==="done"&&!task.prepare?tr("с первого раза"):""];
   const key="t"+task.id,open=ctl.open.has(key)!==newest,head=el("button","ctl-past-head",el("span","ctl-dot "+(task.state==="done"?"ok":"stopped"),svgIcon(task.state==="done"?"check":"x")),el("span","ctl-task-text",el("b","",task.title),el("span","ctl-dim",facts.filter(Boolean).join(" · ")),...ctlLocals(task).map(found=>ctlLocalLine(found,task))),svgIcon(open?"chevron-down":"chevron-right"));
   head.type="button";head.setAttribute("aria-expanded",String(open));head.onclick=()=>ctlToggle(key);
   return el("div","ctl-past",head,...(open?[ctlPipeline(task),...ctlAskedList(task),ctlResult(task),ctlJudge(task),ctlRuns(task)]:[]),
@@ -7599,7 +7626,8 @@ function ctlAskedLink(task){
 }
 function ctlAskedList(task){
   const rows=ctlAsked(task);
-  return rows.length?[el("ol","ctl-asked",...rows.map(({title,text,at,files})=>el("li","",el("span","ctl-dim",title+" · "+relativeTime(at)),el("p","",text),...(files?.length?[ctlSent(files)]:[]))))]:[];
+  return rows.length?[el("ol","ctl-asked",...rows.map(({title,text,at,files,n,split})=>el("li","",el("span","ctl-dim",[title,relativeTime(at),split?tr("вынесено в отдельную задачу"):""].filter(Boolean).join(" · ")),el("p","",text),
+    ...(files?.length?[ctlSent(files)]:[]),...(n&&!split?ctlTakeOut(task,n):[]))))]:[];
 }
 function ctlDetails(task){
   const key="t"+task.id,open=ctl.open.has(key),links=ctlAskedLink(task);
@@ -7688,13 +7716,13 @@ const CTL_REPO={checks:["Команда проверки","npm test"],base:["О�
 function ctlRepo(repo){
   const trees=ctlInput("textarea",repo.settings.trees.join("\n"),".claude/worktrees/w1");trees.rows=3;
   const fields=Object.fromEntries(Object.entries(CTL_REPO).map(([name,[,example]])=>[name,ctlInput("text",repo.settings[name]||"",example)]));
-  const auto=ctlInput("checkbox","");auto.checked=!!repo.settings.auto;
+  const about=ctlAbout(repo),auto=ctlInput("checkbox","");auto.checked=!!repo.settings.auto;
   const hints={checks:tr("Запускается после каждой правки кода, до ревью."),setup:tr("Запускается один раз, когда репозиторий подготавливается к работе."),ship:tr("Запускается в рабочей копии с веткой задачи: кнопкой «Выкатить» или сама, если это включено ниже."),show:tr("Снимает страницы из DECKAWAY_PAGES и складывает PNG в DECKAWAY_SHOTS: до работы и после неё."),card:tr("Название и текст задачи приходят в DECKAWAY_TITLE и DECKAWAY_BODY, номер карточки — в DECKAWAY_CARD.")};
-  const box=el("details","ctl-repo",el("summary","",svgIcon("folder"),el("b","",repo.name),el("span","ctl-dim",repo.path)),
-    ctlField(tr("Постоянные рабочие деревья, по одному в строке"),trees,tr("Пусто: для каждой задачи своя рабочая копия.")),
+  const box=el("details","ctl-repo",el("summary","",svgIcon("folder"),el("b","",repo.name),el("span","ctl-dim",repo.path),about.shown),
+    about.field,ctlField(tr("Постоянные рабочие деревья, по одному в строке"),trees,tr("Пусто: для каждой задачи своя рабочая копия.")),
     ...Object.entries(CTL_REPO).map(([name,[title]])=>ctlField(tr(title),fields[name],hints[name])),
     el("label","ctl-check",auto,el("span","",tr("Выкатывать сразу, как пройдут проверки и ревью"))));
-  return {id:repo.id,box,settings:()=>({auto:auto.checked?"yes":"",trees:trees.value.split("\n").map(line=>line.trim()).filter(Boolean),...Object.fromEntries(Object.entries(fields).map(([name,input])=>[name,input.value]))})};
+  return {id:repo.id,box,about:()=>about.input.value.trim(),settings:()=>({auto:auto.checked?"yes":"",trees:trees.value.split("\n").map(line=>line.trim()).filter(Boolean),...Object.fromEntries(Object.entries(fields).map(([name,input])=>[name,input.value]))})};
 }
 function ctlField(label,input,hint){return el("label","ctl-field",el("span","",label),input,...(hint?[el("small","ctl-dim",hint)]:[]))}
 function ctlInput(type,value,placeholder=""){const input=el(type==="textarea"?"textarea":"input");if(type!=="textarea")input.type=type;input.value=value;input.placeholder=placeholder;return input}
@@ -7716,7 +7744,7 @@ function ctlSettings(){
   const save=async()=>{
     const settings={hours:[Number(from.value),Number(to.value)],per_hour:Number(pace.value),checks:checks.value,memory:memory.value,paused:paused.checked};
     if(!await ctlSend("controller_project",{id:ctl.id,settings},"Не сохранено"))return;
-    for(const place of places)if(ctl.key!==key||!await ctlSend("controller_repo",{id:place.id,settings:place.settings()},"Не сохранено"))return;
+    for(const place of places)if(ctl.key!==key||!await ctlSend("controller_repo",{id:place.id,about:place.about(),settings:place.settings()},"Не сохранено"))return;
     openController(key);
   };
   return [...places.map(place=>place.box),ctlButton(tr("Добавить репозиторий"),ctlAdd),
@@ -8187,6 +8215,61 @@ function ctlFollow(field){
 function ctlSay(){return ctlSubmit(ctlSayField(),"controller_say",{project:ctl.id},"Не отправлено")}
 
 if(typeof module!=="undefined")module.exports={ctlPlace,ctlNameParts,ctlRest};
+// Where a task is done: the repository on its card, the buttons that choose one, the question "an addition or a new
+// task", and the button that makes an addition a task of its own. The server's side
+// is integrations/controller_routing.py. Bundled before app.js; nothing runs at load.
+
+/* ---------- pure: tests require these ---------- */
+// The repositories a task can go to: those the controller found likely first, the others in the project's order.
+function ctlPlaceOrder(repos,candidates){
+  const likely=candidates||[],here=repos.filter(repo=>!repo.deck);
+  return [...likely.map(id=>here.find(repo=>repo.id===id)).filter(Boolean),...here.filter(repo=>!likely.includes(repo.id))];
+}
+// Until a place is found the server's `repo` is only a stand-in; a preparation has the name in its title.
+function ctlPlaceName(task,repos){return task.stage==="place"||task.prepare?"":repos.find(repo=>repo.id===task.repo)?.name||""}
+
+/* ---------- view ---------- */
+function ctlRepoOf(task){return ctlPlaceName(task,ctl.data?.repos||[])}
+function ctlWhere(task){
+  const name=ctlRepoOf(task);
+  return name?[el("span","ctl-where",svgIcon("folder"),el("span","",name))]:[];
+}
+// One wide button of a choice; a second tap waits until the first one is answered.
+function ctlOption(title,note,icon,send,cls=""){
+  const button=ctlButton("",async()=>{
+    const all=[...button.closest(".ctl-places").querySelectorAll("button")];
+    for(const one of all)one.disabled=true;
+    if(!await send())for(const one of all)one.disabled=false;
+  },("ctl-place "+cls).trim());
+  button.append(el("span","ctl-place-text",cls?title:el("b","",title),...(note?[el("span","",note)]:[])),svgIcon(icon));
+  return el("li","",button);
+}
+function ctlRoute(task,body){return ctlSend("controller_act",{id:task.id,...body},"Ответ не отправлен")}
+function ctlPlaceQuestion(task){
+  const rows=ctlPlaceOrder(ctl.data.repos,task.candidates).map(repo=>ctlOption(repo.name,repo.note||tr("Без описания"),"chevron-right",()=>ctlRoute(task,{do:"place",repo:repo.id})));
+  return el("div","ctl-question",el("p","",task.question||""),
+    el("ul","ctl-places",...rows,ctlOption(tr("Добавить репозиторий"),"","plus",async()=>{ctlAdd()},"add")),
+    ...ctlAnswerBox(task,tr("Или ответьте словами"),"ctl-btn"));
+}
+function ctlMergeQuestion(task){
+  const like=task.like;
+  return el("div","ctl-question",el("p","",task.question||""),el("ul","ctl-places",
+    ...(like?.open?[ctlOption(tr("Дополнить задачу"),like.title,"chevron-right",()=>ctlRoute(task,{do:"merge"}))]:[]),
+    ctlOption(tr("Новая задача"),"","chevron-right",()=>ctlRoute(task,{do:"new"}))));
+}
+// Beside an addition in the list of what was asked. A computer on an earlier version knows no such step and sends no `like`.
+function ctlTakeOut(task,n){
+  if(task.like===undefined)return [];
+  const button=ctlButton(tr("Сделать отдельной задачей"),async()=>{button.disabled=true;if(!await ctlSend("controller_act",{id:task.id,do:"split",added:n},"Не отправлено"))button.disabled=false});
+  return [button];
+}
+// What a repository is about, on its folded settings and as their first field: the controller goes by it.
+function ctlAbout(repo){
+  const input=ctlInput("textarea",repo.note||"");input.rows=2;input.maxLength=300;
+  return {input,shown:el("span","ctl-repo-about"+(repo.note?"":" none"),repo.note||tr("Без описания")),
+    field:ctlField(tr("Что здесь находится"),input,tr("По этому описанию контроллер решает, куда направить задачу."))};
+}
+if(typeof module!=="undefined")module.exports={ctlPlaceOrder,ctlPlaceName};
 // Settings: six sections, one card pattern (icon, title, coloured status, meta, one primary action, a
 // "more" menu), editors that open in place of the card they edit, a getting-started card and dots on
 // sections that need attention. Bundled before app.js; nothing here touches the page at load time.

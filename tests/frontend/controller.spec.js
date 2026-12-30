@@ -913,6 +913,70 @@ for (const width of [320, 390, 1280]) test(`the local model stands in the limits
   await expect(page.locator('#ctl_limits')).toBeHidden();
 });
 
+const several = (...tasks) => {
+  const one = project(), repo = one.repos[0];
+  one.repos = [{ ...repo, note: 'Сайт клуба' }, { ...repo, id: 2, name: 'padel-director', note: 'Приложение игроков' }, { ...repo, id: 3, name: 'padel-trainer-schedule-and-payments-bot', note: '' }, { ...repo, id: 4, name: 'far', deck: 'd1' }];
+  one.tasks = tasks.map(item => ({ repo: 1, added: [], candidates: null, like: null, ...item }));
+  return one;
+};
+const lastAct = app => app.controllerActions.filter(([name]) => name === 'act').at(-1)?.[1];
+
+for (const width of [390, 1280]) test(`the owner chooses where a task goes, the likely place first (${width}) @smoke`, async ({ app, page }) => {
+  app.controllers = [several(task(5, 'Рекомендации в разделе «Мои»', 'asks', { stage: 'place', choice: 'place', question: 'Куда её направить?', candidates: [2] }))];
+  await app.open({ width, height: 844 });
+  await page.evaluate(() => openController('1'));
+  const card = page.locator('.ctl-card'), places = card.locator('.ctl-place');
+  await expect(places.locator('b')).toHaveText(['padel-director', 'club-site', 'padel-trainer-schedule-and-payments-bot']);
+  await expect(places.nth(2)).toContainText('Без описания');
+  await expect(card.locator('.ctl-where')).toHaveCount(0);
+  await expect(card.getByRole('button', { name: 'Не брать' })).toBeVisible();
+  for (const place of await places.all()) expect((await place.boundingBox()).height).toBeGreaterThanOrEqual(width < 761 ? 44 : 40);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await places.first().click();
+  await expect.poll(() => lastAct(app)).toEqual({ id: 5, do: 'place', repo: 2 });
+});
+
+test('a place may be told in words', async ({ app, page }) => {
+  app.controllers = [several(task(5, 'Рекомендации', 'asks', { stage: 'place', choice: 'place', question: 'Куда?' }))];
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  await page.locator('.ctl-question textarea').fill('В приложение');
+  await page.locator('.ctl-question').getByRole('button', { name: 'Ответить', exact: true }).click();
+  await expect.poll(() => lastAct(app)).toEqual({ id: 5, do: 'answer', text: 'В приложение' });
+});
+
+test('an addition or a new task is one tap, and a finished task takes no addition', async ({ app, page }) => {
+  const doubt = (id, open) => task(id, 'Красная кнопка', 'asks', { stage: 'place', choice: 'merge', question: 'Дополнение?', like: { id: 2, title: 'Синяя кнопка', open } });
+  app.controllers = [several(doubt(6, false), doubt(5, true))];
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  await expect(page.locator('.ctl-place', { hasText: 'Дополнить задачу' })).toHaveCount(1);
+  await expect(page.locator('.ctl-place', { hasText: 'Новая задача' })).toHaveCount(2);
+  await page.locator('.ctl-place', { hasText: 'Дополнить задачу' }).click();
+  await expect.poll(() => lastAct(app)).toEqual({ id: 5, do: 'merge' });
+  await page.locator('.ctl-card').filter({ hasNotText: 'Дополнить задачу' }).locator('.ctl-place').click();
+  await expect.poll(() => lastAct(app)).toEqual({ id: 6, do: 'new' });
+});
+
+test('the repository stands on the card, in the queue and in the history, and an addition can be taken out', async ({ app, page }) => {
+  const added = (n, text, split) => ({ n, text, files: [], at: at - 60, ...(split ? { split } : {}) });
+  app.controllers = [several(task(8, 'Ждёт места', 'queued', { stage: 'place' }), task(7, 'Ждёт очереди', 'queued', { repo: 2 }),
+    task(6, 'Идёт', 'running', { repo: 2, stage: 'build', runs: [run(1, 'build', 'running', 'codex', '')], added: [added(1, 'И красная'), added(2, 'И зелёная', true)] }),
+    task(5, 'Готово', 'done', { stage: 'commit', finished: at - 60, runs: [run(2, 'build', 'ok', 'codex', 'Сделано')] }))];
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  await expect(page.locator('.ctl-card .ctl-where')).toHaveText('padel-director');
+  await expect(page.locator('#ctl_queue .ctl-task', { hasText: 'Ждёт места' })).toContainText('репозиторий ещё не выбран');
+  await expect(page.locator('#ctl_queue .ctl-task', { hasText: 'Ждёт очереди' })).toContainText('padel-director');
+  await expect(page.locator('.ctl-past-head')).toContainText('club-site');
+  await page.locator('.ctl-card .ctl-asked-link').click();
+  const row = text => page.locator('.ctl-card .ctl-asked > li', { hasText: text });
+  await expect(row('И зелёная')).toContainText('вынесено в отдельную задачу');
+  await expect(row('И зелёная').locator('button')).toHaveCount(0);
+  await row('И красная').getByRole('button', { name: 'Сделать отдельной задачей' }).click();
+  await expect.poll(() => lastAct(app)).toEqual({ id: 6, do: 'split', added: 1 });
+});
+
 test('a repository keeps its fixed trees and its own commands',async ({ app, page }) => {
   app.controllers = [project()];
   await app.open({ width: 1280, height: 860 });
@@ -920,8 +984,9 @@ test('a repository keeps its fixed trees and its own commands',async ({ app, pag
   await expect(page.locator('.ctl-card')).toBeVisible();
   await page.locator('#ctl_gear').click();
   await page.locator('.ctl-repo summary').click();
-  await page.locator('.ctl-repo textarea').fill('.claude/worktrees/w1\n.claude/worktrees/w2\n');
+  await page.locator('.ctl-repo').getByLabel('Что здесь находится').fill(' Сайт клуба ');
+  await page.locator('.ctl-repo').getByLabel('Постоянные рабочие деревья').fill('.claude/worktrees/w1\n.claude/worktrees/w2\n');
   await page.locator('.ctl-repo').getByLabel('Команда снимков').fill('just shots');
   await page.locator('#ctl_form > .pri').click();
-  await expect.poll(() => app.controllerActions.find(([action]) => action === 'repo')).toEqual(['repo', { id: 1, settings: { auto: '', trees: ['.claude/worktrees/w1', '.claude/worktrees/w2'], base: 'origin/main', show: 'just shots', card: '', note: '', commit: '', ship: '', setup: '', checks: '' } }]);
+  await expect.poll(() => app.controllerActions.find(([action]) => action === 'repo')).toEqual(['repo', { id: 1, about: 'Сайт клуба', settings: { auto: '', trees: ['.claude/worktrees/w1', '.claude/worktrees/w2'], base: 'origin/main', show: 'just shots', card: '', note: '', commit: '', ship: '', setup: '', checks: '' } }]);
 });

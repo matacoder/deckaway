@@ -1,6 +1,6 @@
 """The controller of a project: takes the owner's wishes and leads each through one pipeline of stages.
 
-(card) -> journey -> architecture -> (architecture review) -> (sample data -> the screen as it is -> mockup) -> build -> checks ->
+(place) -> (card) -> journey -> architecture -> (architecture review) -> (sample data -> the screen as it is -> mockup) -> build -> checks ->
 code review -> (screenshots of the result -> design review) -> journey review -> commit on the task's own branch.
 This is a program: clocks, limits, order, permissions and retries are here, and a model is asked only for judgment
 (`controller_briefs.py`), so any vendor can take the next stage. Only the repository's own `ship` command publishes: on the owner's word, or by itself where they set `auto`. `features/controller.md`.
@@ -18,6 +18,7 @@ from .controller_files import Files, folders, worded
 from .controller_judge import Judge, named
 from .controller_outbox import Outbox
 from .controller_prepare import STEPS, Prepare
+from .controller_routing import Routing
 from .controller_rules import FAILS, LONGEST, OPEN, ROUNDS, branch, checked, clean, commit_message, following, given, notes_of, pages_of
 from .controller_runs import Runs, git
 from .controller_store import Store
@@ -34,7 +35,7 @@ REFITS = 3
 CROWDED = 60  # Seconds before a busy pool of trees is looked at again.
 
 
-class Controller(View, Prepare, Files, Judge, Additions, Outbox):
+class Controller(View, Prepare, Files, Judge, Additions, Routing, Outbox):
     def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time, local=lambda: None, models=list):
         self.store, self.runs = Store(Path(directory) / 'controllers.sqlite3', clock), Runs(Path(directory) / 'controller', tmux)
         self.usage, self.language, self.tr, self.clock = usage, language, tr, clock
@@ -77,7 +78,7 @@ class Controller(View, Prepare, Files, Judge, Additions, Outbox):
     def due(self, project):
         settings, now, unready = self.store.settings(project), self.clock(), self.preparing(project)
         queue = self.store.rows("SELECT * FROM tasks WHERE project=? AND state='queued' AND start_after<=? ORDER BY id", project['id'], now)
-        queue = [task for task in queue if task['repo'] not in unready]
+        queue = [task for task in queue if task['stage'] == 'place' or task['repo'] not in unready]
         forced = next((task for task in queue if task['data'].get('force')), None)
         return forced or (queue[0] if queue and not self.waits(project, settings, now) else None)
 
@@ -94,6 +95,10 @@ class Controller(View, Prepare, Files, Judge, Additions, Outbox):
         return 'trees' if self.crowded.get(project['id'], 0) > now - CROWDED else ''
 
     def begin(self, project, task):
+        if task['stage'] == 'place':  # Only a look around: no tree, and it does not count for the pace.
+            if self.store.move(task['id'], ('queued',), 'running'):
+                self.launch(project, self.store.one('tasks', task['id']))
+            return
         repo = self.store.one('repos', task['repo'])
         place = places.take(repo, self.runs.tree(task['id']), branch(task['id']), self.held(), self.runs.terminals())
         if place is None:  # Every fixed tree is busy.
@@ -133,7 +138,8 @@ class Controller(View, Prepare, Files, Judge, Additions, Outbox):
                 return self.ask(task, self.tr('Ни один агент сейчас не может взять этот шаг: лимиты исчерпаны или агенты не отвечают. Попробовать ещё раз?'))
             chosen, pictures = lent['model'] if lent else agents.model(agent, stage), self.runs.shots(task['id'], 'x').parent
             seen = [*([str(pictures)] if stage in SEEING and pictures.is_dir() else []), *folders(self.paths(data))]
-            argv, text = agents.command(agent, stage, chosen, data['tree'], seen), agents.stdin_text(agent, self.brief(stage, task, repo, settings))
+            tree, seen, words = self.scout(project, task) if stage == 'place' else (tree, seen, self.brief(stage, task, repo, settings))
+            argv, text = agents.command(agent, stage, chosen, tree, seen), agents.stdin_text(agent, words)
             if lent:
                 argv, text = launcher.wrap(lent, argv), f'{briefs.LOCAL_NOTE}\n\n{text}'
         run = self.store.add('runs', task=task['id'], stage=stage, round=data.get('round', 1), agent=agent, model=chosen, state='running',
@@ -162,7 +168,8 @@ class Controller(View, Prepare, Files, Judge, Additions, Outbox):
         work = places.written(data['tree'], data['base'], data['aside']) if earlier and data.get('aside') else ''
         return briefs.brief(stage, task, repo, settings['memory'], self.language, reports, earlier=earlier, work=work,
                             notes=data.get('notes', ()) if stage in ('architecture', 'samples', 'build') else (), diff=diff,
-                            shots=data.get('shots', {}) if stage in SEEING else {}, answers=data.get('answers', ()), card=data.get('card', ''), files=self.paths(data))
+                            shots=data.get('shots', {}) if stage in SEEING else {}, answers=data.get('answers', ()), card=data.get('card', ''), files=self.paths(data),
+                            repos=self.neighbours(task) if stage in ('journey', 'architecture') else ())
 
     def follow(self, project, task):
         if task['data'].get('fresh'):  # Something was added since the last look, or while the task waited for an answer.
@@ -263,6 +270,10 @@ class Controller(View, Prepare, Files, Judge, Additions, Outbox):
     # What comes after a stage.
     def after(self, project, task, stage, report, state):
         data = task['data']
+        if stage == 'place':
+            return self.placed(project, task, report)
+        if stage in ('journey', 'architecture') and self.misplaced(task, report):
+            return None
         if stage == 'architecture':
             data.update(size=report.get('size') if report.get('size') in ('S', 'M', 'L') else 'M', ui=report.get('ui') is True, notes=[], pages=pages_of(report))
             if not data['ui']:  # An earlier plan may have had a screen, and its pictures.
@@ -394,7 +405,9 @@ class Controller(View, Prepare, Files, Judge, Additions, Outbox):
             self.store.say(task['project'], 'event', self.tr('Не получилось отметить результат в трекере проекта'), task['id'])
 
     def ask(self, task, question, choice=''):
-        """`choice`: the page offers two buttons, again or a cloud agent, instead of a field to answer in."""
+        """`choice`: what the page offers to press. local: again or a cloud agent; place: the project's repositories, also
+        whenever the search for one stops; merge: the earlier task or a new one."""
+        choice = choice or ('place' if task['stage'] == 'place' else '')
         # `asked` numbers the questions of a task: an answer counts only for the very question it was given to.
         self.store.update('tasks', task['id'], stage=task['stage'],
                           data={**task['data'], 'question': question, 'choice': choice, 'run': None, 'asked': task['data'].get('asked', 0) + 1})
@@ -419,7 +432,8 @@ class Controller(View, Prepare, Files, Judge, Additions, Outbox):
     def add_repo(self, d):
         if d.get('id'):
             repo = self.store.one('repos', d['id'])
-            self.store.update('repos', repo['id'], settings=places.checked({**repo['settings'], **(d.get('settings') or {})}))
+            about = {'note': str(d['about'] or '').strip()[:300]} if 'about' in d else {}
+            self.store.update('repos', repo['id'], settings=places.checked({**repo['settings'], **(d.get('settings') or {})}), **about)
             return {'id': repo['id']}
         project, deck, path = self.store.one('projects', d.get('project')), str(d.get('deck') or ''), clean(d.get('path'), 1000, 'Папка')
         if not deck and os.name == 'nt':
@@ -430,21 +444,25 @@ class Controller(View, Prepare, Files, Judge, Additions, Outbox):
             raise ValueError('Этот репозиторий уже в проекте')
         return {'id': self.store.add('repos', project=project['id'], name=Path(path).name, deck=deck, path=path, note=str(d.get('note') or '')[:300], settings=places.checked(d.get('settings') or {}))}
 
-    def add_task(self, project, repo, title, body='', card='', now=False, files=(), local=False):
+    def add_task(self, project, repo, title, body='', card='', now=False, files=(), local=False, place=False, more=None):
         """The owner hears of it and can say no. `now`: the owner's own wish, begun at once whatever the hour and the pace;
-        anything else waits `hold` seconds and its turn. `local`: the owner asked that a local model writes the code."""
+        anything else waits `hold` seconds and its turn. `local`: the owner asked that a local model writes the code.
+        `place`: `repo` is only a stand-in, and "taking on" is said once the right one is found."""
         repo = self.store.one('repos', repo)
         if repo['project'] != project or repo['deck']:
             raise ValueError('Задачи пока выполняются только на этом компьютере')
         hold = 0 if now else self.store.settings(self.store.one('projects', project))['hold']
         task = self.store.add('tasks', project=project, repo=repo['id'], title=clean(title, 200, 'Задача'), body=str(body)[:8000], state='queued',
-                              stage='journey', start_after=self.clock() + hold, created=self.clock(), data={**({'number': card} if card else {}), **({'force': True} if now else {}), **({'files': list(files)} if files else {}), **({'local': True} if local else {})})
-        self.tell(self.store.one('tasks', task), self.tr('Беру в работу: {0}' if now else 'В очереди: {0}').replace('{0}', title), can_stop=True)
+                              stage='place' if place else 'journey', start_after=self.clock() + hold, created=self.clock(), data={**(more or {}), **({'number': card} if card else {}), **({'force': True} if now else {}), **({'files': list(files)} if files else {}), **({'local': True} if local else {})})
+        if not place or not now and not (more or {}).get('like'):
+            named = title if place else f"{repo['name']} · {title}"
+            self.tell(self.store.one('tasks', task), self.tr('Беру в работу: {0}' if now else 'В очереди: {0}').replace('{0}', named), can_stop=True)
         return task
 
     def act(self, d):
         """stop: also in the middle of a run; go: now, whatever the hour and the pace; answer: to the task's question;
-        mark: a local model's work as bad, or not; cloud: a cloud agent goes on instead of the local model."""
+        mark: a local model's work as bad, or not; cloud: a cloud agent goes on instead of the local model;
+        place, merge, new, split: `Routing.route`."""
         with self.lock:
             task, what = self.store.one('tasks', d.get('id')), d.get('do')
             if what == 'stop' and task['stage'] == 'ship' and task['state'] == 'running':
@@ -461,6 +479,8 @@ class Controller(View, Prepare, Files, Judge, Additions, Outbox):
                 self.mark(task, d.get('run'), d.get('bad'))
             elif what == 'cloud' and task['state'] == 'asks' and task['data'].get('choice') == 'local':
                 self.to_cloud(task)
+            elif what in ('place', 'merge', 'new', 'split'):
+                self.route(task, what, d)
             elif what == 'again':
                 self.prepare_again(task)
             elif what == 'go' and task['state'] == 'queued':
@@ -514,10 +534,10 @@ class Controller(View, Prepare, Files, Judge, Additions, Outbox):
                 self.thinking.pop(project['id'], None)
 
     def reply(self, project, messages):
-        repos = self.store.rows('SELECT * FROM repos WHERE project=? ORDER BY id', project['id'])
+        repos = self.repos_of(project['id'])
         # Every open task, however old: a message may belong to any of them.
         tasks = self.store.rows("""SELECT * FROM tasks WHERE project=? AND (state IN ('queued', 'running', 'asks') OR id IN
-            (SELECT id FROM tasks WHERE project=? AND state NOT IN ('queued', 'running', 'asks') ORDER BY id DESC LIMIT 30)) ORDER BY id DESC""", project['id'], project['id'])
+            (SELECT id FROM tasks WHERE project=? AND state NOT IN ('queued', 'running', 'asks') AND stage<>'merged' ORDER BY id DESC LIMIT 30)) ORDER BY id DESC""", project['id'], project['id'])
         states = agents.standing(self.usage(), self.clock())
         prompt = briefs.talk(project, repos, tasks, messages, self.store.settings(project)['memory'], self.language, states)
         report, author = self.quick(project['id'], prompt, states)

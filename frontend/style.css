@@ -1450,7 +1450,8 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-card{display:flex;flex-direction:column;gap:16px;padding:16px;border:1px solid var(--bd);border-radius:var(--r-md);background:var(--side)}
 .ctl-card.asks{border-color:var(--warn)}
 .ctl-card-top{display:flex;align-items:flex-start;gap:12px}
-.ctl-card-top h3{flex:1;min-width:0;margin:0;padding-top:4px;font-size:var(--t-16);line-height:1.35;color:var(--fg2);overflow-wrap:anywhere}
+.ctl-card-title{display:flex;flex-direction:column;gap:var(--s-4);flex:1;min-width:0}
+.ctl-card-top h3{margin:0;padding-top:4px;font-size:var(--t-16);line-height:1.35;color:var(--fg2);overflow-wrap:anywhere}
 .ctl-doing{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0}
 /* A long name wraps beside its icon instead of going under it. */
 .ctl-doing b{min-width:0;max-width:calc(100% - var(--icon-lg) - var(--s-8));color:var(--fg2);overflow-wrap:anywhere}
@@ -1598,10 +1599,27 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-judge-text p{margin:0;overflow-wrap:anywhere}.ctl-judge-text b{font-weight:500;color:var(--fg2)}.ctl-judge-row .ctl-btn{min-width:148px}
 .ctl-why{margin:0 0 var(--s-4) 30px;color:var(--fg);overflow-wrap:anywhere}
 .ctl-tail{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow-y:auto}
+/* Where a task is done, the choice of it, and the way out for an addition. */
+.ctl-where{display:flex;align-items:flex-start;gap:6px;min-width:0;font-size:var(--t-12);line-height:18px;color:var(--mut)}
+.ctl-where .ui-icon{flex:none;width:var(--icon-sm);height:18px}.ctl-where span{min-width:0;overflow-wrap:anywhere}
+.ctl-places{display:flex;flex-direction:column;gap:var(--s-8);margin:0;padding:0;list-style:none}
+.ctl-place{display:flex;align-items:center;gap:var(--s-12);width:100%;min-height:52px;padding:var(--s-8) var(--s-12);border:1px solid var(--bd);border-radius:var(--r);background:var(--side2);text-align:left}
+.ctl-place-text{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;overflow-wrap:anywhere}
+.ctl-place-text b{font-weight:500;color:var(--fg2)}.ctl-place-text span{font-size:var(--t-12);line-height:16px;color:var(--mut)}
+.ctl-place>.ui-icon{flex:none;width:var(--icon-md);height:var(--icon-md);color:var(--mut)}
+.ctl-place.add{min-height:var(--h);background:none;color:var(--acc-text)}.ctl-place.add>.ui-icon{color:inherit}
+.ctl-place:disabled{opacity:.45;cursor:default}
+.ctl-question>.ctl-btn{align-self:flex-start}
+.ctl-asked .ctl-btn{flex:none;align-self:flex-start;margin-top:var(--s-4)}
+@media (hover:hover){.ctl-place:not(:disabled):hover{border-color:var(--bd-strong);background:var(--sel)}}
 .ctl-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
 .ctl-check{display:flex;align-items:center;gap:8px}
 .ctl-repo{padding:0 12px;border:1px solid var(--bd);border-radius:var(--r-sm)}.ctl-repo[open]{padding-bottom:12px}.ctl-repo .ctl-field+.ctl-field{margin-top:12px}
 .ctl-repo summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:var(--tap);cursor:pointer;overflow-wrap:anywhere}
+/* What a repository holds is seen without opening it: an empty description is easy to notice. */
+.ctl-repo summary:has(.ctl-repo-about){padding:var(--s-8) 0}.ctl-repo summary>b{flex:1 1 calc(100% - 24px);min-width:0}
+.ctl-repo summary>.ctl-dim,.ctl-repo-about{flex:1 1 100%;padding-left:24px}.ctl-repo-about.none{color:var(--mut)}
+.ctl-repo[open] .ctl-repo-about{display:none}
 @media (hover:hover){.ctl-file button:not(:disabled):hover{color:var(--fg2);background:var(--sel)}.ctl-btn:not(.pri):hover{background:var(--sel)}.ctl-past-head:hover b,.ctl-run-head:hover b{color:var(--acc-text)}}
 @media (max-width:1000px),(pointer:coarse) and (max-height:500px){
   .ctl-body{display:flex;flex-direction:column}
@@ -1636,9 +1654,11 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
   .ctl-past>.ctl-judge{margin-left:0}.ctl-judge-row{flex-direction:column;align-items:stretch;gap:var(--s-12);padding:var(--s-12)}
   .ctl-run-head.local{flex-wrap:wrap;row-gap:var(--s-4)}.ctl-run-head.local .ctl-run-name{flex:1 1 calc(100% - 30px)}.ctl-run-head.local>:last-child{margin-left:30px}
   .ctl-pick{height:clamp(160px,22vh,240px)}
+  .ctl-where,.ctl-place-text span{font-size:var(--t-13)}.ctl-place{min-height:56px}.ctl-place-text span{line-height:18px}
+  .ctl-asked .ctl-btn{align-self:stretch;margin-top:var(--s-8)}
 }
 @media (max-width:760px),(pointer:coarse){
-  .ctl-pick .repo,.ctl-one summary,.ctl-one-flat{min-height:var(--tap)}
+  .ctl-pick .repo,.ctl-one summary,.ctl-one-flat,.ctl-place.add{min-height:var(--tap)}
   .ctl-one{grid-template-columns:minmax(0,1fr) var(--tap)}.ctl-drop{width:var(--tap);height:var(--tap)}
 }
 /* A tablet keeps the wide layout; its fingers need the same size as on a phone. */

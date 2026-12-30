@@ -107,26 +107,6 @@ class Files:
         """[(name, path)] of what a task was given."""
         return [(file['name'], self.runs.directory / 'files' / file['file']) for file in kept(data)]
 
-    def begin_tasks(self, project, repos, messages, items):
-        """Tasks out of a conversation. What the owner attached and no task has yet goes to every new one: an extra
-        file is safer than a lost one. It is written with the task, before anything can start."""
-        here, wanted = {repo['name']: repo['id'] for repo in repos if not repo['deck']}, []
-        for item in items[:10]:
-            if isinstance(item, dict) and str(item.get('title') or '').strip():
-                repo = here.get(item.get('repo')) or (next(iter(here.values())) if len(here) == 1 else None)
-                if repo is None:
-                    self.store.say(project['id'], 'controller', self.tr('Не понял, в каком репозитории делать: {0}').replace('{0}', str(item['title'])[:200]))
-                    continue
-                wanted.append((repo, item))
-        files = numbered(messages)
-        named = [asked(item, files) for _, item in wanted]
-        rows = self.store.rows('SELECT data FROM tasks WHERE project=?', project['id'])
-        taken = {file['file'] for given in (*named, *(kept(row['data']) for row in rows)) for file in given}
-        rest = [file for file in files.values() if file['file'] not in taken]
-        for (repo, item), own in zip(wanted, named):
-            self.add_task(project['id'], repo, str(item['title'])[:200], item.get('body') or '', ''.join(re.findall(r'\d', str(item.get('card') or '')))[:12],
-                          now=item.get('queue') is not True, files=[*own, *rest], local=item.get('local') is True)
-
 
 def folders(paths):
     return sorted({str(Path(path).parent) for _, path in paths})

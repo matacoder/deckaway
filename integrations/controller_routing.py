@@ -1,0 +1,191 @@
+"""Where a wish goes: the repository of a new task, a move to another one, and the card "an addition or a new task".
+
+The model of the conversation never names a repository: it sees their names, not what is in them. With several of them a
+task begins at the stage `place`, where a light agent looks into the repositories and the program checks its answer;
+when it is not clear, the owner chooses on the task's card. While a task stands at `place` its `repo` in the database
+is only a stand-in (the column must have one) and is shown nowhere. What is added to a task later is `controller_additions.py`.
+"""
+from pathlib import Path
+import re
+
+from . import controller_briefs as briefs, controller_places as places
+from .controller_additions import titled
+from .controller_files import asked, folders, kept, numbered
+from .controller_rules import branch, takes
+
+# What belongs to the work done in one repository: a task sent to another begins without it.
+LEFT_BEHIND = ('tree', 'base', 'stand', 'run', 'reports', 'author', 'size', 'ui', 'pages', 'shots', 'notes', 'round', 'plans', 'again', 'redo', 'reviewed',
+               'size_of_change', 'card', 'refits', 'tried', 'fails', 'question', 'choice', 'candidates', 'like', 'worded',
+               'fresh', 'aside', 'kept_notes', 'earlier_plan', 'removed')
+GONE = 'Состояние задачи уже изменилось'
+
+
+def number(value):
+    """The number of a repository as a model writes it; 0 for anything else, also for words with a digit in them."""
+    found = None if isinstance(value, bool) else re.fullmatch(r'#?(\d{1,9})', str(value).strip())
+    return int(found[1]) if found else 0
+
+
+class Routing:
+    def repos_of(self, project):
+        return self.store.rows('SELECT * FROM repos WHERE project=? ORDER BY id', project)
+
+    # New tasks.
+    def begin_tasks(self, project, repos, messages, items, unsure=(), heard=0):
+        """Tasks out of a conversation. What the owner attached and no task has yet goes to every new one: an extra
+        file is safer than a lost one. It is written with the task, before anything can start."""
+        with self.lock:
+            wishes = [(item, None) for item in items] + [(item, self.named(project, item)) for item in unsure]
+            wishes = [(item, goal) for item, goal in wishes if isinstance(item, dict) and str(item.get('title') or item.get('body') or '').strip()][:10]
+            files = numbered(messages)
+            named = [asked(item, files) for item, _ in wishes]
+            rows = self.store.rows('SELECT data FROM tasks WHERE project=?', project['id'])
+            taken = {file['file'] for given in (*named, *(kept(row['data']) for row in rows)) for file in given}
+            rest = [file for file in files.values() if file['file'] not in taken]
+            words = [message['text'] for message in messages if message['who'] == 'owner' and message['task'] is None and message['id'] > heard and message['text']]
+            for (item, goal), own in zip(wishes, named):
+                self.take_wish(project, repos, item, [*own, *rest], words, goal if goal and takes(goal) else None)
+
+    def take_wish(self, project, repos, item, files, words, like=None):
+        """`like`: the open task it may belong to; the card then only asks, and nothing begins."""
+        more = {**({'said': words} if words else {}), **({'like': like['id']} if like else {})}
+        task = self.new_task(project['id'], str(item.get('title') or item['body']).strip()[:200], item.get('body') or '', repos, more,
+                             card=''.join(re.findall(r'\d', str(item.get('card') or '')))[:12], now=item.get('queue') is not True, files=files, local=item.get('local') is True)
+        if like:
+            self.ask(self.store.one('tasks', task), self.tr('Это дополнение к задаче «{0}» или новая задача?').replace('{0}', like['title']), 'merge')
+
+    def new_task(self, project, title, body='', repos=None, more=None, **given):
+        """A task whose repository is looked for first, unless the project has only one."""
+        repos = repos or self.repos_of(project)
+        here = next((repo for repo in repos if not repo['deck']), None)
+        if here is None:
+            raise ValueError('Сначала добавьте репозиторий в проект')
+        return self.add_task(project, here['id'], title, body, place=len(repos) > 1 or bool(more and more.get('like')), more=more, **given)
+
+    # The stage `place`.
+    def scout(self, project, task):
+        """(an empty folder to work in, folders it may read, its brief)."""
+        empty, data, repos = self.runs.directory / 'empty', task['data'], self.repos_of(project['id'])
+        empty.mkdir(parents=True, mode=0o700, exist_ok=True)
+        seen = [repo['path'] for repo in repos if not repo['deck'] and Path(repo['path']).is_dir()]
+        return empty, [*seen, *folders(self.paths(data))], briefs.place(task, repos, self.store.settings(project)['memory'], self.language, self.paths(data))
+
+    def placed(self, project, task, report):
+        data, repos = task['data'], {repo['id']: repo for repo in self.repos_of(project['id'])}
+        chosen = repos.get(number(report.get('repo')))
+        if chosen and not chosen['deck']:
+            return self.settle(task, chosen, bool(data.get('worded')))
+        fits = report.get('fits') if isinstance(report.get('fits'), list) else []
+        data['candidates'] = [one for one in dict.fromkeys(map(number, fits)) if one in repos and not repos[one]['deck']]
+        question = report.get('question') if isinstance(report.get('question'), str) else ''
+        return self.ask(task, self.away(chosen) if chosen else question.strip()[:1000] or self.tr('Не понял, в каком репозитории делать эту задачу. Куда её направить?'), 'place')
+
+    def away(self, repo):
+        return self.tr('Это в {0}, а он на другом компьютере: там я пока не работаю. Где делать задачу?').replace('{0}', repo['name'])
+
+    def settle(self, task, repo, fixed=False):
+        """The repository is known: from here on it is an ordinary task in the queue."""
+        data = {**task['data'], **({'fixed': True} if fixed else {})}
+        if self.reroute(task, data, repo['id'], 'journey') and data.get('force'):
+            self.tell(task, self.tr('Беру в работу: {0}').replace('{0}', f"{repo['name']} · {task['title']}"), can_stop=True)
+
+    def reroute(self, task, data, repo, stage, **more):
+        """Back to the queue in one write, without what belongs to the earlier repository."""
+        left = {name: value for name, value in data.items() if name not in LEFT_BEHIND}
+        return self.store.move(task['id'], ('running', 'asks'), 'queued', repo=repo, stage=stage, started=None, data={**left, **more})
+
+    def release(self, task):
+        data = task['data']
+        if data.get('tree'):
+            self.abandon(task)  # Code put aside for a new plan is kept with the rest.
+            places.release(self.store.one('repos', task['repo']), data['tree'], data['base'], self.runs.tree(task['id']), branch(task['id']), task['id'])
+
+    # An agent at work found that the task belongs elsewhere.
+    def neighbours(self, task):
+        """The repositories an agent may send the task to; none once the owner has chosen."""
+        repos = [] if task['data'].get('fixed') else self.repos_of(task['project'])
+        return repos if len(repos) > 1 else []
+
+    def misplaced(self, task, report):
+        """Moves the task by itself once; a second time, or where it cannot go, the owner decides. -> whether it was so."""
+        data, repos = task['data'], {repo['id']: repo for repo in self.neighbours(task)}
+        said = str(report.get('elsewhere') or '').strip().lower()
+        goal = repos.get(number(said))
+        if not repos or not goal and said != 'none' or goal and goal['id'] == task['repo']:
+            return False
+        why = str(report.get('elsewhere_why') or report['summary']).strip()[:500]
+        written = data.get('size_of_change') or data.get('aside')  # Code there is, in the tree or put aside, never moves by itself.
+        if goal and not goal['deck'] and not data.get('moved') and not written:
+            self.release(task)
+            if self.reroute(task, {**data, 'moved': True}, goal['id'], 'journey'):
+                self.tell(task, self.tr('Перенёс в {0}: {1}').replace('{0}', goal['name']).replace('{1}', why), can_stop=True)
+            return True
+        data['candidates'] = [goal['id']] if goal and not goal['deck'] else []
+        doubt = self.tr('Похоже, эта задача не для репозитория {0}. Куда её направить?').replace('{0}', repos[task['repo']]['name'])
+        self.ask(task, self.away(goal) if goal and goal['deck'] else f'{why}\n{doubt}', 'place')
+        return True
+
+    # What the owner does on the card.
+    def route(self, task, what, d):
+        """place: into this repository; merge: these words belong to the earlier task; new: they do not;
+        split: what was added becomes a task of its own."""
+        choice = task['data'].get('choice') if task['state'] == 'asks' else ''
+        if what == 'split':
+            self.split(task, d.get('added'))
+        elif what == 'place' and choice == 'place':
+            self.place_in(task, d.get('repo'))
+        elif what == 'merge' and choice == 'merge':
+            self.merge(task)
+        elif what == 'new' and choice == 'merge':
+            self.apart(task, task['data'])
+        else:
+            raise ValueError(GONE)
+
+    def place_in(self, task, identity):
+        repo = next((repo for repo in self.repos_of(task['project']) if repo['id'] == identity and not repo['deck']), None)
+        if repo is None:
+            raise ValueError('Выберите репозиторий этого проекта на этом компьютере')
+        old, stays = task['data'], task['stage'] != 'place' and repo['id'] == task['repo'] and task['data'].get('tree')
+        data = {**old, 'answers': [*old.get('answers', []), {'question': old.get('question', ''), 'answer': repo['name']}], 'fixed': True}
+        if stays:  # It is already at work there: the same step again, without a way elsewhere.
+            self.store.move(task['id'], ('asks',), 'running', data={**data, 'question': '', 'choice': '', 'candidates': [], 'tried': [], 'fails': 0, 'run': None})
+        else:
+            self.release(task)
+            self.settle({**task, 'data': data}, repo)
+        self.store.say(task['project'], 'owner', repo['name'], task['id'])
+
+    def answered_where(self, task, data):
+        """Words instead of a button: the place is looked for again with them, and what is found then is not doubted."""
+        if task['data'].get('choice') == 'merge':
+            return self.apart(task, data)
+        self.release(task)
+        return self.reroute(task, data, task['repo'], 'place', worded=True)
+
+    def merge(self, task):
+        goal = self.store.one('tasks', task['data']['like'])
+        if not takes(goal):
+            raise ValueError('Задача уже закончена, дополнить её нельзя')
+        self.add(goal, task['body'].strip() or task['title'], kept(task['data']), local=bool(task['data'].get('local')))
+        # The card was only a question: it is kept for its number and shown nowhere.
+        self.store.move(task['id'], ('asks',), 'cancelled', stage='merged', finished=self.clock())
+
+    def apart(self, task, data):
+        repos = self.repos_of(task['project'])
+        if len(repos) > 1:
+            self.reroute(task, data, task['repo'], 'place')
+        else:
+            self.settle({**task, 'data': data}, repos[0])
+
+    def split(self, task, identity):
+        """The button beside an addition. An open task is planned again without it; one being saved or over keeps its
+        work as it is, and only remembers that this part has a task of its own."""
+        data = task['data']
+        found = next((one for one in data.get('added', []) if one['n'] == identity and not one.get('split')), None)
+        if found is None:
+            raise ValueError(GONE)
+        title, local = titled({}, found['text']), bool(data.get('local'))
+        if takes(task):
+            return self.take_out(task, found, title, local=local)
+        self.new_task(task['project'], title, found['text'], now=True, files=found['files'], local=local)
+        self.store.update('tasks', task['id'], data={**data, 'added': [{**one, 'split': True} if one is found else one for one in data['added']]})
+        return None

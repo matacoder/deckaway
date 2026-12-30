@@ -109,6 +109,23 @@ def park(repo, tree, base, task):
     git(tree, 'reset', '-q', '--hard', base)
 
 
+def release(repo, tree, base, own, branch, task):
+    """The task goes to another repository: nothing of it stays here but what was written, under `refs/deckaway/parked`.
+    Its own copy leaves with its branch, or choosing this repository again would fail. Can be repeated."""
+    tree = Path(tree)
+    if tree.exists():
+        keep(tree, base, f'refs/deckaway/parked/{task}')
+        if tree != Path(own):
+            git(tree, 'reset', '-q', '--hard', base)
+            return
+        git(repo['path'], 'worktree', 'remove', '--force', str(tree), check=False, timeout=120)
+        if tree.exists():
+            raise ValueError('Не получилось убрать рабочую копию')
+    if tree == Path(own):
+        git(repo['path'], 'worktree', 'prune')
+        git(repo['path'], 'branch', '-D', branch, check=False)
+
+
 def keep(tree, base, ref):
     """Everything written since `base`, new and deleted files too, as one commit under `ref`, on no branch -> it, '' when
     nothing was written. The tree itself stays as it is."""

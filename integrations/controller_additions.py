@@ -36,16 +36,16 @@ class Additions:
         """What the model made of the messages after `heard`. One mistaken step does not stop the others."""
         files = numbered(messages)
         steps = {name: [item for item in report[name][:10] if isinstance(item, dict)] if isinstance(report.get(name), list) else []
-                 for name in ('separate', 'additions', 'answers', 'tasks')}
-        wishes, additions, answers = steps['tasks'], steps['additions'], steps['answers']
+                 for name in ('separate', 'additions', 'answers', 'tasks', 'unsure')}
+        wishes, additions, answers, unsure = steps['tasks'], steps['additions'], steps['answers'], steps['unsure']
         # With a new task among them the usual rule holds: `begin_tasks` gives it what nobody named.
-        loose = [] if wishes else self.loose(project, files, heard, [*additions, *answers])
+        loose = [] if wishes or unsure else self.loose(project, files, heard, [*additions, *answers])
         for item in steps['separate']:
             self.tried(project, self.separate, item)
         unknown = [self.tried(project, self.addition, item, files, loose) for item in additions]
         for item in answers:
             self.tried(project, self.answer, item, files, [] if additions else loose)
-        self.begin_tasks(project, repos, messages, [*wishes, *(wish for wish in unknown if wish)])
+        self.begin_tasks(project, repos, messages, [*wishes, *(wish for wish in unknown if wish)], unsure, heard)
 
     def tried(self, project, step, *arguments):
         try:
@@ -112,7 +112,7 @@ class Additions:
 
     def changed(self, task, data, retitle, why, **values):
         """Another thing is asked for now. A task not begun, or only opening its card, will read it by itself."""
-        if data.get('base') and task['stage'] != 'card':
+        if data.get('base') and task['stage'] != 'card' or task['stage'] == 'place' and data.get('run'):
             data['fresh'] = why
         self.store.update('tasks', task['id'], title=retitle or task['title'], data=data, **values)
 
@@ -125,7 +125,7 @@ class Additions:
             if not task['data'].get('shipped'):
                 lines.append(self.tr('Прежняя работа пока только в своей ветке: новая задача начнётся без неё.'))
         self.tell(task, '\n'.join(lines))
-        self.add_task(project['id'], task['repo'], title, text, now=True, files=files, local=local)
+        self.new_task(project['id'], title, text, now=True, files=files, local=local)
 
     def separate(self, project, item):
         """The owner's correction: an addition leaves its task, for a task of its own when it has a title."""
@@ -135,14 +135,16 @@ class Additions:
             return self.store.say(project['id'], 'controller', self.tr('Не нашёл такого дополнения. Напишите, из какой задачи его убрать.'))
         if not takes(task):
             return self.store.say(project['id'], 'controller', self.tr('Убрать дополнение из задачи „{0}“ уже нельзя: она сохраняется, выкатывается или закрыта.').replace('{0}', task['title']))
+        self.take_out(task, found, words(item.get('title'), 200), words(item.get('retitle'), 200))
+
+    def take_out(self, task, found, title, retitle='', local=False):
         data = {**task['data'], 'added': [one for one in task['data']['added'] if one is not found]}
         if data.get('base') and task['stage'] != 'card':
             data['removed'] = [*data.get('removed', []), found['text']]
-        self.changed(task, data, words(item.get('retitle'), 200), 'Дополнение убрано')
-        title = words(item.get('title'), 200)
+        self.changed(task, data, retitle, 'Дополнение убрано')
         self.tell(task, self.worded('Вынесено из задачи „{0}“: {1}' if title else 'Убрано из задачи „{0}“: {1}', task, found['text']))
         if title:
-            self.add_task(project['id'], task['repo'], title, found['text'], now=task['state'] != 'queued' or bool(data.get('force')), files=found['files'])
+            self.new_task(task['project'], title, found['text'], now=task['state'] != 'queued' or bool(data.get('force')), files=found['files'], local=local)
 
     # Answers.
     def answer(self, project, item, files, loose):
@@ -151,8 +153,8 @@ class Additions:
         text = words(item.get('text'), LONGEST) or ', '.join(file['name'] for file in own)
         if not text:
             return
-        # Between the local model and a cloud agent the owner chooses with a button only.
-        if task is None or not takes(task) or task['data'].get('choice'):
+        # Between the local model and a cloud agent the owner chooses with a button only; a repository may be told in words.
+        if task is None or not takes(task) or task['data'].get('choice') not in ('', None, 'place'):
             self.store.say(project['id'], 'controller', self.tr('Ответ не передан: эта задача его не ждёт или принимает только в своей карточке.'))
         elif task['state'] == 'asks':
             self.resolve(task, text, own)
@@ -169,6 +171,8 @@ class Additions:
         answer = {'question': task['data'].get('question', ''), 'answer': text, **({'files': [file['name'] for file in files]} if files else {})}
         data = {**task['data'], 'answers': [*task['data'].get('answers', []), answer], 'question': '', 'choice': '', 'tried': [], 'fails': 0, 'run': None,
                 'files': [*task['data'].get('files', []), *files]}
+        if task['data'].get('choice') in ('place', 'merge'):
+            return self.answered_where(task, data)
         if data.get('round', 1) >= ROUNDS:
             data['round'] = data['round'] + 1 - ROUNDS  # Another set of rounds; the history keeps every run.
             data['redo'] = data.get('redo', False) or task['stage'] == 'build'
@@ -186,6 +190,9 @@ class Additions:
             self.stopped(run)
             self.store.update('runs', run, report={'summary': self.tr(data['fresh'])})
             data['run'] = None
+        if stage == 'place':  # No tree and no plan yet: only looked for again.
+            data.pop('fresh')
+            return self.store.update('tasks', task['id'], data=data)
         self.put_aside(task)
         reports, pictures = data.get('reports', {}), data.get('shots', {})
         if reports.get('architecture'):

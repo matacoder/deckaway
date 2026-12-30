@@ -1,8 +1,40 @@
 const {ctlModel,ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit,ctlLocals,ctlJudged}=require('../../frontend/controller.js');
 const {ctlChoices,ctlWanted,ctlPickState,ctlCounted}=require('../../frontend/controller-new.js');
 const {ctlPlace,ctlNameParts,ctlRest}=require('../../frontend/controller-compose.js');
+const {ctlPlaceOrder,ctlPlaceName}=require('../../frontend/controller-place.js');
 const run=(stage,state,round=1)=>({stage,state,round,agent:'claude',report:{}});
 const states=task=>Object.fromEntries(ctlSteps(task).map(step=>[step.stage,step.state]));
+
+describe('where a task is done',()=>{
+  const repos=[{id:1,name:'site',deck:''},{id:2,name:'app',deck:''},{id:3,name:'far',deck:'d1'},{id:4,name:'bot',deck:''}];
+  test('the likely repositories come first, and those of another computer are not offered',()=>{
+    expect(ctlPlaceOrder(repos,[4,3,9]).map(repo=>repo.id)).toEqual([4,1,2]);
+    expect(ctlPlaceOrder(repos,null).map(repo=>repo.id)).toEqual([1,2,4]);
+  });
+  test('is not told before it is found, nor twice for a repository being prepared',()=>{
+    expect(ctlPlaceName({stage:'build',repo:2},repos)).toBe('app');
+    for(const task of [{stage:'place',repo:2},{stage:'setup',repo:2,prepare:true},{stage:'build',repo:9}])expect(ctlPlaceName(task,repos)).toBe('');
+  });
+  test('is a part of planning, and never a step ahead',()=>{
+    expect(ctlSteps({state:'queued',stage:'journey',runs:[]}).map(step=>step.stage)).not.toContain('place');
+    expect(states({state:'running',stage:'place',runs:[run('place','running')]})).toMatchObject({place:'running',journey:'ahead'});
+    expect(ctlPhases({state:'asks',stage:'place',runs:[run('place','ok')]})[0]).toMatchObject({phase:'plan',state:'asks'});
+  });
+  test('is asked and told in every language of the panel, not in English',()=>{
+    const fs=require('fs'),path=require('path'),dir=path.join(__dirname,'../../locales');
+    const read=name=>JSON.parse(fs.readFileSync(path.join(dir,name),'utf8')).messages;
+    const keys=['Не понял, в каком репозитории делать эту задачу. Куда её направить?','Это в {0}, а он на другом компьютере: там я пока не работаю. Где делать задачу?','Похоже, эта задача не для репозитория {0}. Куда её направить?',
+      'Перенёс в {0}: {1}','Это дополнение к задаче «{0}» или новая задача?','Выберите репозиторий этого проекта на этом компьютере','Не получилось убрать рабочую копию',
+      'Задача уже закончена, дополнить её нельзя','Выбор репозитория','выбирает репозиторий','репозиторий ещё не выбран','Без описания','Или ответьте словами','Дополнить задачу','Новая задача',
+      'вынесено в отдельную задачу','Сделать отдельной задачей','Что здесь находится','По этому описанию контроллер решает, куда направить задачу.'];
+    const english=read('en.json'),left=[],marks=text=>(text.match(/\{\d\}/g)||[]).sort().join();
+    for(const name of fs.readdirSync(dir).filter(name=>name.endsWith('.json')&&name!=='en.json')){
+      const own=read(name);
+      for(const key of keys)if(!own[key]||own[key]===english[key]||marks(own[key])!==marks(key))left.push(`${name}: ${key}`);
+    }
+    expect(left).toEqual([]);
+  });
+});
 
 test.each([
   ['claude','haiku','Claude Haiku'],['claude','opus','Claude Opus'],['claude','claude-opus-5-6','Claude · claude-opus-5-6'],

@@ -14,8 +14,9 @@ def branch(task):
 
 
 def takes(task):
-    """May the owner's further words still change this task? Not once it is being committed or rolled out."""
-    return task['state'] in OPEN and not task['data'].get('prepare') and task['stage'] not in ('commit', 'ship')
+    """May the owner's further words still change this task? Not once it is being committed or rolled out, nor a card that
+    itself asks which task it belongs to (`like`)."""
+    return task['state'] in OPEN and not task['data'].get('prepare') and not task['data'].get('like') and task['stage'] not in ('commit', 'ship')
 
 
 def following(stage, data):

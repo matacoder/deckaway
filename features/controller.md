@@ -162,6 +162,22 @@ Local models (3.6.0):
 - Nothing moves to the cloud by itself: the owner chose the local model, perhaps for the limits or for privacy.
 - Not marked: a local model's help inside an ordinary session (`deck-local`).
 
+Which repository (3.9.0, `controller_routing.py`):
+- The model of the conversation sees only names and descriptions, and its guess was taken for a decision. It names no
+  repository any more: with several of them a task begins at the stage `place`, where a light agent reads the folders and
+  the program checks the number it answers. No clear answer is a question with buttons, never the first repository.
+- `place` takes no tree and does not count for the pace. Until it ends, the task's `repo` in the database is a stand-in
+  and is shown nowhere.
+- `journey` and `architecture` may say that the work belongs elsewhere. The program moves a task once by itself; then the
+  owner decides, and what they chose is not doubted again. After code is written nothing moves.
+- An addition that comes while the place is looked for starts the search again; code put aside for a new plan counts as
+  written, and goes to `parked` with the rest when the owner sends the task elsewhere.
+- One open task or a new one is asked on a card with two buttons (`choice: 'merge'`); between two open tasks the
+  conversation still asks in words. A wrong guess about an addition costs one tap: a part can be made a task of its own.
+  A finished task keeps its code, and only remembers that this part has left (`split`).
+- Every new task passes `place` in a project with several repositories, also one made of an addition that came too late.
+- Before a return to an earlier version: end or cancel tasks at `place`; that version does not know the stage.
+
 Learned from the first live run: Codex cannot work in a tree where Linux forbids its sandbox (Ubuntu 24.04 without
 an AppArmor permission), so it is left out there and the page says so; an agent without a browser takes no screenshots,
 and the design review then judges by code only.
