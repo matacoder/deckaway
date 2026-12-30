@@ -1,6 +1,7 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -15,6 +16,7 @@ FAKE = {
 }
 
 
+@unittest.skipIf(sys.platform == 'darwin', 'the script puts the real Homebrew first and would change this Mac')
 class MacInstallerTests(unittest.TestCase):
     """install-macos.sh with stand-ins for macOS tools: which Homebrew commands it would run."""
 

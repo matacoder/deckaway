@@ -24,7 +24,7 @@ def machine(test, name='alpha'):
     (home / '.codex').mkdir()
     (home / '.codex/auth.json').write_text('{"tokens":"codex"}')
     (home / '.config/cc-panel/env').write_text('PANEL_PASSWORD=never-backed-up\n')
-    return B.Backups(home, lambda: '1.5.0', lambda: name)
+    return B.Backups(home, lambda: '1.5.0', lambda: name, platform='linux')  # Never the Keychain of the Mac the tests run on.
 
 
 class CryptoTests(unittest.TestCase):

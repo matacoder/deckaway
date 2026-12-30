@@ -143,7 +143,7 @@ class MacInstallerTests(unittest.TestCase):
     def test_project_directory_option_and_environment_are_saved(self):
         with tempfile.TemporaryDirectory(dir='/tmp') as directory, patch.dict(os.environ, {}, clear=True), \
                 patch.object(installer, 'tailscale_ipv4', return_value=None):
-            home = Path(directory)
+            home = Path(directory).resolve()
             with patch.dict(os.environ, PROJECTS_DIR='~/environment folder'):
                 _, settings = installer.configuration(home)
                 self.assertEqual(settings['PROJECTS_DIR'], str(home / 'environment folder'))
@@ -160,7 +160,7 @@ class MacInstallerTests(unittest.TestCase):
     def test_ui_project_directory_survives_reinstall_until_explicitly_overridden(self):
         with tempfile.TemporaryDirectory(dir='/tmp') as directory, patch.dict(os.environ, {}, clear=True), \
                 patch.object(installer, 'tailscale_ipv4', return_value=None):
-            home = Path(directory)
+            home = Path(directory).resolve()
             installer.configuration(home)
             installer.ProjectDirectory(home, home / 'projects').save('~/dev')
             _, settings = installer.configuration(home)
@@ -283,7 +283,7 @@ class MacInstallerTests(unittest.TestCase):
 
     def test_rerun_preserves_password_hooks_sessions_and_user_tmux_config(self):
         with tempfile.TemporaryDirectory(prefix='mac home ', dir='/tmp') as directory:
-            home = Path(directory)
+            home = Path(directory).resolve()
             (home / '.tmux.conf').write_text('user settings')
             (home / '.claude').mkdir()
             (home / '.claude/settings.json').write_text('{"custom":true,"hooks":{"SessionStart":[{"hooks":[{"command":"user-hook"}]}]}}')

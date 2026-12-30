@@ -126,6 +126,7 @@ class LifecycleTests(unittest.TestCase):
         self.service._record(release)
         return release
 
+    @unittest.skipUnless(local.PROC.is_dir(), 'looks for the process in /proc; Macs have a class of their own')
     def test_removal_requires_rollback_confirmation_and_preserves_active_weights_and_cache(self):
         active = self.release('a', 8700)
         previous = self.removable('b', 8701)
@@ -167,6 +168,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual((original / 'weights.gguf').read_bytes(), b'external file')
         self.assertEqual(self.service.state['releases'][previous['id']], previous)
 
+    @unittest.skipUnless(local.PROC.is_dir(), 'looks for the process in /proc; Macs have a class of their own')
     def test_removal_recovery_completes_private_profile_purge_after_restart(self):
         active = self.release('a', 8700)
         previous = self.removable('b', 8701)
