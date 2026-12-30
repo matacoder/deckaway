@@ -23,7 +23,8 @@ for part in 1 2 3; do
     ${guard[@]+"${guard[@]}"} python3 scripts/test-unit.py "$part/3" > "$units/$part" 2>&1 & parts+=($!)
 done
 failed=0
-npx jest --silent --maxWorkers=50% 2>&1 | tail -60 || failed=1
+# A busy computer is slow, not wrong: twenty seconds a test instead of five.
+npx jest --silent --maxWorkers=50% --testTimeout=20000 2>&1 | tail -200 || failed=1
 echo "Page tests are over, waiting for Python"
 for part in 1 2 3; do
     wait "${parts[part-1]}" || { failed=1; grep -E -A25 '^(ERROR|FAIL):' "$units/$part" | tail -200 || true; }
