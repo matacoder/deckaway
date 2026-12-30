@@ -509,28 +509,20 @@ test('a project of another computer stands under it and is asked there', async (
 });
 
 for (const width of [390, 1280]) {
-  test(`the limits are the bottom line of a project at ${width}px, whatever is open or scrolled`, async ({ app, page }) => {
+  test(`a project's limits stay in place at ${width}px while its lists scroll, and its pencil is in the header`, async ({ app, page }) => {
     const one = project(), height = 700, phone = width < 761;
     one.tasks.push(...Array.from({ length: 20 }, (_, i) => task(20 + i, 'Задача в очереди ' + i, 'queued')));
     one.messages.push(...Array.from({ length: 40 }, (_, i) => ({ id: 10 + i, who: 'owner', text: 'Сообщение ' + i, task: null, at })));
     app.controllers = [one];
     await app.open({ width, height });
-    const limits = page.locator('#ctl_limits'), gear = page.locator('#ctl_gear');
+    const line = page.locator('#ctl_limits .session-status'), gear = page.locator('#ctl_gear');
     await expect(gear).toBeHidden();
-    // The place is kept before the first answer: nothing moves when the numbers come.
-    let answer;
-    const held = new Promise(resolve => { answer = resolve; });
-    await page.route('**/api/controller?*', async route => { await held; await route.fallback(); });
     await showProjects(page);
     await page.locator('.ctl-row').click();
-    const main = await page.locator('main').boundingBox(), place = await limits.boundingBox();
-    await expect(limits).toBeEmpty();
-    answer();
-    await expect(limits.locator('.ctl-limit')).toHaveCount(3);
-    const stands = async () => expect(await limits.boundingBox()).toEqual(place);
-    expect(place).toMatchObject({ x: main.x, width: main.width, height: phone ? 34 : 26 });
-    expect(place.y + place.height).toBe(height);
-    await stands();
+    await expect(line).toBeVisible();
+    const place = await line.boundingBox();
+    const stands = async () => expect(await line.boundingBox()).toEqual(place);
+    expect(place.y + place.height).toBeLessThanOrEqual(height - 12);
     // The page's own content follows the header at once.
     const bar = await page.locator('main > .bar').boundingBox(), first = await page.locator(phone ? '#ctl_tabs' : '.ctl-work').boundingBox();
     expect(first.y - bar.y - bar.height).toBe(12);
@@ -540,20 +532,14 @@ for (const width of [390, 1280]) {
     if (phone) await page.locator('#ctl_tabs [data-tab=talk]').click();
     expect(await page.locator('#ctl_talk').evaluate(box => { box.scrollTop = 0;return box.scrollHeight > box.clientHeight; })).toBe(true);
     await stands();
-    const reply = await page.locator('#ctl_reply').boundingBox();
-    expect(reply.y + reply.height).toBeCloseTo(place.y, 0);
 
     await gear.click();
     await expect(page.locator('#ctl_form')).toBeVisible();
     await expect(gear).toHaveAttribute('aria-pressed', 'true');
-    await stands();
     await gear.click();
     await expect(page.locator('#ctl_form')).toBeHidden();
     await expect(gear).toHaveAttribute('aria-pressed', 'false');
-
-    const colour = selector => limits.locator(selector).evaluate(node => getComputedStyle(node).color);
-    await expect(limits.locator('.over_pace span').last()).toBeVisible({ visible: !phone });
-    if (phone) expect(await colour('.over_pace b')).not.toBe(await colour('.on_pace b'));
+    await stands();
     await page.evaluate(() => setBoard(true));
     await expect(gear).toBeHidden();
   });
@@ -564,7 +550,7 @@ test('a project gives the line of its limits to the keyboard and keeps its name 
   await app.open({ width: 390, height: 844 });
   await showProjects(page);
   await page.locator('.ctl-row').click();
-  await expect(page.locator('#ctl_limits .ctl-limit')).toHaveCount(3);
+  await expect(page.locator('#ctl_limits')).toBeVisible();
   // The name is read whole; only the words after it may be cut.
   expect(await page.locator('#board_title').evaluate(title => {
     const name = document.createRange();name.selectNode(title.firstChild);
@@ -583,6 +569,97 @@ test('a project gives the line of its limits to the keyboard and keeps its name 
   expect(send.y + send.height).toBeLessThanOrEqual(430);
   await page.evaluate(() => { window.visualViewport.height = 844;fitViewport(); });
   await expect(page.locator('#ctl_limits')).toBeVisible();
+});
+
+// Four subscriptions: more than a phone or the right column holds in one line.
+const limits = (left = 70, extra = {}) => Object.fromEntries(['claude', 'codex', 'antigravity', 'kimi'].map((name, i) => [name, { windows: [{ label: 'неделя', percent: 100 - left + i, secs: 604800, resets_at: at + 3 * 86400 + 600 }], ...extra }]));
+const inside = async (page, width) => {
+  const line = await page.locator('#ctl_limits .session-status').boundingBox(), side = await page.locator('.ctl-side').boundingBox();
+  expect(line.x).toBeGreaterThanOrEqual(side.x);
+  expect(line.x + line.width).toBeLessThanOrEqual(side.x + side.width + 0.5);
+  expect(line.y + line.height).toBeLessThanOrEqual(844);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+};
+
+for (const width of [390, 1280]) test(`the limits line of sessions stands under a project's field (${width}) @smoke`, async ({ app, page }) => {
+  app.controllers = [{ ...project(), usage: limits() }];
+  app.usage = limits();
+  await app.open({ width, height: 844 });
+  const texts = box => page.locator(box + ' .quota-item').evaluateAll(items => items.map(item => [item.textContent, item.title, item.querySelector('.quota-percent').className]));
+  await expect(page.locator('#send_state .quota-item')).toHaveCount(4);
+  const session = await texts('#send_state');
+  await page.evaluate(() => openController('1'));
+  const line = page.locator('#ctl_limits .session-status'), more = line.locator('.quota-more'), shown = line.locator('.quota-item:visible');
+  await expect(line).toBeVisible();
+  expect(await texts('#ctl_limits')).toEqual(session);
+  await expect(line.locator('.on')).toHaveCount(0);
+  const field = await page.locator('#ctl_reply').boundingBox(), place = await line.boundingBox();
+  expect(place.y - field.y - field.height).toBeGreaterThanOrEqual(8);
+  expect(place.y - field.y - field.height).toBeLessThan(12);
+  await inside(page, width);
+  if (width === 390) {
+    await page.locator('#ctl_tabs [data-tab=talk]').click();
+    expect(await line.boundingBox()).toEqual(place);
+  }
+
+  const few = await shown.count();
+  expect(few).toBeLessThan(4);
+  await more.click();
+  await expect(shown).toHaveCount(4);
+  await inside(page, width);
+  // New numbers make the line anew, and it stays unfolded.
+  app.controllers[0].usage = limits(50);
+  await page.evaluate(() => loadController());
+  await expect(shown.first()).toContainText('50%');
+  await expect(shown).toHaveCount(4);
+  await expect(more).toHaveAttribute('aria-expanded', 'true');
+  await more.click();
+  await expect(shown).toHaveCount(few);
+  await page.setViewportSize({ width: width === 390 ? 844 : 390, height: 844 });
+  await expect(shown).toHaveCount(width === 390 ? 4 : 2);
+  await page.setViewportSize({ width, height: 844 });
+  await expect(shown).toHaveCount(few);
+  await more.click();
+  await expect(shown).toHaveCount(4);
+});
+
+test('a project without limits has no empty strip, and another project never shows the earlier numbers', async ({ app, page }) => {
+  app.controllers = [{ ...project(), usage: {} }, { ...project(), id: 2, usage: limits(30) }];
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  await expect(page.locator('.ctl-card')).toBeVisible();
+  const box = page.locator('#ctl_limits'), field = page.locator('#ctl_reply');
+  await expect(box).toBeHidden();
+  const low = await field.boundingBox();
+  expect(low.y + low.height).toBe(844 - 12);
+  app.controllers[0].usage = limits();
+  await page.evaluate(() => loadController());
+  await expect(box).toBeVisible();
+  await box.locator('.quota-more').click();
+  await page.evaluate(() => document.body.classList.add('keyboard-open'));
+  await expect(box).toBeHidden();
+  await page.evaluate(() => document.body.classList.remove('keyboard-open'));
+  expect(await page.evaluate(() => { openController('2');return document.querySelectorAll('#ctl_limits .quota-item').length; })).toBe(0);
+  await expect(box.locator('.quota-percent').first()).toHaveText('30%');
+  await expect(box.locator('.quota-more')).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('the limits are of the computer the project lives on, with its note that they are old', async ({ app, page }) => {
+  const deck = 'a'.repeat(24);
+  await page.route('**/api/decks', route => route.fulfill({ json: { decks: [{ id: deck, name: 'Mac M5' }] } }));
+  await page.route(`**/deck/${deck}/**`, route => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname.endsWith('/controllers')) return route.fulfill({ json: { projects: [{ id: 1, name: 'DeckAway', counts: {} }] } });
+    if (pathname.endsWith('/controller')) return route.fulfill({ json: { ...project(), usage: limits(20, { stale: true }) } });
+    return route.fulfill({ json: pathname.endsWith('/sessions') ? { sessions: [] } : { ok: true } });
+  });
+  app.usage = limits(90);
+  await app.open({ width: 1280, height: 860 });
+  await page.locator('.ctl-row', { hasText: 'DeckAway' }).click();
+  const first = page.locator('#ctl_limits .quota-item').first();
+  await expect(first).toContainText('20%');
+  await expect(first).toHaveAttribute('title', /данные устарели/);
+  await expect(page.locator('#send_state .quota-percent').first()).toHaveText('90%');
 });
 
 test('a repository keeps its fixed trees and its own commands',async ({ app, page }) => {

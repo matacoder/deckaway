@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.5.1
+
+- **A project shows the same limits line as a session.** It stands under the message field, on a phone under both tabs: what is left of each subscription, the plan and the time to the reset, Kimi included, with "…" for what does not fit. The numbers are of the computer the project lives on. The project's own line along the lower edge is gone, and with it its notes such as "not installed" and "no sandbox".
+
 ## 3.5.0
 
 - **You can see which model a project's controller uses.** While it answers, the conversation says for example "Claude Haiku is thinking…" with the icon of the program whose limit is spent; when another model has to be asked instead, the name changes.

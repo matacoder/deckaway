@@ -1,6 +1,6 @@
-/* The limits line under the message field: what is left of every subscription, the one this session spends
-standing out, and a local model's speed for a session that runs on one. Functions and plain state only: the
-listener that refits the line is in app.js, which defines $. */
+/* The panel's one limits line, under the message field of a session and of a project: what is left of every
+subscription, the one a session spends standing out; and a local model's speed for a session that runs on one.
+Functions and plain state only: the listener that refits the lines is in app.js, which defines $. */
 function fmtReset(ts){
   if(!ts)return"";
   const ms=ts*1000-Date.now();if(ms<=0)return tr("сбрасывается…");
@@ -20,37 +20,42 @@ function shortReset(ts){
   const minutes=Math.max(0,Math.round((ts*1000-Date.now())/60000));
   return "↻ "+(minutes>=1440?tr("{0}д",[Math.round(minutes/1440)]):minutes>=60?tr("{0}ч",[Math.round(minutes/60)]):tr("{0}м",[minutes]));
 }
-function quotaItem(name,w,used){
+function quotaItem(name,w,used,stale){
   const percent=Number.isFinite(w.percent)?Math.round(Math.max(0,Math.min(100,100-w.percent))):null,plan=plannedRemaining(w,now());
   const item=el("span","quota-item"+(used?" on":""),agentIcon({agent:name}),
     el("span","quota-percent "+quotaTone(percent,plan),percent===null?"—":percent+"%"),el("span","quota-plan",plan===null?"—":plan+"%"),
     el("span","quota-reset",w.resets_at?shortReset(w.resets_at):"↻ —"));
-  item.title=AGENTS[name].label+" · "+tr(w.label||"")+" · "+tr("Остаток")+" / "+tr("По плану к концу текущих суток лимита")+" · "+fmtReset(w.resets_at)+(usageData[name].stale?" · "+tr("⚠ данные устарели"):"");
+  item.title=AGENTS[name].label+" · "+tr(w.label||"")+" · "+tr("Остаток")+" / "+tr("По плану к концу текущих суток лимита")+" · "+fmtReset(w.resets_at)+(stale?" · "+tr("⚠ данные устарели"):"");
   item.setAttribute("role","img");item.setAttribute("aria-label",item.title+": "+item.textContent);
   return item;
 }
-// Under the message field: what is left of every subscription, the one this session spends standing out.
-function sessionStatus(session){
-  const used=QUOTA_OF[agentOf(session)];
-  const items=["claude","codex","antigravity","kimi"].map(name=>[name,primaryQuota(usageData[name])]).filter(([,w])=>w).map(([name,w])=>quotaItem(name,w,name===used));
+function sessionStatus(session){return quotaLine(usageData,QUOTA_OF[agentOf(session)])}
+// `usage` is the answer of the computer the work runs on; `used` the subscription being spent, where there is one.
+function quotaLine(usage,used=""){
+  const items=["claude","codex","antigravity","kimi"].map(name=>[name,primaryQuota(usage?.[name])]).filter(([,w])=>w).map(([name,w])=>quotaItem(name,w,name===used,usage[name].stale));
   if(!items.length)return null;
   const more=el("button","quota-more","…");more.type="button";more.hidden=true;more.title=tr("Все лимиты");more.setAttribute("aria-label",more.title);
-  more.onclick=()=>{quotaOpen=!quotaOpen;fitQuotas()};
+  more.onclick=()=>{
+    const box=more.closest(".composer-status");
+    if(!quotaOpen.delete(box))quotaOpen.add(box);
+    fitQuotas(box);
+  };
   return el("span","session-status",...items,more);
 }
-// A narrow screen keeps the limits that fit in one line and a button for the rest.
-let quotaOpen=false;
-function fitQuotas(){
-  const line=$("send_state").querySelector(".session-status"),more=line?.querySelector(".quota-more");
+// A narrow screen keeps the limits that fit in one line and a button for the rest. `box` is the `.composer-status`
+// around a line: new numbers make the line anew, so it is the box that stays unfolded.
+const quotaOpen=new WeakSet();
+function fitQuotas(box){
+  const line=box.querySelector(".session-status"),more=line?.querySelector(".quota-more");
   if(!more||!line.getClientRects().length)return;  // A hidden line has no widths to go by.
   const items=[...line.querySelectorAll(".quota-item")];
   for(const item of items)item.hidden=false;
-  more.hidden=false;line.classList.toggle("open",quotaOpen);more.setAttribute("aria-expanded",String(quotaOpen));
+  more.hidden=false;line.classList.toggle("open",quotaOpen.has(box));more.setAttribute("aria-expanded",String(quotaOpen.has(box)));
   const gap=parseFloat(getComputedStyle(line).columnGap)||0,widths=items.map(item=>item.offsetWidth);
-  const kept=quotaFit(widths,gap,$("send_state").parentElement.clientWidth,more.offsetWidth,items.findIndex(item=>item.classList.contains("on")));
+  const kept=quotaFit(widths,gap,box.clientWidth,more.offsetWidth,items.findIndex(item=>item.classList.contains("on")));
   more.hidden=kept.length===items.length;
-  if(more.hidden)quotaOpen=false;
-  if(!quotaOpen)items.forEach((item,index)=>{item.hidden=!kept.includes(index)});
+  if(more.hidden)quotaOpen.delete(box);
+  if(!quotaOpen.has(box))items.forEach((item,index)=>{item.hidden=!kept.includes(index)});
 }
 // The speed of a local model, shown under the message field of a session that runs on it.
 function localUsage(profile){

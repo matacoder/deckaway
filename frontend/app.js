@@ -738,7 +738,7 @@ function renderSendState(){
   }else{
     const line=session&&settled?sessionStatus(session):null;
     // The status is live for screen readers; re-rendering identical text every second would be re-announced.
-    if(line){if(shown!==line.outerHTML)d.replaceChildren(line);d.dataset.line=line.outerHTML;fitQuotas()}
+    if(line){if(shown!==line.outerHTML)d.replaceChildren(line);d.dataset.line=line.outerHTML;fitQuotas(d.parentElement)}
     else d.textContent=status?status.text:(isMobile()?tr("Enter ↵ · ↑ отправить"):tr("Enter отправить · ⇧Enter ↵"));
   }
   d.classList.toggle("error",Boolean(status&&status.error));
@@ -918,8 +918,11 @@ async function checkGithubFoot(force){
 async function loadUsage(){if(document.hidden)return;try{usageData=await api("/api/usage");keepShown(deckLocalStorage,selectedDeck,"usage",usageData)}catch(e){}integReady.usage=true;renderInteg()}
 
 // The room changes without the window: the sidebar folds, the project panel docks, the keyboard closes.
-if(window.ResizeObserver)new ResizeObserver(()=>fitQuotas()).observe($("send_state").parentElement);
-else addEventListener("resize",()=>fitQuotas());
+const quotaBoxes=[$("send_state").parentElement,$("ctl_limits")];
+if(window.ResizeObserver){
+  const watch=new ResizeObserver(changed=>changed.forEach(({target})=>fitQuotas(target)));
+  quotaBoxes.forEach(box=>watch.observe(box));
+}else addEventListener("resize",()=>quotaBoxes.forEach(box=>fitQuotas(box)));
 let hubSignature="";
 function renderInteg(){
   renderSendState();

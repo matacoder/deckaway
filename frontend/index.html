@@ -144,10 +144,10 @@ __PANEL_STYLE__</style></head><body>
         <div id="ctl_tabs" class="ctl-tabs"><button type="button" data-tab="work" onclick="ctlTab('work')">Работа</button><button type="button" data-tab="talk" onclick="ctlTab('talk')">Разговор</button></div>
         <div class="ctl-work"><div id="ctl_now"></div><div id="ctl_queue"></div><div id="ctl_past"></div></div>
         <div class="ctl-side"><div id="ctl_talk" class="ctl-talk" tabindex="0" role="log" aria-label="Разговор"></div>
-          <form id="ctl_reply" class="ctl-reply" onsubmit="event.preventDefault();ctlSay()"></form></div>
+          <form id="ctl_reply" class="ctl-reply" onsubmit="event.preventDefault();ctlSay()"></form>
+          <div id="ctl_limits" class="composer-status"></div></div>
       </div>
       <input type="file" id="ctl_files" multiple hidden onchange="ctlChosen(this)" oncancel="choosingImages=false">
-      <div id="ctl_limits" class="ctl-limits"></div>
     </section>
     <section id="board" class="board" aria-label="Пульт">
       <div class="board-tools"><span id="board_summary" class="board-summary" role="status"></span><label class="board-group-pick"><span>Группировать</span><select id="board_group" onchange="setBoardGroup(this.value)"><option value="project">по проектам</option><option value="computer">по компьютерам</option><option value="none">без групп</option></select></label></div>

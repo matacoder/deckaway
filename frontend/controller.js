@@ -9,7 +9,6 @@ const CTL_DOING={card:"открывает карточку в трекере",sa
 const CTL_PREPARE={clone:"Скачать",setup:"Подготовить",trial:"Проверить"};
 const CTL_RUN={running:"идёт",ok:"принято",changes:"вернул на доработку",failed:"не справился",stopped:"остановлено",skipped:"пропущено"};
 const CTL_ENDED={done:"готово, в ветке",cancelled:"отменено",failed:"не вышло"};
-const CTL_LIMIT={plenty:"запас",on_pace:"по плану",over_pace:"быстрее плана",tight:"почти всё",blocked:"исчерпан",unknown:"нет данных"};
 const ctl={on:false,back:"",deck:"",id:null,key:null,projects:[],asked:new Map(),data:null,error:"",timer:null,tab:"work",form:"",open:new Set(),logs:new Map(),signs:new Map(),busy:"",read:false};
 
 /* ---------- pure: tests require these ---------- */
@@ -142,7 +141,7 @@ function openController(key,form=""){
   // Tasks of two computers have the same numbers: nothing opened or read for one is kept for the other.
   if(ctl.key!==key){
     closeViewer();ctl.data=null;ctl.signs.clear();for(const part of ["ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
-    ctl.open.clear();ctl.logs.clear();
+    ctl.open.clear();ctl.logs.clear();quotaOpen.delete($("ctl_limits"));
   }
   ctl.deck=deck;ctl.id=Number(id);ctl.key=key;ctl.back="";ctl.on=true;ctl.form=form;ctl.error="";
   if(!ctlNode(ctlSayField()))$("ctl_reply").replaceChildren(ctlComposer(ctlSayField(),tr("Что изменить?"),true));
@@ -184,13 +183,18 @@ function renderController(){
   $("ctl_error").hidden=!ctl.error;$("ctl_error").textContent=ctl.error;
   if(!data)return;
   const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open];
-  ctlDraw("ctl_limits",[data.standing,data.usage,data.workers],()=>ctlLimits(data));
   ctlDraw("ctl_now",[parts.now,minute,opened,[...ctl.logs.keys()]],()=>parts.now.map(ctlCurrent));
   ctlDraw("ctl_queue",[parts.queue,data.waits,data.settings,data.repos.length,parts.now.length,Math.floor(now()/10)],()=>ctlQueue(parts,data));
   ctlDraw("ctl_past",[parts.past,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[]);
   // Just opened (the other tab, the settings or another page stood here), the conversation begins at its last message.
-  ctlStayLow(()=>{ctlDraw("ctl_talk",[data.messages,data.thinking,data.thinker],()=>ctlTalk(data));ctlSettle()},!ctl.read);
+  ctlStayLow(()=>{ctlDrawLimits(data.usage);ctlDraw("ctl_talk",[data.messages,data.thinking,data.thinker],()=>ctlTalk(data));ctlSettle()},!ctl.read);
   ctl.read=$("ctl_talk").clientHeight>0;
+}
+// The limits of the computer the project lives on, not of the one chosen for the terminals.
+function ctlDrawLimits(usage){
+  const line=quotaLine(usage);
+  ctlDraw("ctl_limits",line?.outerHTML||"",()=>line?[line]:[]);
+  fitQuotas($("ctl_limits"));
 }
 function ctlHeading(text,count){return el("h3","ctl-heading",el("span","",text),...(count?[el("span","board-count",String(count))]:[]))}
 function ctlAgent(agent){return agent&&agent!=="code"?agentIcon({agent}):el("span","ag",svgIcon("terminal"))}
@@ -198,12 +202,6 @@ function ctlName({agent,model}){return ctlModel(agent,model)||tr("Програм
 // Who is at work and on what. The model's own full name is in the hint.
 function ctlDoing(who,...kids){const line=el("p","ctl-doing",ctlAgent(who.agent),...kids);line.title=who.model||"";return line}
 function ctlButton(text,run,cls="ctl-btn"){const b=el("button",cls,text);b.type="button";b.onclick=run;return b}
-function ctlLimits(data){
-  return ["claude","codex","antigravity"].map(agent=>{
-    const w=primaryQuota(data.usage[agent]),left=Number.isFinite(w?.percent)?Math.round(100-w.percent)+"%":"—",able=data.workers.includes(agent),state=able?data.standing[agent]:"blocked";
-    return el("div","ctl-limit "+state,agentIcon({agent}),el("b","",left),el("span","",able?tr(CTL_LIMIT[state]):agent==="codex"?tr("нет песочницы"):tr("не установлен")));
-  });
-}
 function ctlPipeline(task){
   const list=el("ol","ctl-steps");
   for(const {title,state} of ctlPhases(task)){
