@@ -197,6 +197,25 @@ jobs:
           path: tray-smoke.png
           if-no-files-found: ignore
 
+  controller-mac:
+    # What the controller runs on the owner's Mac when DeckAway is its own project.
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Preparation
+        run: bash .deckaway/setup.sh
+      - name: Checks
+        run: bash .deckaway/check.sh
+      - name: Pictures
+        run: DECKAWAY_PAGES=/ bash .deckaway/show.sh || [ "$(ls .deckaway-shots | wc -l)" -ge 2 ]
+
   macos-tray:
     # Both kinds of Mac; GitHub often has no free Apple silicon runner.
     strategy:

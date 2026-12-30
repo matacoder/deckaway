@@ -15,6 +15,12 @@ test('a small task without a screen has no plan and design reviews',()=>{
   const steps=ctlSteps({state:'done',stage:'commit',size:'S',ui:false,runs:[run('build','ok'),run('commit','ok')]}).map(step=>step.stage);
   expect(steps).not.toContain('arch_review');for(const stage of ['design_review','mockup','show','before'])expect(steps).not.toContain(stage);
 });
+test('a project being prepared shows its own three steps',()=>{
+  const phases=task=>ctlPhases({prepare:true,...task}).map(phase=>[phase.phase,phase.state]);
+  expect(phases({state:'running',stage:'setup',runs:[run('clone','ok'),run('setup','running')]})).toEqual([['clone','ok'],['setup','running'],['trial','ahead']]);
+  expect(phases({state:'asks',stage:'clone',runs:[run('clone','failed')]})[0]).toEqual(['clone','asks']);
+  expect(phases({state:'done',stage:'trial',runs:[run('clone','ok'),run('trial','ok')]}).map(([,state])=>state)).toEqual(['ok','ok','ok']);
+});
 test('questions to the owner come before running work',()=>{
   const {now,queue,past}=ctlSplit([{id:1,state:'running'},{id:2,state:'asks'},{id:3,state:'queued'},{id:4,state:'done'}]);
   expect([now,queue,past].map(list=>list.map(t=>t.id))).toEqual([[2,1],[3],[4]]);

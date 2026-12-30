@@ -240,9 +240,11 @@ const test = base.extend({
           return route.fulfill({ contentType: 'text/event-stream', body: app.screenStream });
         case '/api/controllers': return json({ projects: app.controllers.map(c => ({ id: c.id, name: c.name, counts: c.tasks.reduce((n, t) => ({ ...n, [t.state]: (n[t.state] || 0) + 1 }), {}) })) });
         case '/api/controller': return json(app.controllers.find(c => String(c.id) === url.searchParams.get('id')) || { error: 'Запись не найдена' }, app.controllers.length ? 200 : 400);
+        case '/api/github/repos': return json({ repos: [{ full_name: 'me/site', private: true, pushed_at: '2026-12-01T00:00:00Z', description: 'Site' }] });
+        case '/api/controller_offer': return json(app.controllerOffer);
         case '/api/controller_log': return json({ id: 1, steps: ['Read: app.js', 'node test.js'], brief: 'You are the engineer.', errors: '' });
         case '/api/controller_shot': return route.fulfill({ contentType: 'image/png', body: PNG });
-        case '/api/controller_say': case '/api/controller_act': case '/api/controller_project': case '/api/controller_repo':
+        case '/api/controller_say': case '/api/controller_act': case '/api/controller_project': case '/api/controller_repo': case '/api/controller_prepare':
           app.controllerActions.push([url.pathname.slice(16), route.request().postDataJSON()]);return json({ ok: true, id: 1 });
         case '/api/board': app.boardRequests.push(url.search);return json({ sessions: app.sessions.map(({ preview, preview_ansi, ...s }) => ({ ...s, ...(app.board[s.name] || {}) })), digests: false });
         default: return route.fulfill({ status: 404, body: 'Not found' });

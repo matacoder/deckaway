@@ -1,0 +1,9 @@
+{
+  "name": "DeckAway",
+  "note": "The panel itself and its controller",
+  "checks": "bash .deckaway/check.sh",
+  "setup": "bash .deckaway/setup.sh",
+  "show": "bash .deckaway/show.sh",
+  "ship": "bash .deckaway/ship.sh",
+  "memory": "The page is one address: \"/\" in \"pages\". Shapes of the server's answers: tests/frontend/fixtures.js and tests/frontend/controller.spec.js.\nIn the sample file \"/_storage\" is the browser's memory ({\"cc.board.controller\": 1} opens project 1) and \"/_clicks\" the selectors to press before the picture.\npanel/index.html is built: python3 scripts/build-panel.py. New strings go into all 16 locales. Commit messages are plain English, one author, no trailers."
+}

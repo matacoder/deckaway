@@ -37,7 +37,7 @@ def given(task):
     built = data.get('reports', {}).get('build', {})
     return {'DECKAWAY_TASK': str(task['id']), 'DECKAWAY_TITLE': task['title'], 'DECKAWAY_BODY': task['body'], 'DECKAWAY_CARD': data.get('number') or card_number(data),
             'DECKAWAY_BRANCH': branch(task['id']), 'DECKAWAY_PAGES': '\n'.join(data.get('pages', [])), 'DECKAWAY_SHOTS': SHOTS, 'DECKAWAY_SAMPLES': (data.get('shots', {}).get('samples') or [''])[0],
-            'DECKAWAY_RESULT': str(built.get('summary') or '')[:4000]}
+            'DECKAWAY_RESULT': str(built.get('summary') or '')[:4000], **({'DECKAWAY_GIT': data['git'], 'DECKAWAY_FOLDER': data.get('folder', '')} if data.get('git') else {})}
 
 
 def commit_message(task):

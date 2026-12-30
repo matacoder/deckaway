@@ -2,6 +2,12 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.1.0
+
+- **A project from GitHub with one button.** New project lists the repositories of your GitHub account. Pick one: the panel downloads it (or finds the copy already in the projects folder), prepares it and tries its checks on a clean copy, then says that it is ready or what failed, with "Try again". What you ask for meanwhile waits until then.
+- **A repository can describe itself** in `.deckaway/project.json`: name, note, check command, memory, and the commands for preparation, pictures, the tracker, commit and rollout. The page shows them before anything runs, and later changes of the file are not taken over by themselves.
+- A repository's settings have a preparation command. DeckAway carries its own project file, so it can be improved by its own controller.
+
 ## 3.0.0
 
 - **Projects with a controller.** A project in the sidebar has one or more repositories of this computer and one conversation: write what should change, and the controller creates the task, notifies you and starts by itself. Each task goes through the user's journey, a plan and its review, the code, the project's own checks, and reviews of the code, the design and the finished journey, by Claude Code, Codex or Antigravity according to their limits; the reviewer is another vendor than the author when one is available. Notes send the work back, three rounds at most, then you are asked. The result is a commit on a branch of its own (`deckaway/task-N`): nothing is merged, pushed or deployed.

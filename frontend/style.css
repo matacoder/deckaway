@@ -1463,6 +1463,10 @@ body.ctl-on .tab.on{background:none}body.ctl-on .tab.on::before{display:none}
 .ctl-send{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:var(--r-sm);color:var(--on-acc);background:var(--acc-strong)}
 .ctl-form{display:flex;flex-direction:column;gap:16px;width:100%;max-width:560px;flex:1;min-height:0;overflow:auto;padding:4px 2px 16px}
 .ctl-field{display:flex;flex-direction:column;gap:4px;min-width:0;color:var(--fg2)}
+.ctl-pick{height:220px;overflow-y:auto;border:1px solid var(--bd);border-radius:var(--r-sm);padding:4px}.ctl-pick p{margin:8px}.ctl-pick svg{width:12px;height:12px;flex:none;color:var(--dim)}
+.ctl-offer{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px;border-radius:var(--r-sm);background:var(--side);overflow-wrap:anywhere}.ctl-offer p{margin:0}
+.ctl-offer-do{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:4px}.ctl-commands{margin:4px 0;width:100%}.ctl-commands dt{margin-top:6px}.ctl-commands dd{margin:0;font:12px/1.5 var(--mono);overflow-wrap:anywhere}
+.ctl-tail{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow-y:auto}
 .ctl-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
 .ctl-check{display:flex;align-items:center;gap:8px}
 .ctl-repo{padding:0 12px;border:1px solid var(--bd);border-radius:var(--r-sm)}.ctl-repo[open]{padding-bottom:12px}.ctl-repo .ctl-field+.ctl-field{margin-top:12px}

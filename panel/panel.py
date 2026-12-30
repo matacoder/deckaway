@@ -4158,6 +4158,7 @@ ACTIONS.update(file_save=action_file_save, file_mkdir=action_file_mkdir, open_fo
                vault_set=lambda d: vault_service().set(d.get('name'), d.get('value')),
                controller_project=lambda d: controller_service().save_project(d),
                controller_repo=lambda d: controller_service().add_repo(d),
+               controller_prepare=lambda d: controller_service().prepare(d, project_directory.get()),
                controller_say=lambda d: controller_service().say(d),
                controller_act=lambda d: controller_service().act(d),
                vault_remove=lambda d: vault_service().remove(d.get('name')),
@@ -4807,7 +4808,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"names": vault_service().names()})
             except (ValueError, OSError):
                 return self.send_json(400, {"error": "Не удалось прочитать секреты"})
-        if parsed.path in ("/api/controllers", "/api/controller", "/api/controller_log", "/api/controller_shot"):
+        if parsed.path in ("/api/controllers", "/api/controller", "/api/controller_offer", "/api/controller_log", "/api/controller_shot"):
             return self.controller_request(parsed.path, parse_qs(parsed.query))
         if parsed.path == "/api/decisions":
             try:
@@ -5179,6 +5180,9 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if route == "/api/controllers":
                 return self.send_json(200, service.overview())
+            if route == "/api/controller_offer":
+                from integrations import controller_prepare
+                return self.send_json(200, controller_prepare.offer(gh, project_directory.get(), query.get("repo", [""])[0]))
             identity = int(query.get("id", [""])[0])
             if route == "/api/controller":
                 return self.send_json(200, service.payload(identity))
@@ -5187,6 +5191,8 @@ class Handler(BaseHTTPRequestHandler):
             data = service.shot(identity, int(query.get("n", ["0"])[0]))
         except ValueError as error:
             return self.send_json(400, {"error": "Запись не найдена" if str(error).startswith("invalid literal") else str(error)})
+        except subprocess.TimeoutExpired:
+            return self.send_json(502, {"error": "GitHub не ответил, попробуйте ещё раз"})
         except (OSError, sqlite3.Error) as error:
             return self.send_json(500, {"error": f"Не удалось прочитать контроллер: {type(error).__name__}"})
         self.send_response(200)

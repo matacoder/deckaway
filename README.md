@@ -37,6 +37,7 @@ One command on a Linux server. [macOS, Windows, Docker, SteamOS](#install-anywhe
 
 - **Agents:** Claude Code, Codex, Antigravity CLI, Kimi Code, Cursor, GitHub Copilot, OpenCode, Qwen Code or a plain terminal, one per tab, grouped by project.
 - **Projects:** write what should change, and a controller plans it, gives each step to Claude, Codex or Antigravity by their limits, draws a mockup before the code and shows the screen before and after, has code, design and the user's journey reviewed, and leaves a commit on its own branch, with the whole history to open.
+- **A project from GitHub:** pick a repository of your account; the panel downloads it, prepares it and tries its checks. A repository can bring its commands in `.deckaway/project.json` (see this repository's own).
 - **Board:** every agent on every computer at a glance, as tiles by project or computer: what each is doing, questions answered in place, a short reply without opening the session, or "no reply needed" for work that only has to be seen.
 - **Models:** your subscriptions, any Anthropic-compatible service, or local models from LM Studio with no quota.
 - **Questions from agents in one place:** decisions an agent needs from you during a duty run or a long task wait in the side panel (one session or every session of a computer) instead of scrolling away in the chat; answer by tapping, typing or dictating, from any device, one by one or all at once.

@@ -69,9 +69,24 @@ test('a new project asks for a name and a folder', async ({ app, page }) => {
   await app.open({ width: 1280, height: 860 });
   await page.locator('#controllers .row-add').click();
   await page.locator('#ctl_form').getByLabel('Название').fill('Падел');
-  await page.locator('#ctl_form').getByLabel('Папка репозитория').fill('~/projects/club-site');
+  await page.locator('#ctl_form').getByLabel('Или папка на этом компьютере').fill('~/projects/club-site');
   await page.locator('#ctl_form .pri').click();
   await expect.poll(() => app.controllerActions.map(([action]) => action)).toEqual(['project', 'repo']);
+});
+
+test('a repository from GitHub shows its commands and is prepared with one button', async ({ app, page }) => {
+  app.controllerOffer = { repo: 'me/site', folder: '/home/test/projects/site', there: false, described: true, name: 'Сайт', note: '', checks: 'npm test', memory: '', settings: { trees: [], base: 'origin/main', show: '', card: '', note: '', commit: '', ship: 'just ship', setup: 'npm ci' } };
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController(null));
+  await page.locator('.ctl-pick .repo').first().click();
+  await expect(page.locator('.ctl-offer')).toContainText('/home/test/projects/site');
+  await expect(page.locator('.ctl-commands')).toContainText('just ship');
+  await page.locator('#ctl_form').getByLabel('Команда проверки').fill('npm run check');
+  await expect(page.locator('.ctl-commands')).toContainText('npm run check');
+  expect(app.controllerActions).toEqual([]);
+  await page.locator('.ctl-offer .pri').click();
+  await expect.poll(() => app.controllerActions[0]).toEqual(['prepare', expect.objectContaining({ git: 'me/site', name: 'Сайт', settings: expect.objectContaining({ checks: 'npm run check' }), repo: expect.objectContaining({ setup: 'npm ci', ship: 'just ship' }) })]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
 test('a repository keeps its fixed trees and its own commands', async ({ app, page }) => {
@@ -84,5 +99,5 @@ test('a repository keeps its fixed trees and its own commands', async ({ app, pa
   await page.locator('.ctl-repo textarea').fill('.claude/worktrees/w1\n.claude/worktrees/w2\n');
   await page.locator('.ctl-repo').getByLabel('Команда снимков').fill('just shots');
   await page.locator('#ctl_form > .pri').click();
-  await expect.poll(() => app.controllerActions.find(([action]) => action === 'repo')).toEqual(['repo', { id: 1, settings: { trees: ['.claude/worktrees/w1', '.claude/worktrees/w2'], base: 'origin/main', show: 'just shots', card: '', note: '', commit: '', ship: '' } }]);
+  await expect.poll(() => app.controllerActions.find(([action]) => action === 'repo')).toEqual(['repo', { id: 1, settings: { trees: ['.claude/worktrees/w1', '.claude/worktrees/w2'], base: 'origin/main', show: 'just shots', card: '', note: '', commit: '', ship: '', setup: '' } }]);
 });

@@ -14,6 +14,7 @@ import threading
 import time
 
 from . import controller_agents as agents, controller_briefs as briefs, controller_places as places, controller_shots as shots
+from .controller_prepare import STEPS, Prepare
 from .controller_rules import branch, checked, clean, commit_message, following, given, notes_of, pages_of
 from .controller_runs import Runs, git
 from .controller_store import Store
@@ -29,7 +30,7 @@ CROWDED = 60  # Seconds before a busy pool of trees is looked at again.
 OPEN = ('queued', 'running', 'asks')
 
 
-class Controller(View):
+class Controller(View, Prepare):
     def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time):
         self.store, self.runs = Store(Path(directory) / 'controllers.sqlite3', clock), Runs(Path(directory) / 'controller', tmux)
         self.usage, self.language, self.tr, self.clock = usage, language, tr, clock
@@ -67,6 +68,8 @@ class Controller(View):
 
     # When a task starts.
     def due(self, project):
+        if self.preparing(project):
+            return None
         settings, now = self.store.settings(project), self.clock()
         queue = self.store.rows("SELECT * FROM tasks WHERE project=? AND state='queued' AND start_after<=? ORDER BY id", project['id'], now)
         forced = next((task for task in queue if task['data'].get('force')), None)
@@ -75,6 +78,8 @@ class Controller(View):
     def waits(self, project, settings, now):
         """Why nothing new starts now, '' when it may."""
         start, end = settings['hours']
+        if self.preparing(project):
+            return 'prepare'
         if settings['paused']:
             return 'paused'
         if not start <= time.localtime(now).tm_hour < end:
@@ -102,8 +107,13 @@ class Controller(View):
     # One stage.
     def launch(self, project, task):
         stage, data = task['stage'], task['data']
-        settings, repo = self.store.settings(project), self.store.one('repos', task['repo'])
-        if stage in COMMANDS:
+        settings, repo, tree = self.store.settings(project), self.store.one('repos', task['repo']), data.get('tree')
+        if stage in STEPS:
+            line, tree = self.prepare_step(project, task)
+            if not line:
+                return self.next_step(project, task)
+            agent, chosen, argv, text = 'code', '', ['sh', '-c', line], ''
+        elif stage in COMMANDS:
             line = {'checks': settings['checks'], 'before': repo['settings']['show'], 'commit': repo['settings']['commit'] or places.COMMIT}.get(stage) or repo['settings'].get(stage)
             if not line:
                 return self.skip(project, task)
@@ -118,7 +128,7 @@ class Controller(View):
         run = self.store.add('runs', task=task['id'], stage=stage, round=data.get('round', 1), agent=agent, model=chosen, state='running',
                              started=self.clock(), report={})
         self.store.update('tasks', task['id'], data={**data, 'run': run})
-        self.runs.start(run, argv, data['tree'], text, agents.FOLDERS, {**given(task), **({} if agent == 'code' else agents.NO_PUSH)})
+        self.runs.start(run, argv, tree, text, agents.FOLDERS, {**given(task), **({} if agent == 'code' else agents.NO_PUSH)})
 
     def skip(self, project, task):
         """A step the project has no command for: the history says so where its absence matters."""
@@ -156,6 +166,8 @@ class Controller(View):
 
     def finish(self, project, task, run, code):
         stage, output = run['stage'], self.runs.text(run['id'], 'out')
+        if stage in STEPS:
+            return self.prepared(project, task, run, code, output)
         if code == OWNER and stage in ('checks', 'show', 'commit'):
             words = (output + self.runs.text(run['id'], 'err')).strip()[-1000:]
             self.store.update('runs', run['id'], state='failed', finished=self.clock(), report={'summary': (words.splitlines() or [''])[-1][:300]})
@@ -298,7 +310,7 @@ class Controller(View):
     def ship(self, task):
         """The rollout: only on the owner's word, by the project's own command, from the task's branch."""
         repo = self.store.one('repos', task['repo'])
-        if not repo['settings'].get('ship') or task['data'].get('shipped'):
+        if not repo['settings'].get('ship') or task['data'].get('shipped') or task['data'].get('prepare'):
             raise ValueError('Состояние задачи уже изменилось')
         place = places.reopen(repo, self.runs.tree(task['id']), branch(task['id']), self.held(), self.runs.terminals())
         if place is None:
@@ -388,6 +400,8 @@ class Controller(View):
                 if task['data'].get('tree'):
                     places.park(self.store.one('repos', task['repo']), task['data']['tree'], task['data']['base'], task['id'])
                 self.store.say(task['project'], 'event', self.tr('Отменено: {0}').replace('{0}', task['title']), task['id'])
+            elif what == 'again':
+                self.prepare_again(task)
             elif what == 'go' and task['state'] == 'queued':
                 self.store.update('tasks', task['id'], start_after=self.clock(), data={**task['data'], 'force': True})
             elif what == 'ship' and task['state'] == 'done':

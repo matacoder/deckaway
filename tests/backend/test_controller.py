@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from integrations import controller_agents as agents  # noqa: E402
-from integrations import controller_places as places, controller_shots as shots  # noqa: E402
+from integrations import controller_places as places, controller_prepare as prepare, controller_shots as shots  # noqa: E402
 from integrations.controller import Controller, checked  # noqa: E402
 
 NOON = time.mktime((2026, 12, 1, 12, 0, 0, 0, 0, -1))
@@ -221,6 +221,96 @@ class PushTest(ControllerCase):
         self.turn()
         self.assertIn('GIT_CONFIG_COUNT', given['build'])
         self.assertNotIn('GIT_CONFIG_COUNT', given['commit'])
+
+
+class PrepareTest(ControllerCase):
+    def setUp(self):
+        super().setUp()
+        self.home = self.root / 'dev'
+        self.told = lambda: [row['text'] for row in self.control.store.rows("SELECT text FROM messages ORDER BY id")]
+        # `git clone https://github.com/...` is answered by the local repository.
+        rewrite = patch.dict(os.environ, {'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': f'url.{self.repo}.insteadOf', 'GIT_CONFIG_VALUE_0': 'https://github.com/me/Site.git'})
+        rewrite.start()
+        self.addCleanup(rewrite.stop)
+
+    def ready(self, **more):
+        made = self.control.prepare({'git': 'me/Site', 'name': 'Site', 'settings': {'checks': more.pop('checks', 'test -e made')}, 'repo': {'base': 'origin/main', 'setup': 'touch made', **more}}, self.home)
+        return made['id'], self.control.store.rows('SELECT * FROM tasks WHERE project=?', made['id'])[0]['id']
+
+    def test_a_repository_is_cloned_prepared_and_checked_on_a_clean_copy(self):
+        (self.repo / '.gitignore').write_text('made\n')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'ignore')
+        project, task = self.ready(ship='true')
+        self.assertEqual(self.control.payload(project)['waits'], 'prepare')
+        self.turn(10)
+        self.assertEqual((self.state(task)['state'], self.names()), ('done', ['clone', 'setup', 'trial']))
+        self.assertTrue((self.home / 'Site/a.txt').is_file())
+        self.assertFalse((self.home / 'Site/made').exists())
+        self.assertFalse(self.control.runs.tree(task).exists())
+        self.assertNotIn('deckaway/', self.git('branch', '--list', at=self.home / 'Site'))
+        shown = self.control.payload(project)['tasks'][0]
+        self.assertEqual((shown['prepare'], shown['ships'], shown['branch']), (True, False, ''))
+        with self.assertRaises(ValueError):
+            self.control.act({'id': task, 'do': 'ship'})
+        self.assertIn('Проект готов', self.told()[-1])
+
+    def test_failed_checks_ask_the_owner_and_try_again_with_the_preparation(self):
+        _, task = self.ready(checks='echo "no node here"; exit 1')
+        self.turn(10)
+        self.assertEqual((self.state(task)['state'], self.state(task)['stage']), ('asks', 'setup'))
+        self.assertIn('no node here', self.state(task)['data']['question'])
+        self.control.save_project({'id': self.state(task)['project'], 'settings': {'checks': 'true'}})
+        self.control.act({'id': task, 'do': 'answer', 'text': 'again'})
+        self.turn(10)
+        self.assertEqual(self.names(), ['clone', 'setup', 'trial', 'setup', 'trial'])
+
+    def test_a_clone_that_fails_can_be_cancelled_and_begun_again(self):
+        with patch.dict(os.environ, {'GIT_CONFIG_KEY_0': 'url./nowhere.insteadOf'}):
+            project, task = self.ready()
+            self.turn(5)
+        self.assertEqual((self.state(task)['state'], self.state(task)['stage']), ('asks', 'clone'))
+        (self.home / 'mine.txt').write_text('stays')
+        self.control.act({'id': task, 'do': 'stop'})
+        self.assertEqual((self.home / 'mine.txt').read_text(), 'stays')
+        self.control.act({'id': task, 'do': 'again'})
+        self.turn(10)
+        self.assertTrue((self.home / 'Site/a.txt').is_file())
+
+    def test_nothing_else_begins_before_the_project_is_ready(self):
+        project, task = self.ready(checks='exit 1')
+        repo = self.control.store.rows('SELECT id FROM repos WHERE project=?', project)[0]['id']
+        wish = self.control.add_task(project, repo, 'Now', now=True)
+        self.turn(10)
+        self.assertEqual(self.state(wish)['state'], 'queued')
+
+    def test_a_clone_already_here_is_found_and_a_foreign_folder_is_left_alone(self):
+        for name, url in (('other-name', 'git@github.com:Me/Site.git'), ('Tool', 'https://github.com/someone/Tool')):
+            self.git('init', '-q', str(self.home / name), at=self.root)
+            self.git('remote', 'add', 'origin', url, at=self.home / name)
+        self.assertEqual(prepare.place(self.home, 'me/Site'), (self.home / 'other-name', True))
+        self.assertEqual(prepare.place(self.home, 'me/Tool'), (self.home / 'me-Tool', False))
+        (self.home / 'me-Tool').mkdir()
+        with self.assertRaises(ValueError):
+            prepare.place(self.home, 'me/Tool')
+
+    def test_the_page_is_offered_what_the_repository_says_about_itself(self):
+        said = {'name': 'Site', 'checks': 'npm test', 'show': 'just shots', 'memory': 5, 'odd': 1}
+        def gh(*arguments):
+            return subprocess.CompletedProcess(arguments, 0, 'main\n' if '--jq' in arguments else json.dumps(said), '')
+        shown = prepare.offer(gh, self.home, 'me/Site')
+        self.assertEqual((shown['checks'], shown['memory'], shown['there'], shown['described']), ('npm test', '', False, True))
+        self.assertEqual((shown['settings']['base'], shown['settings']['show'], shown['settings']['ship']), ('origin/main', 'just shots', ''))
+        none = prepare.offer(lambda *a: subprocess.CompletedProcess(a, 0, 'dev\n', '') if '--jq' in a else subprocess.CompletedProcess(a, 1, '', 'HTTP 404'), self.home, 'me/Site')
+        self.assertEqual((none['described'], none['name'], none['settings']['base']), (False, 'Site', 'origin/dev'))
+        for wrong in ('Site', '../x', 'me/..', '-u/x', 'me/x y', None):
+            with self.assertRaises(ValueError):
+                prepare.slug(wrong)
+
+    def test_deckaway_describes_itself(self):
+        texts, settings = prepare.described((Path(__file__).resolve().parents[2] / '.deckaway/project.json').read_text())
+        for command in (texts['checks'], settings['setup'], settings['show'], settings['ship']):
+            self.assertTrue((Path(__file__).resolve().parents[2] / command.split()[1]).is_file())
 
 
 class PoolTest(ControllerCase):

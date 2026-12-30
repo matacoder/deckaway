@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # What the controller runs after every change of DeckAway; the browser tests and other systems are left to CI.
 set -euo pipefail
+. .deckaway/python.sh
 [ -d node_modules/jest ] || npm ci --silent --no-audit --no-fund >/dev/null 2>&1 || { echo "npm ci failed"; exit 78; }
 python3 scripts/build-panel.py --check
 units=$(mktemp -d)
