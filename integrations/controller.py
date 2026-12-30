@@ -7,13 +7,13 @@ This is a program: clocks, limits, order, permissions and retries are here, and 
 """
 import os
 from pathlib import Path
-import re
 import subprocess
 import tempfile
 import threading
 import time
 
 from . import controller_agents as agents, controller_briefs as briefs, controller_places as places, controller_shots as shots
+from .controller_files import Files, folders, worded
 from .controller_prepare import STEPS, Prepare
 from .controller_rules import branch, checked, clean, commit_message, following, given, notes_of, pages_of
 from .controller_runs import Runs, git
@@ -32,7 +32,7 @@ CROWDED = 60  # Seconds before a busy pool of trees is looked at again.
 OPEN = ('queued', 'running', 'asks')
 
 
-class Controller(View, Prepare):
+class Controller(View, Prepare, Files):
     def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time):
         self.store, self.runs = Store(Path(directory) / 'controllers.sqlite3', clock), Runs(Path(directory) / 'controller', tmux)
         self.usage, self.language, self.tr, self.clock = usage, language, tr, clock
@@ -124,8 +124,8 @@ class Controller(View, Prepare):
             if agent is None:
                 return self.ask(task, self.tr('Ни один агент сейчас не может взять этот шаг: лимиты исчерпаны или агенты не отвечают. Попробовать ещё раз?'))
             chosen, pictures = agents.model(agent, stage), self.runs.shots(task['id'], 'x').parent
-            pictures = pictures if stage in SEEING and pictures.is_dir() else None
-            argv, text = agents.command(agent, stage, chosen, data['tree'], pictures), agents.stdin_text(agent, self.brief(stage, task, repo, settings))
+            seen = [*([str(pictures)] if stage in SEEING and pictures.is_dir() else []), *folders(self.paths(data))]
+            argv, text = agents.command(agent, stage, chosen, data['tree'], seen), agents.stdin_text(agent, self.brief(stage, task, repo, settings))
         run = self.store.add('runs', task=task['id'], stage=stage, round=data.get('round', 1), agent=agent, model=chosen, state='running',
                              started=self.clock(), report={})
         self.store.update('tasks', task['id'], data={**data, 'run': run})
@@ -150,7 +150,7 @@ class Controller(View, Prepare):
         reports = {name: value for name, value in data.get('reports', {}).items() if name != stage and name not in REVIEWS}
         return briefs.brief(stage, task, repo, settings['memory'], self.language, reports,
                             notes=data.get('notes', ()) if stage in ('architecture', 'samples', 'build') else (), diff=diff,
-                            shots=data.get('shots', {}) if stage in SEEING else {}, answers=data.get('answers', ()), card=data.get('card', ''))
+                            shots=data.get('shots', {}) if stage in SEEING else {}, answers=data.get('answers', ()), card=data.get('card', ''), files=self.paths(data))
 
     def follow(self, project, task):
         run = task['data'].get('run')
@@ -405,7 +405,7 @@ class Controller(View, Prepare):
             raise ValueError('Этот репозиторий уже в проекте')
         return {'id': self.store.add('repos', project=project['id'], name=Path(path).name, deck=deck, path=path, note=str(d.get('note') or '')[:300], settings=places.checked(d.get('settings') or {}))}
 
-    def add_task(self, project, repo, title, body='', card='', now=False):
+    def add_task(self, project, repo, title, body='', card='', now=False, files=()):
         """The owner hears of it and can say no. `now`: the owner's own wish, begun at once whatever the hour and the pace;
         anything else waits `hold` seconds and its turn."""
         repo = self.store.one('repos', repo)
@@ -413,7 +413,7 @@ class Controller(View, Prepare):
             raise ValueError('Задачи пока выполняются только на этом компьютере')
         hold = 0 if now else self.store.settings(self.store.one('projects', project))['hold']
         task = self.store.add('tasks', project=project, repo=repo['id'], title=clean(title, 200, 'Задача'), body=str(body)[:8000], state='queued',
-                              stage='journey', start_after=self.clock() + hold, created=self.clock(), data={**({'number': card} if card else {}), **({'force': True} if now else {})})
+                              stage='journey', start_after=self.clock() + hold, created=self.clock(), data={**({'number': card} if card else {}), **({'force': True} if now else {}), **({'files': list(files)} if files else {})})
         self.tell(self.store.one('tasks', task), self.tr('Беру в работу: {0}' if now else 'В очереди: {0}').replace('{0}', title), can_stop=True)
         return task
 
@@ -437,7 +437,8 @@ class Controller(View, Prepare):
             elif what == 'ship' and task['state'] == 'done':
                 self.ship(task)
             elif what == 'answer' and task['state'] == 'asks':
-                self.answered(task, clean(d.get('text'), 4000, 'Ответ'))
+                files = self.received(task['project'], d.get('attachments'))
+                self.answered(task, worded(d.get('text'), 4000, 'Ответ', files), files)
             else:
                 raise ValueError('Состояние задачи уже изменилось')
         return {'ok': True}
@@ -453,21 +454,24 @@ class Controller(View, Prepare):
         with self.lock:
             self.store.update('tasks', task, notices=[*self.store.one('tasks', task)['notices'], message][-10:])
 
-    def answered(self, task, text):
-        data = {**task['data'], 'answers': [*task['data'].get('answers', []), {'question': task['data'].get('question', ''), 'answer': text}],
-                'question': '', 'tried': [], 'fails': 0, 'run': None}
+    def answered(self, task, text, files=()):
+        message = self.say_with(task['project'], text, list(files), task['id'])
+        answer = {'question': task['data'].get('question', ''), 'answer': text, **({'files': [file['name'] for file in files]} if files else {})}
+        data = {**task['data'], 'answers': [*task['data'].get('answers', []), answer], 'question': '', 'tried': [], 'fails': 0, 'run': None,
+                'files': [*task['data'].get('files', []), *({'name': file['name'], 'file': f"{message}/{file['file']}"} for file in files)]}
         if data.get('round', 1) >= ROUNDS:
             data['round'] = data['round'] + 1 - ROUNDS  # Another set of rounds; the history keeps every run.
-        self.store.say(task['project'], 'owner', text, task['id'])
         self.store.update('tasks', task['id'], data=data)
         # Never begun: it goes back to the queue, where its tree is made.
         self.store.move(task['id'], ('asks',), 'running' if data.get('base') else 'queued')
 
     def say(self, d):
-        project, text = self.store.one('projects', d.get('project')), clean(d.get('text'), 8000, 'Сообщение')
+        project = self.store.one('projects', d.get('project'))
+        files = self.received(project['id'], d.get('attachments'))
+        text = worded(d.get('text'), 8000, 'Сообщение', files)
         if not any(not repo['deck'] for repo in self.store.rows('SELECT deck FROM repos WHERE project=?', project['id'])):
             raise ValueError('Сначала добавьте репозиторий в проект')
-        self.store.say(project['id'], 'owner', text)
+        self.say_with(project['id'], text, files)
         with self.lock:
             busy = project['id'] in self.thinking
             self.thinking.add(project['id'])
@@ -496,17 +500,9 @@ class Controller(View, Prepare):
         states = agents.standing(self.usage(), self.clock())
         prompt = briefs.talk(project, repos, tasks, messages, self.store.settings(project)['memory'], self.language, states)
         report = self.quick(prompt, states)
-        here = {repo['name']: repo['id'] for repo in repos if not repo['deck']}
         if isinstance(report.get('reply'), str) and report['reply'].strip():
             self.store.say(project['id'], 'controller', report['reply'].strip()[:4000])
-        for item in (report.get('tasks') or [])[:10]:
-            if isinstance(item, dict) and str(item.get('title') or '').strip():
-                repo = here.get(item.get('repo')) or (next(iter(here.values())) if len(here) == 1 else None)
-                if repo is None:
-                    self.store.say(project['id'], 'controller', self.tr('Не понял, в каком репозитории делать: {0}').replace('{0}', str(item['title'])[:200]))
-                    continue
-                self.add_task(project['id'], repo, str(item['title'])[:200], item.get('body') or '', ''.join(re.findall(r'\d', str(item.get('card') or '')))[:12],
-                              now=item.get('queue') is not True)
+        self.begin_tasks(project, repos, messages, report.get('tasks') or [])
 
     def quick(self, prompt, states):
         """A light model without tools, in an empty folder; the next vendor when one does not answer."""

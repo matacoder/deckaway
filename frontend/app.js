@@ -619,9 +619,11 @@ function renderAttachments(){
 }
 // XHR instead of fetch: large phone videos take minutes and need visible progress.
 // The file goes as a raw body: a phone never holds a base64 copy of a large video in memory.
-function uploadRequest(path,contentType,payload,progress){
+// `started` is given a way to stop it.
+function uploadRequest(address,contentType,payload,progress,started=()=>{}){
   return new Promise((resolve,reject)=>{
-    const xhr=new XMLHttpRequest();xhr.open("POST",activePath(path));xhr.setRequestHeader("Content-Type",contentType);
+    const xhr=new XMLHttpRequest();xhr.open("POST",address);xhr.setRequestHeader("Content-Type",contentType);
+    started(()=>xhr.abort());xhr.onabort=()=>reject(new Error("stopped"));
     xhr.upload.onprogress=e=>{if(e.lengthComputable)progress(Math.round(e.loaded/e.total*100))};
     xhr.onerror=()=>reject(new Error(tr("Не удалось загрузить файл: нет соединения")));
     xhr.onload=()=>{
@@ -644,11 +646,11 @@ async function uploadBody(file){
 async function uploadFile(name,file,image,progress){
   const query="?name="+encodeURIComponent(name)+"&filename="+encodeURIComponent(file.name||"file");
   image=await uploadBody(image);
-  try{return await uploadRequest("/api/upload_raw"+query,"application/octet-stream",image,progress)}
+  try{return await uploadRequest(activePath("/api/upload_raw"+query),"application/octet-stream",image,progress)}
   catch(error){
     if(error.status!==404)throw error;
     // A connected DeckAway older than 1.9 only knows the JSON upload.
-    return uploadRequest("/api/upload","application/json",JSON.stringify({name,data:await readImageData(image),filename:file.name||"file"}),progress);
+    return uploadRequest(activePath("/api/upload"),"application/json",JSON.stringify({name,data:await readImageData(image),filename:file.name||"file"}),progress);
   }
 }
 function chooseImages(){
@@ -1109,7 +1111,7 @@ if([...$("n_source").options].some(o=>o.value===old))$("n_source").value=old;els
   renderNewAgentReadiness();
 }
 function saveLanguage(){
-  if(sending||uploading||choosingImages){toast(tr("Дождитесь окончания отправки или загрузки"));return}
+  if(sending||uploading||choosingImages||ctlBusy()){toast(tr("Дождитесь окончания отправки или загрузки"));return}
   try{stashDrafts()}catch(e){toast(tr("Не удалось сохранить черновик. Очистите поле перед обновлением."));return}
   document.cookie="cc_lang="+encodeURIComponent($("ui_language").value)+"; Path=/; Max-Age=31536000; SameSite=Lax"+(location.protocol==="https:"?"; Secure":"");
   location.reload();
@@ -1135,7 +1137,7 @@ async function loadVersion(){
 }
 async function startPanelUpdate(){
   if(panelUpdating||!panelVersion||!panelVersion.can_update)return;
-  if(sending||uploading||choosingImages){toast(tr("Дождитесь окончания отправки или загрузки"));return}
+  if(sending||uploading||choosingImages||ctlBusy()){toast(tr("Дождитесь окончания отправки или загрузки"));return}
   sheet(false);
   renderVersion({...panelVersion,job:{phase:"checking",message:tr("Запускаю обновление…")}});
   try{
@@ -1301,14 +1303,14 @@ function stashDrafts(){
 }
 function refreshInterface(){
   if(filesDirty()){toast(tr("Сохраните или закройте файл: он открыт на этом компьютере"));return}
-  if(sending||uploading||choosingImages){toast(tr("Дождитесь окончания отправки или загрузки"));return}
+  if(sending||uploading||choosingImages||ctlBusy()){toast(tr("Дождитесь окончания отправки или загрузки"));return}
   try{stashDrafts()}catch(e){
     if($("msg").value||attachmentsFor(active).length){toast(tr("Не удалось сохранить черновик. Очистите поле перед обновлением."));return}
   }
   location.reload();
 }
 function canAutoRefresh(){
-  return !document.hidden&&!panelUpdating&&!sending&&!uploading&&!choosingImages&&!filesDirty()&&!Array.from(imageAttachments.values()).some(images=>images.length)&&!Array.from(messageDrafts.values()).some(Boolean)&&!$("msg").value&&!document.querySelector("dialog[open]:not(.docked)")&&
+  return !document.hidden&&!panelUpdating&&!sending&&!uploading&&!choosingImages&&!ctlHeld()&&!filesDirty()&&!Array.from(imageAttachments.values()).some(images=>images.length)&&!Array.from(messageDrafts.values()).some(Boolean)&&!$("msg").value&&!document.querySelector("dialog[open]:not(.docked)")&&
     !$("sheet").classList.contains("on")&&!document.body.classList.contains("drawer")&&
     (!cur()||(curMode()==="screen"&&$("pre").scrollTop+$("pre").clientHeight>=$("pre").scrollHeight-40))&&
     !String(window.getSelection())&&
@@ -1412,7 +1414,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden){loadInbox
 // Last: everything above is declared. What this browser showed before is on screen before the first answer.
 applyTheme();showRemembered();showRememberedDecks();renderTabs();show();renderInteg();
 if(boardStored("on",false)===true)setBoard(true);
-ctl.back=String(boardStored("controller",null)??"");loadControllers();  // 3.1 kept a number.
+ctlRestoreDrafts();ctl.back=String(boardStored("controller",null)??"");loadControllers();  // 3.1 kept a number.
 setInterval(()=>{if(!document.hidden)loadControllers()},15000);
 addEventListener("pagehide",keepScreens);watchRichPaste();watchScreenCopy();watchQuotes();watchVoice();
 // A row that appears above or below the screen (summary, context, a question) makes it shorter: text that

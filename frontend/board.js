@@ -119,7 +119,7 @@ function dropAttention(deck,name){if((deck||"")===selectedDeck)attention.delete(
 /* ---------- view ---------- */
 const TAIL_SHOWN={m:6,l:12};
 function setBoard(on){
-  if(on)closeController();
+  if(on){leaveVoice();closeController()}
   board.on=on;document.body.classList.toggle("board-on",on);boardStore("on",on);
   $("b_board").setAttribute("aria-pressed",String(on));
   clearInterval(board.timer);board.timer=null;

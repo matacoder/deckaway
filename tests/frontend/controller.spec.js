@@ -4,7 +4,7 @@ const at = Math.floor(Date.now() / 1000);
 const run = (id, stage, state, agent, summary, extra = {}) => ({ id, task: 1, stage, round: 1, agent, model: '', state, started: at - 900 + id * 60, finished: state === 'running' ? null : at - 860 + id * 60, report: { summary }, ...extra });
 const task = (id, title, state, extra = {}) => ({ id, title, state, stage: 'journey', start_after: at, created: at - 1000, started: at - 900, finished: null, size: 'M', ui: true, round: 1, question: '', shots: [], branch: '', size_of_change: '', runs: [], ...extra });
 const project = () => ({
-  id: 1, name: 'Падел Директор', settings: { hours: [10, 23], per_hour: 1, hold: 120, checks: 'just check', memory: '', paused: false }, waits: 'pace', thinking: false,
+  id: 1, name: 'Падел Директор', settings: { hours: [10, 23], per_hour: 1, hold: 120, checks: 'just check', memory: '', paused: false }, waits: 'pace', thinking: false, attaches: true,
   standing: { claude: 'plenty', codex: 'on_pace', antigravity: 'over_pace' }, workers: ['claude', 'codex', 'antigravity'],
   usage: { claude: { windows: [{ percent: 30, secs: 604800, label: 'неделя' }] }, codex: { windows: [{ percent: 55, secs: 604800, label: 'неделя' }] } },
   repos: [{ id: 1, name: 'club-site', path: '/home/test/projects/club-site', deck: '', settings: { trees: ['.claude/worktrees/w1'], base: 'origin/main', show: '', card: '', note: '', commit: '', ship: '' } }],
@@ -44,7 +44,7 @@ test('a project shows its work, the reviews behind it and takes a wish @smoke', 
   await expect.poll(() => app.controllerActions.at(-1)).toEqual(['act', { id: 3, do: 'stop' }]);
   await page.locator('#ctl_tabs [data-tab=talk]').click();
   await page.locator('#ctl_say').fill('Добавь фильтр по клубу');
-  await page.locator('.ctl-send').click();
+  await page.locator('#ctl_reply .sendbtn').click();
   await expect.poll(() => app.controllerActions.at(-1)).toEqual(['say', { project: 1, text: 'Добавь фильтр по клубу' }]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
@@ -61,6 +61,139 @@ test('a question waits for an answer, and the page returns to the project after 
   await expect(page.locator('#controller')).toBeVisible();
   await page.locator('.tab', { hasText: 'other' }).click();
   await expect(page.locator('#controller')).toBeHidden();
+});
+
+const file = (name, size = 2048) => ({ name, mimeType: name.endsWith('.png') ? 'image/png' : 'text/plain', buffer: Buffer.alloc(size, 1) });
+const attach = async (page, field, files) => {
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), field.locator('.ctl-attach').click()]);
+  await chooser.setFiles(files);
+};
+
+for (const width of [390, 1280]) test(`files go with a message to the project, with text and without (${width})`, async ({ app, page }) => {
+  app.controllers = [project()];
+  app.controllers[0].messages.push({ id: 4, who: 'owner', text: '', task: null, at: at - 900, files: ['отказ банка.png'] });
+  await app.open({ width, height: 844 });
+  await page.evaluate(() => openController('1'));
+  if (width === 390) await page.locator('#ctl_tabs [data-tab=talk]').click();
+  const field = page.locator('#ctl_reply .ctl-compose'), send = page.locator('#ctl_reply .sendbtn');
+  await expect(field.locator('.ctl-attach')).toBeInViewport();
+  await expect(field.locator('.micbtn')).toBeInViewport();
+  await expect(page.locator('#ctl_talk .ctl-sent')).toContainText('отказ банка.png');
+  await attach(page, field, [file('экран.png'), file('журнал.txt')]);
+  await expect(field.locator('.ctl-file')).toHaveCount(2);
+  await expect(field.locator('.ctl-file progress')).toHaveCount(0);
+  await field.locator('.ctl-file', { hasText: 'экран.png' }).getByRole('button').click();
+  await expect(field.locator('.ctl-file')).toHaveCount(1);
+  await expect.poll(() => app.controllerActions.at(-1)?.[0]).toBe('discard');
+  await send.click();
+  await expect.poll(() => app.controllerActions.at(-1)).toEqual(['say', { project: 1, text: '', attachments: [{ attachment: '2'.padStart(32, '0') + '--file.txt', name: 'журнал.txt' }] }]);
+  await expect(field.locator('.ctl-file')).toHaveCount(0);
+  expect(app.uploads.map(upload => upload.project)).toEqual(['1', '1']);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test('the conversation opens at its last message, and stays where the owner scrolled it', async ({ app, page }) => {
+  app.controllers = [project()];
+  app.controllers[0].messages = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, who: i % 2 ? 'controller' : 'owner', text: 'Сообщение ' + (i + 1), task: null, at: at - 900 + i }));
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  const tab = name => page.locator(`#ctl_tabs [data-tab=${name}]`).click();
+  const talk = page.locator('#ctl_talk'), left = () => talk.evaluate(box => box.scrollHeight - box.scrollTop - box.clientHeight);
+  await expect(page.locator('.ctl-doing')).toBeVisible();
+  await tab('talk');
+  expect(await left()).toBeLessThanOrEqual(1);
+  expect(Math.round(await talk.evaluate(box => box.getBoundingClientRect().bottom - box.lastElementChild.getBoundingClientRect().bottom))).toBe(12);
+  await talk.evaluate(box => { box.scrollTop = 0; });
+  await page.evaluate(() => { ctl.signs.clear(); renderController(); });
+  expect(await left()).toBeGreaterThan(100);
+  await tab('work');
+  await tab('talk');
+  expect(await left()).toBeLessThanOrEqual(1);
+});
+
+test('the send arrow and the cross of a file look like those of a session', async ({ app, page }) => {
+  app.controllers = [project()];
+  await app.open({ width: 1280, height: 860 });
+  await page.evaluate(() => openController('1'));
+  const style = (selector, name) => page.locator(selector).evaluate((node, key) => getComputedStyle(node)[key], name);
+  for (const button of ['#ctl_reply .sendbtn', '#b_send', '#quote_send']) expect(await style(button + ' svg', 'strokeWidth')).toBe('2.6px');
+  await attach(page, page.locator('#ctl_reply .ctl-compose'), [file('журнал.txt')]);
+  await expect(page.locator('#ctl_reply .ctl-file progress')).toHaveCount(0);
+  const cross = '#ctl_reply .ctl-file button', color = await style(cross, 'color'), background = await style(cross, 'backgroundColor');
+  await page.locator(cross).hover();
+  await expect.poll(() => style(cross, 'color')).not.toBe(color);
+  await expect.poll(() => style(cross, 'backgroundColor')).not.toBe(background);
+});
+
+test('a file that cannot go says why, and the eleventh is not taken', async ({ app, page }) => {
+  app.controllers = [project()];
+  await app.open({ width: 1280, height: 860 });
+  await page.evaluate(() => openController('1'));
+  const field = page.locator('#ctl_reply .ctl-compose');
+  await attach(page, field, [file('пусто.txt', 0)]);
+  await expect(field.locator('.ctl-file.error')).toContainText('файл пустой');
+  // Two hundred megabytes are not made for a test: only the size is asked before sending.
+  await page.evaluate(() => { const big = new File(['x'], 'видео.mov');Object.defineProperty(big, 'size', { value: 201 * 1024 * 1024 });return ctlAttach(ctlSayField(), [big]); });
+  await expect(field.locator('.ctl-file.error', { hasText: 'видео.mov' })).toContainText('больше 200 МБ');
+  expect(app.uploads).toEqual([]);
+  await attach(page, field, Array.from({ length: 11 }, (_, i) => file(`n${i}.txt`)));
+  await expect(page.locator('#toast')).toContainText('до 10 файлов');
+  await expect(field.locator('.ctl-file:not(.error)')).toHaveCount(10);
+});
+
+for (const [width, tall] of [[390, 44], [1280, 40]]) test(`an empty field is as high as its buttons, and a reason is read whole (${width})`, async ({ app, page }) => {
+  app.controllers = [project()];
+  await app.open({ width, height: 844 });
+  await page.evaluate(() => openController('1'));
+  if (width === 390) await page.locator('#ctl_tabs [data-tab=talk]').click();
+  const input = page.locator('#ctl_say'), height = async locator => (await locator.boundingBox()).height;
+  expect(await height(input)).toBe(tall);
+  expect(await height(page.locator('#ctl_reply .ctl-attach'))).toBe(tall);
+  // The hint itself fits one line; measured as text, because a hint cut short does not widen the field.
+  expect(await input.evaluate(node => {
+    const style = getComputedStyle(node), pen = document.createElement('canvas').getContext('2d');
+    pen.font = `${style.fontSize} ${style.fontFamily}`;
+    return node.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - pen.measureText(node.placeholder).width;
+  })).toBeGreaterThanOrEqual(0);
+  await input.fill('Д');
+  expect(await height(input)).toBe(tall);
+  await input.fill('Раз\nДва\nТри');
+  expect(await height(input)).toBeGreaterThan(tall);
+  await input.fill('');
+  expect(await height(input)).toBe(tall);
+
+  await page.route('**/api/upload_raw*', route => route.abort());
+  await attach(page, page.locator('#ctl_reply .ctl-compose'), [file('журнал.txt')]);
+  const row = page.locator('#ctl_reply .ctl-file.error'), reason = row.locator('small');
+  await expect(reason).toHaveText('Не приложен: Не удалось загрузить файл: нет соединения');
+  expect(await reason.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)).toBe(true);
+  expect(await height(row)).toBeGreaterThanOrEqual(48);
+  if (width === 390) expect(await height(reason)).toBeGreaterThan(20);
+  const [outer, inner] = [await row.boundingBox(), await row.locator('.ctl-file-text').boundingBox()];
+  expect(inner.y - outer.y).toBeGreaterThanOrEqual(6);
+  expect(outer.y + outer.height - inner.y - inner.height).toBeGreaterThanOrEqual(6);
+});
+
+test('an answer carries its own files, and a draft outlives a refusal and a reload', async ({ app, page }) => {
+  app.controllers = [project()];
+  Object.assign(app.controllers[0].tasks[1], { state: 'asks', question: 'Какой банк?' });
+  await app.open({ width: 1280, height: 860 });
+  await page.evaluate(() => openController('1'));
+  const card = page.locator('.ctl-question');
+  await attach(page, card, [file('письмо банка.txt')]);
+  await expect(card.locator('.ctl-file progress')).toHaveCount(0);
+  await card.locator('textarea').fill('Вот письмо');
+  await page.route('**/api/controller_act', route => route.fulfill({ status: 400, json: { error: 'файл не найден; приложите его заново' } }), { times: 1 });
+  await card.locator('.pri').click();
+  await expect(page.locator('#toast')).toContainText('Ответ не отправлен');
+  await expect(card.locator('textarea')).toHaveValue('Вот письмо');
+  await page.reload();
+  await expect(card.locator('textarea')).toHaveValue('Вот письмо');
+  await expect(card.locator('.ctl-file')).toContainText('письмо банка.txt');
+  await expect(page.locator('#ctl_say')).toHaveValue('');
+  await card.locator('.pri').click();
+  await expect.poll(() => app.controllerActions.at(-1)).toEqual(['act', { id: 2, do: 'answer', text: 'Вот письмо', attachments: [{ attachment: '1'.padStart(32, '0') + '--file.txt', name: 'письмо банка.txt' }] }]);
+  await expect(card.locator('.ctl-file')).toHaveCount(0);
 });
 
 const COMMANDS = { trees: [], base: 'origin/main', show: '', card: '', note: '', commit: '', ship: 'just ship', setup: 'npm ci', checks: 'npm test' };
@@ -177,7 +310,7 @@ test('a project of another computer stands under it and is asked there', async (
   await expect(mac).toContainText('ждёт вас');
   await mac.click();
   await page.locator('#ctl_say').fill('Сделай иконку');
-  await page.locator('.ctl-send').click();
+  await page.locator('#ctl_reply .sendbtn').click();
   await expect.poll(() => asked).toContain('controller_say');
   // Nothing of one project stays on the page of another, also before its computer has answered.
   expect(await page.evaluate(() => { openController('1');return document.querySelectorAll('.ctl-card, .ctl-task, .ctl-past').length; })).toBe(0);

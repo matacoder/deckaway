@@ -1,5 +1,6 @@
 const {ctlSteps,ctlPhases,ctlRounds,ctlSplit}=require('../../frontend/controller.js');
 const {ctlChoices,ctlWanted}=require('../../frontend/controller-new.js');
+const {ctlPlace,ctlNameParts,ctlRest}=require('../../frontend/controller-compose.js');
 const run=(stage,state,round=1)=>({stage,state,round,agent:'claude',report:{}});
 const states=task=>Object.fromEntries(ctlSteps(task).map(step=>[step.stage,step.state]));
 
@@ -40,6 +41,20 @@ test('the owner sees five phases, and work sent back is building again',()=>{
   expect(phases({state:'done',stage:'commit',size:'S',ui:false,ships:true,runs:[run('build','ok'),run('commit','ok')]})).not.toHaveProperty('design');
 });
 
+test('a field names its computer, project and task',()=>{
+  expect(ctlPlace('7:say')).toEqual({key:'7',deck:'',id:7,kind:'say',task:null});
+  expect(ctlPlace('abc/7:answer:12')).toEqual({key:'abc/7',deck:'abc',id:7,kind:'answer',task:12});
+});
+test('the end of a long file name stays in sight, and a letter is never cut in two',()=>{
+  expect(ctlNameParts('снимок экрана.png')).toEqual(['снимок э','крана.png']);
+  expect(ctlNameParts('a.md')).toEqual(['','a.md']);
+  expect(ctlNameParts('😀'.repeat(10))).toEqual(['😀','😀'.repeat(9)]);
+});
+test('what was typed or spoken while a message was going stays in the field',()=>{
+  expect(ctlRest('Готово','Готово')).toBe('');
+  expect(ctlRest('Готово и ещё','Готово')).toBe('и ещё');
+  expect(ctlRest('Другое','Готово')).toBe('Другое');
+});
 test('a repository already on the computer is not offered again from GitHub',()=>{
   const here=[{name:'tool',path:'/p/tool',github:'me/tool',changed:1}],github=[{full_name:'Me/Tool'},{full_name:'me/site',private:true}];
   expect(ctlChoices(here,github).map(repo=>[repo.path||repo.git,Boolean(repo.lock)])).toEqual([['/p/tool',false],['me/site',true]]);

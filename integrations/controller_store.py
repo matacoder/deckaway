@@ -24,13 +24,14 @@ CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, task INTEGER NOT NULL R
     CHECK (state IN ('running', 'ok', 'changes', 'failed', 'stopped', 'skipped')), started REAL NOT NULL, finished REAL, report TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS runs_task ON runs(task);
 CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects(id),
-    who TEXT NOT NULL CHECK (who IN ('owner', 'controller', 'event')), text TEXT NOT NULL, task INTEGER, at REAL NOT NULL);
+    who TEXT NOT NULL CHECK (who IN ('owner', 'controller', 'event')), text TEXT NOT NULL, task INTEGER, at REAL NOT NULL,
+    files TEXT NOT NULL DEFAULT '[]');
 CREATE INDEX IF NOT EXISTS messages_project ON messages(project, id);
 '''
 # hours: local time, a task starts only inside them; per_hour: tasks started in any 60 minutes; hold: seconds
 # between the notice "taking this" and the start, when the owner can still say no.
 DEFAULTS = {'hours': [10, 23], 'per_hour': 1, 'hold': 120, 'checks': '', 'paused': False, 'memory': ''}
-JSON_FIELDS = ('settings', 'data', 'report', 'notices')
+JSON_FIELDS = ('settings', 'data', 'report', 'notices', 'files')
 
 
 class Store:
@@ -43,6 +44,9 @@ class Store:
         self.path.chmod(0o600)
         with self.connect() as db:
             db.executescript(SCHEMA)
+            # A database from before attachments; an earlier panel goes on writing messages without the column.
+            if 'files' not in {row['name'] for row in db.execute('PRAGMA table_info(messages)')}:
+                db.execute("ALTER TABLE messages ADD COLUMN files TEXT NOT NULL DEFAULT '[]'")
 
     @contextmanager
     def connect(self):
@@ -90,5 +94,5 @@ class Store:
     def settings(self, project):
         return {**DEFAULTS, **project['settings']}
 
-    def say(self, project, who, text, task=None):
-        return self.add('messages', project=project, who=who, text=text, task=task, at=self.clock())
+    def say(self, project, who, text, task=None, files=()):
+        return self.add('messages', project=project, who=who, text=text, task=task, at=self.clock(), files=list(files))

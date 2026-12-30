@@ -10,7 +10,7 @@ const CTL_PREPARE={clone:"Скачать",setup:"Подготовить",trial:"
 const CTL_RUN={running:"идёт",ok:"принято",changes:"вернул на доработку",failed:"не справился",stopped:"остановлено",skipped:"пропущено"};
 const CTL_ENDED={done:"готово, в ветке",cancelled:"отменено",failed:"не вышло"};
 const CTL_LIMIT={plenty:"запас",on_pace:"по плану",over_pace:"быстрее плана",tight:"почти всё",blocked:"исчерпан",unknown:"нет данных"};
-const ctl={on:false,back:"",deck:"",id:null,key:null,projects:[],asked:new Map(),data:null,error:"",timer:null,tab:"work",form:"",open:new Set(),logs:new Map(),answers:{},signs:new Map(),busy:""};
+const ctl={on:false,back:"",deck:"",id:null,key:null,projects:[],asked:new Map(),data:null,error:"",timer:null,tab:"work",form:"",open:new Set(),logs:new Map(),signs:new Map(),busy:"",read:false};
 
 /* ---------- pure: tests require these ---------- */
 // Stages of a task as steps: the latest run of each decides its look; a stage the task skips is not shown.
@@ -112,12 +112,14 @@ function ctlAsking(){return ctl.projects.filter(p=>p.counts.asks).length}
 function openController(key,form=""){
   if(board.on)setBoard(false);
   const [deck,id]=key.includes("/")?key.split("/"):["",key];
+  if(!ctl.on||ctl.key!==key||form)leaveVoice();
   // Tasks of two computers have the same numbers: nothing opened or read for one is kept for the other.
   if(ctl.key!==key){
     ctl.data=null;ctl.signs.clear();for(const part of ["ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
-    ctl.open.clear();ctl.logs.clear();$("ctl_say").value=ctl.answers["say"+key]||"";
+    ctl.open.clear();ctl.logs.clear();
   }
   ctl.deck=deck;ctl.id=Number(id);ctl.key=key;ctl.back="";ctl.on=true;ctl.form=form;ctl.error="";
+  if(!ctlNode(ctlSayField()))$("ctl_reply").replaceChildren(ctlComposer(ctlSayField(),tr("Что изменить?"),true));
   document.body.classList.add("ctl-on");boardStore("controller",key);drawer(false);
   $("board_title").replaceChildren(ctl.projects.find(p=>p.key===key)?.name||tr("Проект"),el("span","ctl-dim"," "+[tr("Контроллер"),deckDirectory.decks.length?deckName(deck):""].filter(Boolean).join(" · ")));
   clearInterval(ctl.timer);ctl.timer=setInterval(loadController,CTL_POLL);
@@ -127,11 +129,12 @@ function openController(key,form=""){
 function closeController(){
   ctl.back="";
   if(!ctl.on)return;
-  ctl.on=false;clearInterval(ctl.timer);document.body.classList.remove("ctl-on");boardStore("controller",null);
+  leaveVoice();
+  ctl.on=ctl.read=false;clearInterval(ctl.timer);document.body.classList.remove("ctl-on");boardStore("controller",null);
   $("board_title").textContent=tr("Пульт");renderTabs();
 }
-function ctlTab(tab){ctl.tab=tab;renderController()}
-function toggleCtlForm(){ctl.form=ctl.form?"":"settings";if(ctl.form)ctlForm();renderController()}
+function ctlTab(tab){if(tab!==ctl.tab)leaveVoice();ctl.tab=tab;renderController()}
+function toggleCtlForm(){leaveVoice();ctl.form=ctl.form?"":"settings";if(ctl.form)ctlForm();renderController()}
 
 /* ---------- view ---------- */
 // A part is drawn again only when what it shows changed, and never under a field someone types in.
@@ -153,9 +156,9 @@ function renderController(){
   ctlDraw("ctl_now",[parts.now,minute,opened,[...ctl.logs.keys()]],()=>parts.now.map(ctlCurrent));
   ctlDraw("ctl_queue",[parts.queue,data.waits,data.settings,data.repos.length,parts.now.length,Math.floor(now()/10)],()=>ctlQueue(parts,data));
   ctlDraw("ctl_past",[parts.past,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[]);
-  const talk=$("ctl_talk"),low=talk.scrollHeight-talk.scrollTop-talk.clientHeight<60;
-  ctlDraw("ctl_talk",[data.messages,data.thinking],()=>ctlTalk(data));
-  if(low)talk.scrollTop=talk.scrollHeight;
+  // Just opened (the other tab, the settings or another page stood here), the conversation begins at its last message.
+  ctlStayLow(()=>{ctlDraw("ctl_talk",[data.messages,data.thinking],()=>ctlTalk(data));ctlSettle()},!ctl.read);
+  ctl.read=$("ctl_talk").clientHeight>0;
 }
 function ctlHeading(text,count){return el("h3","ctl-heading",el("span","",text),...(count?[el("span","board-count",String(count))]:[]))}
 function ctlAgent(agent){return agent&&agent!=="code"?agentIcon({agent}):el("span","ag",svgIcon("terminal"))}
@@ -191,13 +194,13 @@ function ctlCurrent(task){
 }
 function ctlRetry(task){return ctlButton(tr("Попробовать ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"answer",text:tr("Попробовать ещё раз")},"Ответ не отправлен"),"ctl-btn pri")}
 function ctlQuestion(task){
-  if(task.prepare)return el("div","ctl-question",el("p","ctl-tail",task.question||""),ctlRetry(task));
-  const input=el("textarea"),key="answer"+task.id;input.rows=2;input.placeholder=tr("Ваш ответ");input.setAttribute("aria-label",tr("Ваш ответ"));
-  input.value=ctl.answers[key]||"";input.oninput=()=>{ctl.answers[key]=input.value};
-  const send=async()=>{if(!input.value.trim())return input.focus();input.blur();if(await ctlSend("controller_act",{id:task.id,do:"answer",text:input.value},"Ответ не отправлен"))delete ctl.answers[key]};
   // A command that failed has nothing to be told: it is only run again.
-  if(["checks","show","commit","ship"].includes(task.stage))return el("div","ctl-question",el("p","ctl-tail",task.question||""),ctlRetry(task));
-  return el("div","ctl-question",el("p","",task.question||""),input,ctlButton(tr("Ответить"),send,"ctl-btn pri"));
+  if(task.prepare||["checks","show","commit","ship"].includes(task.stage))return el("div","ctl-question",el("p","ctl-tail",task.question||""),ctlRetry(task));
+  const field=ctlAnswerField(task),box=ctlComposer(field,tr("Ваш ответ"));
+  // The field lets the cursor go first: a card is not drawn again under it.
+  const send=()=>{box.querySelector("textarea").blur();ctlSubmit(field,"controller_act",{id:task.id,do:"answer"},"Ответ не отправлен")};
+  const answer=ctlButton(tr("Ответить"),send,"ctl-btn pri");answer.dataset.send=field;answer.disabled=ctlLocked(field);
+  return el("div","ctl-question",el("p","",task.question||""),box,answer);
 }
 async function ctlStop(task){
   if(task.state!=="queued"&&!await confirmAction(tr("Отменить задачу?"),{text:tr("Агент остановится. Сделанное останется в отдельной рабочей копии."),confirm:tr("Отменить задачу"),danger:true}))return;
@@ -290,15 +293,9 @@ async function ctlLog(run){
   try{ctl.logs.set(run.id,await ctlApi("/api/controller_log?id="+run.id));ctl.signs.delete("ctl_past");ctl.signs.delete("ctl_now");renderController()}catch(e){toast(e.message)}
 }
 function ctlTalk(data){
-  const rows=data.messages.map(m=>el("div","ctl-msg "+m.who,el("p","",m.text),el("span","ctl-dim",relativeTime(m.at))));
+  const rows=data.messages.map(m=>el("div","ctl-msg "+m.who,...(m.text?[el("p","",m.text)]:[]),...(m.files?.length?[ctlSent(m.files)]:[]),el("span","ctl-dim",relativeTime(m.at))));
   if(data.thinking)rows.push(el("div","ctl-msg controller ctl-dim",tr("Думает…")));
   return rows.length?rows:[el("p","ctl-dim",tr("Здесь ваш разговор с контроллером и его уведомления."))];
-}
-async function ctlSay(){
-  const input=$("ctl_say"),text=input.value.trim();
-  if(!text)return input.focus();
-  const key=ctl.key;input.value="";
-  if(await ctlSend("controller_say",{project:ctl.id,text},"Не отправлено"))delete ctl.answers["say"+key];else if(ctl.key===key)input.value=text;else ctl.answers["say"+key]=text;
 }
 
 /* ---------- a project's settings ---------- */
@@ -320,7 +317,7 @@ function ctlForm(){
   $("ctl_form").oninput=null;
   $("ctl_form").replaceChildren(...(ctl.form==="repos"?ctlMore():ctlSettings()));
 }
-function ctlAdd(){ctl.form="repos";ctlForm();renderController()}
+function ctlAdd(){leaveVoice();ctl.form="repos";ctlForm();renderController()}
 function ctlGithub(deck){
   if(deck!==selectedDeck)switchDeck(deck);
   if(selectedDeck===deck){closeController();ghConnect()}

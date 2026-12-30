@@ -1,10 +1,13 @@
 """The controller's pipeline with real git and a real database; agents and tmux are scripted."""
+import contextlib
 import json
 import os
 from pathlib import Path
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -13,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from integrations import controller_agents as agents  # noqa: E402
 from integrations import controller_places as places, controller_prepare as prepare, controller_shots as shots  # noqa: E402
 from integrations.controller import Controller, checked  # noqa: E402
+from integrations.controller_store import Store  # noqa: E402
 
 NOON = time.mktime((2026, 12, 1, 12, 0, 0, 0, 0, -1))
 WEEK = 7 * 86400
@@ -578,6 +582,130 @@ class StartTest(ControllerCase):
         page = self.control.payload(self.project)
         self.assertEqual([task['title'] for task in page['tasks']], ['Fix it'])
         self.assertEqual([m['who'] for m in page['messages']][:2], ['owner', 'controller'])
+
+
+class FilesTest(ControllerCase):
+    """What the owner attaches reaches the agents of the task, whenever it was attached."""
+
+    def attach(self, title='Снимок экрана.png', project=None, content=b'picture'):
+        folder = self.control.drafts(project or self.project)
+        folder.mkdir(parents=True, exist_ok=True)
+        stored = f'{len(list(folder.iterdir())):032x}--shot.png'
+        (folder / stored).write_bytes(content)
+        return {'attachment': stored, 'name': title}
+
+    def talk(self, text, attachments, *reports):
+        """One message of the owner and what the model of the conversation answers; -> its brief."""
+        briefs, answers = [], list(reports)
+        self.control.quick = lambda prompt, states: briefs.append(prompt) or answers.pop(0)
+        with patch.object(threading.Thread, 'start'):
+            self.control.say({'project': self.project, 'text': text, 'attachments': attachments})
+        self.control.think(self.control.store.one('projects', self.project))
+        return briefs[0]
+
+    def tasks(self):
+        return self.control.store.rows('SELECT * FROM tasks ORDER BY id')
+
+    def names_of(self, task):
+        return [file['name'] for file in task['data'].get('files', [])]
+
+    def test_a_file_without_words_waits_for_the_task_that_follows_a_question(self):
+        brief = self.talk('', [self.attach('Список.xlsx')], {'reply': 'What is it for?', 'tasks': []})
+        self.assertIn('owner: [file 1: Список.xlsx]', brief)
+        self.assertIn('You cannot open them', brief)
+        self.assertEqual(self.tasks(), [])
+        self.talk('Show who has not paid', [], {'reply': 'On it', 'tasks': [{'title': 'Unpaid', 'repo': 'repo'}]})
+        self.assertEqual(self.names_of(self.tasks()[0]), ['Список.xlsx'])
+        self.talk('And a filter', [], {'reply': 'On it', 'tasks': [{'title': 'Filter', 'repo': 'repo'}]})
+        self.assertEqual(self.names_of(self.tasks()[1]), [])  # It already has its task.
+
+    def test_two_tasks_get_the_files_named_for_them_and_nothing_is_lost(self):
+        self.talk('Two things', [self.attach('a.png'), self.attach('b.pdf'), self.attach('c.mov')],
+                  {'reply': 'On it', 'tasks': [{'title': 'One', 'repo': 'repo', 'files': [1, 1, 9]}, {'title': 'Two', 'repo': 'repo', 'files': ['2']}]})
+        self.assertEqual([self.names_of(task) for task in self.tasks()], [['a.png', 'c.mov'], ['b.pdf', 'c.mov']])
+
+    def test_every_stage_with_an_agent_is_told_where_the_files_are_and_may_read_only_those(self):
+        self.talk('Fix it', [self.attach('a.png')], {'reply': 'On it', 'tasks': [{'title': 'Fix', 'repo': 'repo'}]})
+        self.attach('not sent.png')
+        self.answers['architecture'] = [PLAN]
+        commands = []
+        start = self.control.runs.start
+        self.control.runs.start = lambda run, argv, *rest: commands.append((argv, rest[1])) or start(run, argv, *rest)
+        self.turn()
+        self.assertEqual(self.state(1)['state'], 'done')
+        name, path = self.control.paths(self.state(1)['data'])[0]
+        self.assertEqual((name, path.read_bytes()), ('a.png', b'picture'))
+        briefs = [(argv, text) for argv, text in commands if argv[0] != 'sh']
+        self.assertEqual(len(briefs), 8)
+        for argv, text in briefs:
+            self.assertIn(f'- a.png: {path}', text)
+            self.assertEqual(str(path.parent) in argv, 'codex' not in argv[0])
+        self.assertNotIn('not sent', ''.join(text for _, text in briefs))
+
+    def test_a_sent_file_outlives_the_cleaning_of_uploads_and_a_repeated_send(self):
+        item = self.attach()
+        self.talk('One', [item], {'reply': 'On it', 'tasks': [{'title': 'One', 'repo': 'repo', 'queue': True}]})
+        self.talk('One', [item], {'reply': 'Already', 'tasks': []})  # The answer to the first send was lost on the way.
+        self.control.discard({'project': self.project, 'attachments': [item]})
+        self.assertFalse((self.control.drafts(self.project) / item['attachment']).exists())
+        self.assertEqual(self.control.paths(self.tasks()[0]['data'])[0][1].read_bytes(), b'picture')
+        with self.assertRaisesRegex(ValueError, 'файл не найден'):
+            self.control.say({'project': self.project, 'text': 'One', 'attachments': [item]})
+
+    def test_an_answer_may_be_a_file_and_it_joins_that_very_task(self):
+        self.answers['architecture'] = [{**PLAN, 'question': 'Which colour?'}, PLAN]
+        task = self.task()
+        self.now += 121
+        self.turn(4)
+        self.assertEqual(self.state(task)['state'], 'asks')
+        self.control.act({'id': task, 'do': 'answer', 'text': ' ', 'attachments': [self.attach('sample.png')]})
+        self.assertEqual(self.names_of(self.state(task)), ['sample.png'])
+        self.turn()
+        run = self.control.store.rows("SELECT id FROM runs WHERE stage='build'")[0]['id']
+        self.assertIn('(attached: sample.png)', self.control.runs.text(run, 'in'))
+        message = [m for m in self.control.payload(self.project)['messages'] if m['who'] == 'owner'][-1]
+        self.assertEqual((message['text'], message['files'], message['task']), ('', ['sample.png'], task))
+
+    def test_wrong_attachments_are_refused_before_anything_is_written(self):
+        good, other = self.attach(), self.control.save_project({'name': 'Other'})['id']
+        foreign = {'attachment': 'f' * 32 + '.png', 'name': 'x.png'}
+        self.control.drafts(other).mkdir(parents=True)
+        (self.control.drafts(other) / foreign['attachment']).write_bytes(b'x')
+        link = {'attachment': 'e' * 32 + '.png', 'name': 'x.png'}
+        (self.control.drafts(self.project) / link['attachment']).symlink_to(self.repo / 'a.txt')
+        for wrong in ([foreign], [link], [good, good], [{**good, 'attachment': '../../secret'}], [{**good, 'name': '../a'}], [{**good, 'name': ''}], [good['attachment']], [good] * 11, 'x'):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                self.control.say({'project': self.project, 'text': 'x', 'attachments': wrong})
+        with self.assertRaises(ValueError):
+            self.control.say({'project': self.project, 'text': ''})
+        for unknown in (99, 'x', '../1', None):
+            with self.assertRaises(ValueError):
+                self.control.drafts(unknown)
+        self.assertEqual(self.control.payload(self.project)['messages'], [])
+        self.assertFalse((self.root / 'config/controller/files').exists())
+
+    def test_a_disk_without_links_gets_a_copy_and_a_full_one_says_so(self):
+        item = self.attach('two\nlines.png')
+        with patch('integrations.controller_files.os.link', side_effect=OSError):
+            self.talk('One', [item], {'reply': 'On it', 'tasks': [{'title': 'One', 'repo': 'repo'}]})
+            name, path = self.control.paths(self.tasks()[0]['data'])[0]
+            self.assertEqual((name, path.read_bytes(), path.stat().st_mode & 0o777), ('two lines.png', b'picture', 0o600))
+            said = len(self.control.payload(self.project)['messages'])
+            with patch('integrations.controller_files.shutil.copyfile', side_effect=OSError), self.assertRaisesRegex(ValueError, 'Не удалось сохранить файлы'):
+                self.control.say({'project': self.project, 'text': 'Two', 'attachments': [item]})
+        self.assertEqual(len(self.control.payload(self.project)['messages']), said)
+        self.assertEqual([p.name for p in (self.root / 'config/controller/files').iterdir()], [path.parent.name])
+
+    def test_a_database_from_before_attachments_keeps_its_messages(self):
+        path = self.root / 'old.sqlite3'
+        with contextlib.closing(sqlite3.connect(path)) as db, db:
+            db.executescript('CREATE TABLE messages (id INTEGER PRIMARY KEY, project INTEGER NOT NULL, who TEXT NOT NULL, text TEXT NOT NULL, task INTEGER, at REAL NOT NULL);'
+                             "INSERT INTO messages (project, who, text, at) VALUES (1, 'owner', 'before', 1);")
+        for _ in range(2):  # Also when it is opened again.
+            Store(path)
+        with contextlib.closing(sqlite3.connect(path)) as db, db:  # An earlier panel, put back, writes as it did.
+            db.execute("INSERT INTO messages (project, who, text, at) VALUES (1, 'owner', 'after', 2)")
+        self.assertEqual([(row['text'], row['files']) for row in Store(path).rows('SELECT * FROM messages ORDER BY id')], [('before', []), ('after', [])])
 
 
 class ChoiceTest(unittest.TestCase):

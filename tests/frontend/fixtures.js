@@ -245,7 +245,16 @@ const test = base.extend({
         case '/api/controller_offer': return json(app.controllerOffer);
         case '/api/controller_log': return json({ id: 1, steps: ['Read: app.js', 'node test.js'], brief: 'You are the engineer.', errors: '' });
         case '/api/controller_shot': return route.fulfill({ contentType: 'image/png', body: PNG });
-        case '/api/controller_say': case '/api/controller_act': case '/api/controller_project': case '/api/controller_repo': case '/api/controller_prepare':
+        case '/api/upload_raw': {
+          // Only a project's files: a session's go on through the JSON upload, as with a DeckAway before 1.9.
+          if (!url.searchParams.has('project')) return json({ error: 'not found' }, 404);
+          const filename = url.searchParams.get('filename');
+          app.uploads.push({ project: url.searchParams.get('project'), filename });
+          if (app.uploadError) return json({ error: app.uploadError }, 400);
+          const image = filename.endsWith('.png'), number = String(app.uploads.length).padStart(32, '0');
+          return json({ ok: true, attachment: number + (image ? '.png' : '--file.txt'), kind: image ? 'image' : 'file' });
+        }
+        case '/api/controller_discard': case '/api/controller_say': case '/api/controller_act': case '/api/controller_project': case '/api/controller_repo': case '/api/controller_prepare':
           app.controllerActions.push([url.pathname.slice(16), route.request().postDataJSON()]);return json({ ok: true, id: 1 });
         case '/api/board': app.boardRequests.push(url.search);return json({ sessions: app.sessions.map(({ preview, preview_ansi, ...s }) => ({ ...s, ...(app.board[s.name] || {}) })), digests: false });
         default: return route.fulfill({ status: 404, body: 'Not found' });

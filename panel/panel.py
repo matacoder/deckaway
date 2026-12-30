@@ -1880,12 +1880,16 @@ def attachment_dir(name):
     return os.path.join(UPLOAD_DIR, name)
 
 
-def upload_folder(name, filename):
-    folder = attachment_dir(name)
-    if not session_exists(name):
-        raise ValueError("нет такой сессии")
-    if (opt(name, "@cc_agent") or "claude") == "shell":
-        raise ValueError("файлы можно приложить к Claude или Codex")
+def upload_folder(name, filename, project=None):
+    """Where a file waits to be sent: to a session, or to a controller's project."""
+    if project is not None:
+        folder = os.path.join(UPLOAD_DIR, controller_service().drafts(project).name)
+    else:
+        folder = attachment_dir(name)
+        if not session_exists(name):
+            raise ValueError("нет такой сессии")
+        if (opt(name, "@cc_agent") or "claude") == "shell":
+            raise ValueError("файлы можно приложить к Claude или Codex")
     if filename is not None and (not isinstance(filename, str) or not filename or len(filename) > 255
                                  or any(c in filename for c in ("/", "\\", "\0", "\n", "\r"))):
         raise ValueError("неверное имя файла")
@@ -1941,11 +1945,11 @@ def action_upload(d):
     return {"attachment": attachment, "kind": "image" if ext else "file", "size": len(image)}
 
 
-def store_streamed_upload(name, filename, length, stream):
+def store_streamed_upload(name, filename, length, stream, project=None):
     """Raw-body upload: written to disk in chunks, so phones never base64 a large video in memory."""
     if not 0 < length <= MAX_FILE_BYTES:
         raise ValueError("файл слишком большой или пустой")
-    folder = upload_folder(name, filename)
+    folder = upload_folder(name, filename, project)
     partial = os.path.join(folder, ".incoming-" + uuid.uuid4().hex)
     fd = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     try:
@@ -4161,6 +4165,7 @@ ACTIONS.update(file_save=action_file_save, file_mkdir=action_file_mkdir, open_fo
                controller_prepare=lambda d: controller_service().prepare(d, project_directory.get()),
                controller_say=lambda d: controller_service().say(d),
                controller_act=lambda d: controller_service().act(d),
+               controller_discard=lambda d: controller_service().discard(d),
                vault_remove=lambda d: vault_service().remove(d.get('name')),
                vault_take=vault_take, vault_fill=vault_fill, vault_grant=vault_grant, vault_copy=vault_copy,
                skill_take=skill_take, skill_put=skill_put,
@@ -4522,7 +4527,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(503, {"error": "панель обновляется; повторите после завершения"})
             actions_in_progress += 1
         try:
-            result = store_streamed_upload(query.get("name", [""])[0], query.get("filename", [None])[0], length, self.rfile)
+            result = store_streamed_upload(query.get("name", [""])[0], query.get("filename", [None])[0], length, self.rfile,
+                                           project=query.get("project", [None])[0])
             self.body_pending = False  # Fully read: the connection can serve the next file.
             return self.send_json(200, {"ok": True, **result})
         except (ValueError, OSError) as error:

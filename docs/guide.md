@@ -271,6 +271,10 @@ many wait. Text meant for a session of another computer waits until that compute
 The screen is kept awake while recording, since a phone that locks stops the microphone. **Voice input**
 also keeps the text of every dictation for a week, so a draft lost with a tab can be copied back.
 
+A project's conversation and the answer to a task's question have the same microphone. The text goes to the
+field it was spoken to, whatever is open by then; leaving the project's page stops the recording and keeps
+what was said.
+
 The browser allows the microphone only over https (or `localhost`): open the panel at its https address,
 not at a plain `http://100.x.y.z:8790`.
 

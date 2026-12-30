@@ -471,6 +471,26 @@ class HTTPTests(PanelCase):
         self.panel.opt = Mock(return_value="shell")
         self.assertEqual(self.request("POST", "/api/upload_raw?name=demo&filename=a.png", PNG, raw)[0], 400)
 
+    def test_a_file_for_a_project_is_kept_apart_from_sessions_and_only_for_a_project_that_exists(self):
+        from support import PNG
+        cookie = self.login()
+        project = self.panel.controller_service().save_project({"name": "Demo"})["id"]
+        raw = {"Cookie": cookie, "Content-Type": "application/octet-stream"}
+        status, _, body = self.request("POST", f"/api/upload_raw?project={project}&filename=shot.png", PNG, raw)
+        self.assertEqual(status, 200, body)
+        attachment = json.loads(body)["attachment"]
+        stored = self.home / f".config/cc-panel/uploads/project.{project}" / attachment
+        self.assertEqual((stored.read_bytes(), stored.stat().st_mode & 0o777), (PNG, 0o600))
+        self.assertIsNone(self.panel.NAME_RE.fullmatch(stored.parent.name))
+        for wrong in ("99", "x", "../demo", "1%2F.."):
+            with self.subTest(project=wrong):
+                self.assertEqual(self.request("POST", f"/api/upload_raw?project={wrong}&filename=a.png", PNG, raw)[0], 400)
+        self.assertEqual(self.request("POST", f"/api/upload_raw?project={project}&filename=a.png", PNG, {**raw, "Origin": "http://sibling.test"})[0], 403)
+        self.assertNotEqual(self.request("POST", f"/api/upload_raw?project={project}&filename=a.png", PNG, {"Content-Type": "application/octet-stream"})[0], 200)
+        drop = json.dumps({"project": project, "attachments": [{"attachment": attachment, "name": "shot.png"}]})
+        self.assertEqual(self.request("POST", "/api/controller_discard", drop, {"Cookie": cookie})[0], 200)
+        self.assertFalse(stored.exists())
+
     def test_zip_upload_then_send_passes_file_path_and_retention_notice(self):
         import base64
         self.allow_session()

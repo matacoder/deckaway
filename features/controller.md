@@ -110,6 +110,13 @@ off where the vendor lets it be.
 3. Duty as code, working groups.
 4. Repositories on other computers; finding them; several tasks at once with reserved limits.
 
+Files of the owner (3.3.0):
+- They belong to a message, not to a task: a file sent before a clarifying question must reach the task made after it.
+  The model of the conversation names the files a task needs; a task without that choice gets those of its request.
+- Kept with the conversation on the project's computer, never in a repository. Drafts lie among the uploads and leave
+  after seven days; sent files stay.
+- The model of the conversation sees names only, and is told so. The agents of the stages get paths.
+
 Learned from the first live run: Codex cannot work in a tree where Linux forbids its sandbox (Ubuntu 24.04 without
 an AppArmor permission), so it is left out there and the page says so; an agent without a browser takes no screenshots,
 and the design review then judges by code only.

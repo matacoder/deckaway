@@ -90,7 +90,6 @@ __PANEL_STYLE__</style></head><body>
     <div id="session_hint" class="session-hint" hidden><button type="button" id="hint_toggle" onclick="toggleSummary()" aria-expanded="false" aria-controls="hint_more"><span id="hint_line"></span></button><div id="hint_more" onclick="if(!String(getSelection()||''))toggleSummary()" hidden><p id="hint_text"></p><p id="hint_meta"></p></div></div>
     <div id="stage">
       <div id="conn" class="conn" role="status" aria-live="polite" hidden></div>
-      <div id="drop_zone" class="drop-zone" hidden><div class="drop-card"><svg class="ui-icon"><use href="#i-paperclip"/></svg><b id="drop_title"></b><span>До 4 файлов, до 200 МБ каждый</span></div></div>
       <div id="term_loading" class="term-loading" role="status" hidden><span class="spinner" aria-hidden="true"></span><span>Подключаюсь к терминалу…</span></div>
       <div id="empty"><span id="empty_text">Загружаю сессии…</span><button type="button" class="pri" id="empty_new" onclick="openNew()" hidden><svg class="ui-icon"><use href="#i-plus"/></svg><span>Новая сессия</span></button></div>
       <div id="screen">
@@ -129,7 +128,7 @@ __PANEL_STYLE__</style></head><body>
             <textarea id="msg" rows="1" aria-label="Сообщение агенту…" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="Сообщение агенту…" enterkeyhint="enter"></textarea>
             <button class="attachbtn micbtn agent-only" id="b_mic" onclick="toggleVoice()" aria-pressed="false" aria-label="Диктовать" title="Диктовать: нажмите, чтобы начать и закончить; удерживайте — компьютеры и последние записи"><svg class="ui-icon"><use href="#i-mic"/></svg></button>
             <button class="attachbtn laterbtn" id="b_later" hidden onclick="openLater()" aria-label="Отправить позже" title="Отправить позже: в указанное время, когда агент освободится или когда сбросится лимит"><svg class="ui-icon"><use href="#i-clock"/></svg><span id="later_count" class="later-count" aria-hidden="true"></span></button>
-            <button class="sendbtn" id="b_send" onclick="send()" aria-label="Отправить" title="Enter — отправить, Shift+Enter — новая строка"><svg class="ui-icon" style="stroke-width:2.6"><use href="#i-arrow-up"/></svg></button>
+            <button class="sendbtn" id="b_send" onclick="send()" aria-label="Отправить" title="Enter — отправить, Shift+Enter — новая строка"><svg class="ui-icon"><use href="#i-arrow-up"/></svg></button>
           </div>
           <div class="composer-status">
           <div id="send_state" class="send-state" role="status" aria-live="polite">Enter ↵ · ↑ отправить</div>
@@ -145,8 +144,9 @@ __PANEL_STYLE__</style></head><body>
         <div id="ctl_tabs" class="ctl-tabs"><button type="button" data-tab="work" onclick="ctlTab('work')">Работа</button><button type="button" data-tab="talk" onclick="ctlTab('talk')">Разговор</button></div>
         <div class="ctl-work"><div id="ctl_now"></div><div id="ctl_queue"></div><div id="ctl_past"></div></div>
         <div class="ctl-side"><div id="ctl_talk" class="ctl-talk" tabindex="0" role="log" aria-label="Разговор"></div>
-          <form class="ctl-reply" onsubmit="event.preventDefault();ctlSay()"><textarea id="ctl_say" rows="2" placeholder="Что должно измениться?" aria-label="Что должно измениться?" oninput="ctl.answers['say'+ctl.key]=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&!isTouch()){event.preventDefault();ctlSay()}"></textarea><button class="ctl-send" aria-label="Отправить"><svg class="ui-icon"><use href="#i-arrow-up"/></svg></button></form></div>
+          <form id="ctl_reply" class="ctl-reply" onsubmit="event.preventDefault();ctlSay()"></form></div>
       </div>
+      <input type="file" id="ctl_files" multiple hidden onchange="ctlChosen(this)" oncancel="choosingImages=false">
     </section>
     <section id="board" class="board" aria-label="Пульт">
       <div class="board-tools"><span id="board_summary" class="board-summary" role="status"></span><label class="board-group-pick"><span>Группировать</span><select id="board_group" onchange="setBoardGroup(this.value)"><option value="project">по проектам</option><option value="computer">по компьютерам</option><option value="none">без групп</option></select></label></div>
@@ -236,9 +236,10 @@ __PANEL_STYLE__</style></head><body>
   <p id="quote_preview" class="quote-preview"></p>
   <div class="quote-row"><textarea id="quote_comment" rows="2" placeholder="Комментарий агенту…" aria-label="Комментарий к выделенному" autocomplete="off"></textarea>
     <div class="quote-acts"><button type="button" class="iconbtn" id="quote_to_msg" onpointerdown="event.preventDefault()" onclick="useQuote()" aria-label="В поле сообщения" title="В поле сообщения"><svg class="ui-icon"><use href="#i-pencil"/></svg></button>
-    <button type="button" class="sendbtn" id="quote_send" onpointerdown="event.preventDefault()" onclick="sendQuote()" aria-label="Отправить агенту" title="Enter — отправить агенту, Shift+Enter — новая строка"><svg class="ui-icon" style="stroke-width:2.6"><use href="#i-arrow-up"/></svg></button></div></div>
+    <button type="button" class="sendbtn" id="quote_send" onpointerdown="event.preventDefault()" onclick="sendQuote()" aria-label="Отправить агенту" title="Enter — отправить агенту, Shift+Enter — новая строка"><svg class="ui-icon"><use href="#i-arrow-up"/></svg></button></div></div>
   <p class="quote-hint">Enter — отправить агенту · Esc — закрыть</p>
 </div>
+<div id="drop_zone" class="drop-zone" hidden><div class="drop-card"><svg class="ui-icon"><use href="#i-paperclip"/></svg><b id="drop_title"></b><span>До 10 файлов, до 200 МБ каждый</span></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="viewer" class="viewer" hidden role="dialog" aria-modal="true" aria-label="Просмотр картинки" onclick="if(event.target===this)closeViewer()">
   <img id="viewer_img" alt="">

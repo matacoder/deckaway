@@ -11,6 +11,11 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 - **A task can roll out by itself.** A repository with a rollout command has a switch: once the checks and every review pass, the command runs without a tap. When others' work reached the main branch first, an agent fits the task to it and all the checks look again. DeckAway's own project has it on.
 - A command that failed is run again with one button instead of a question with an empty field, and says that the command could not work on this computer.
 - DeckAway's own preparation brings the browser for pictures the libraries a server lacks, without a password.
+- **Files and dictation in a project.** The conversation with the controller, and the answer to a task's question, have the paperclip and the microphone of a session. Up to 10 files of 200 MB go with a message, with text or without; each shows its progress and can be taken away. They are kept on the project's computer with the conversation, and every agent that works on the task is told where they are.
+- The conversation shows which files went with a message. The controller itself sees only their names and says so instead of guessing what is inside.
+- **A file dropped or pasted on a project's page goes to that project,** no longer to the session hidden behind it.
+- Dictation in a project needs no open session, puts the text into the field it was spoken to and never sends it. Leaving the page stops the microphone; what was said is kept.
+- What is typed or attached in a project survives an error, switching projects and a reload.
 
 ## 3.2.0
 

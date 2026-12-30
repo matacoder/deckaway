@@ -353,6 +353,7 @@ body.is-codex .question-key{display:inline-flex!important;align-items:center;jus
 .sendbtn{border-radius:50%;background:var(--acc-strong);color:var(--on-acc)}
 .attachbtn{border:1px solid var(--bd);border-radius:var(--r-md);background:var(--side2);color:var(--fg2)}
 .sendbtn svg,.attachbtn svg{width:var(--icon-lg);height:var(--icon-lg)}
+.sendbtn svg{stroke-width:2.6}
 .sendbtn:active{opacity:.8}
 .sendbtn:disabled,.attachbtn:disabled{opacity:.45}
 /* send later + quick prompts */
@@ -1466,18 +1467,44 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-report ul{padding-left:18px}.ctl-report li+li{margin-top:4px}
 .ctl-report summary{min-height:28px;color:var(--acc-text);cursor:pointer}
 .ctl-report pre{max-height:320px;margin:4px 0 0;padding:12px;overflow:auto;white-space:pre-wrap;font:12px/1.5 var(--mono);background:var(--side);border-radius:var(--r-xs)}
-.ctl-side{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--bd);padding-left:16px}
+.ctl-side{display:flex;flex-direction:column;min-width:0;min-height:0;border-left:1px solid var(--bd);padding-left:16px}
 .ctl-talk{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;overflow:auto;padding-bottom:12px}
 .ctl-talk>:first-child{margin-top:auto}
 .ctl-msg{display:flex;flex-direction:column;gap:4px;max-width:92%}
 .ctl-msg p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .ctl-msg.owner{align-self:flex-end;align-items:flex-end}.ctl-msg.owner p{padding:8px 12px;border-radius:var(--r-md);background:var(--acc-soft);color:var(--fg2)}
 .ctl-msg.event p{color:var(--mut)}
-.ctl-reply{display:flex;align-items:flex-end;gap:8px;padding:12px 0 calc(12px + var(--sab));border-top:1px solid var(--bd)}
-.ctl-reply textarea,.ctl-question textarea,.ctl-form textarea,.ctl-form input:not([type=checkbox]){width:100%;min-width:0;padding:8px 12px;color:var(--fg);background:var(--bg);border:1px solid var(--bd-strong);border-radius:var(--r-sm)}
-.ctl-reply textarea{flex:1;resize:none}
-.ctl-reply textarea:focus,.ctl-question textarea:focus,.ctl-form textarea:focus,.ctl-form input:focus{outline:none;border-color:var(--acc)}
-.ctl-send{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:var(--r-sm);color:var(--on-acc);background:var(--acc-strong)}
+/* The files a sent message carried; the end of a long name, with its extension, stays readable. */
+.ctl-sent{display:flex;flex-direction:column;gap:4px;min-width:0;max-width:100%;margin:0;padding:8px 12px;list-style:none;border-radius:var(--r-md);background:var(--acc-soft);color:var(--fg2)}
+.ctl-sent li{display:flex;align-items:center;gap:8px;min-width:0;font-size:12px}
+.ctl-sent .ui-icon{flex:none;width:var(--icon-sm);height:var(--icon-sm);color:var(--acc-text)}
+.ctl-name{display:flex;min-width:0;white-space:pre}
+.ctl-name span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}.ctl-name span:last-child{flex:none}
+/* One composer for the conversation and for the answer to a question. */
+.ctl-reply{flex:none;padding:12px 0 calc(12px + var(--sab));border-top:1px solid var(--bd)}
+.ctl-compose{display:flex;flex-direction:column;gap:8px;min-width:0}
+.ctl-compose-row{display:flex;align-items:flex-end;gap:8px}
+.ctl-compose textarea{flex:1;width:0;min-width:0;min-height:40px;max-height:160px;resize:none;padding:10px 14px;font-size:13px;line-height:18px;color:var(--fg2);background:var(--bg);border:1px solid var(--bd-strong);border-radius:20px;outline:none}
+.ctl-compose textarea::placeholder{color:var(--mut);opacity:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ctl-compose .voice-state{margin:0}.ctl-compose .voice-state span{white-space:normal}
+.ctl-files{display:flex;flex-direction:column;gap:4px;max-height:156px;margin:0;padding:0;overflow-y:auto;list-style:none}
+.ctl-files:empty{display:none}
+.ctl-file{position:relative;display:flex;align-items:center;gap:8px;flex:none;height:48px;padding:0 4px 0 8px;border:1px solid var(--bd);border-radius:var(--r);background:var(--side2);overflow:hidden}
+.ctl-file-pic{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:5px;background:var(--sel);color:var(--mut);overflow:hidden}
+.ctl-file-pic img{display:block;width:32px;height:32px;object-fit:cover}
+.ctl-file-text{display:flex;flex-direction:column;flex:1;min-width:0;font-size:12px;line-height:16px}.ctl-file-text .ctl-name{color:var(--fg2)}
+.ctl-file-text small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--mut);font-variant-numeric:tabular-nums}
+.ctl-file button{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:var(--r-xs);color:var(--mut)}
+.ctl-file progress{position:absolute;left:0;right:0;bottom:0;width:100%;height:2px;border:0;appearance:none;-webkit-appearance:none;background:var(--bd)}
+.ctl-file progress::-webkit-progress-bar{background:var(--bd)}.ctl-file progress::-webkit-progress-value{background:var(--acc)}.ctl-file progress::-moz-progress-bar{background:var(--acc)}
+.ctl-file.error small,.ctl-file.error .ctl-file-pic{color:var(--bad-text)}
+/* A reason is read whole: its row grows, and so does the room for three rows. */
+.ctl-file.error{height:auto;min-height:48px;padding-top:6px;padding-bottom:6px}.ctl-file.error small{white-space:normal;overflow-wrap:anywhere}
+.ctl-files:has(.error){max-height:200px}
+.ctl-btn:disabled,.ctl-file button:disabled{opacity:.45;cursor:default}
+@media (pointer:coarse){.ctl-compose textarea{padding:9px 14px;font-size:16px;line-height:20px}}
+.ctl-form textarea,.ctl-form input:not([type=checkbox]){width:100%;min-width:0;padding:8px 12px;color:var(--fg);background:var(--bg);border:1px solid var(--bd-strong);border-radius:var(--r-sm)}
+.ctl-compose textarea:focus,.ctl-form textarea:focus,.ctl-form input:focus{outline:none;border-color:var(--acc)}
 .ctl-form{display:flex;flex-direction:column;gap:16px;width:100%;max-width:560px;flex:1;min-height:0;overflow:auto;padding:4px 2px 16px}
 .ctl-field{display:flex;flex-direction:column;gap:4px;min-width:0;color:var(--fg2)}
 .ctl-pick{height:min(320px,38vh);overflow-y:auto;border:1px solid var(--bd);border-radius:var(--r-sm);padding:4px}.ctl-pick p{margin:8px}.ctl-pick .repo svg{width:12px;height:12px;flex:none;color:var(--dim)}
@@ -1487,7 +1514,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-check{display:flex;align-items:center;gap:8px}
 .ctl-repo{padding:0 12px;border:1px solid var(--bd);border-radius:var(--r-sm)}.ctl-repo[open]{padding-bottom:12px}.ctl-repo .ctl-field+.ctl-field{margin-top:12px}
 .ctl-repo summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:var(--tap);cursor:pointer;overflow-wrap:anywhere}
-@media (hover:hover){.ctl-btn:not(.pri):hover{background:var(--side2)}.ctl-past-head:hover b,.ctl-run-head:hover b{color:var(--acc-text)}}
+@media (hover:hover){.ctl-file button:not(:disabled):hover{color:var(--fg2);background:var(--sel)}.ctl-btn:not(.pri):hover{background:var(--side2)}.ctl-past-head:hover b,.ctl-run-head:hover b{color:var(--acc-text)}}
 @media (max-width:1000px),(pointer:coarse) and (max-height:500px){
   .ctl-body{display:flex;flex-direction:column}
   .ctl-tabs{display:flex;flex:none;border-bottom:1px solid var(--bd)}
@@ -1502,8 +1529,10 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
   
   .ctl-btn,.ctl-link,.ctl-report summary{min-height:var(--tap)}
   .ctl-report summary{display:flex;align-items:center}
-  .ctl-send{width:var(--tap);height:var(--tap)}
-  .ctl-reply textarea,.ctl-question textarea,.ctl-form textarea,.ctl-form input:not([type=checkbox]){font-size:16px}
+  .ctl-compose textarea{min-height:var(--tap);padding:11px 14px;font-size:16px;line-height:20px;border-radius:22px}
+  .ctl-file{padding-right:0}.ctl-file button{width:var(--tap);height:var(--tap)}
+  .ctl-sent li,.ctl-file-text,.ctl-file-text small{font-size:13px}
+  .ctl-form textarea,.ctl-form input:not([type=checkbox]){font-size:16px}
   .ctl-limits{gap:4px 16px}.ctl-limit span:last-child{display:none}
   .ctl-step{padding:0 2px;font-size:11px}
   .ctl-task{flex-wrap:wrap}.ctl-task-text{flex:1 1 100%}
@@ -1661,7 +1690,6 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
     <div id="session_hint" class="session-hint" hidden><button type="button" id="hint_toggle" onclick="toggleSummary()" aria-expanded="false" aria-controls="hint_more"><span id="hint_line"></span></button><div id="hint_more" onclick="if(!String(getSelection()||''))toggleSummary()" hidden><p id="hint_text"></p><p id="hint_meta"></p></div></div>
     <div id="stage">
       <div id="conn" class="conn" role="status" aria-live="polite" hidden></div>
-      <div id="drop_zone" class="drop-zone" hidden><div class="drop-card"><svg class="ui-icon"><use href="#i-paperclip"/></svg><b id="drop_title"></b><span>До 4 файлов, до 200 МБ каждый</span></div></div>
       <div id="term_loading" class="term-loading" role="status" hidden><span class="spinner" aria-hidden="true"></span><span>Подключаюсь к терминалу…</span></div>
       <div id="empty"><span id="empty_text">Загружаю сессии…</span><button type="button" class="pri" id="empty_new" onclick="openNew()" hidden><svg class="ui-icon"><use href="#i-plus"/></svg><span>Новая сессия</span></button></div>
       <div id="screen">
@@ -1700,7 +1728,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
             <textarea id="msg" rows="1" aria-label="Сообщение агенту…" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" placeholder="Сообщение агенту…" enterkeyhint="enter"></textarea>
             <button class="attachbtn micbtn agent-only" id="b_mic" onclick="toggleVoice()" aria-pressed="false" aria-label="Диктовать" title="Диктовать: нажмите, чтобы начать и закончить; удерживайте — компьютеры и последние записи"><svg class="ui-icon"><use href="#i-mic"/></svg></button>
             <button class="attachbtn laterbtn" id="b_later" hidden onclick="openLater()" aria-label="Отправить позже" title="Отправить позже: в указанное время, когда агент освободится или когда сбросится лимит"><svg class="ui-icon"><use href="#i-clock"/></svg><span id="later_count" class="later-count" aria-hidden="true"></span></button>
-            <button class="sendbtn" id="b_send" onclick="send()" aria-label="Отправить" title="Enter — отправить, Shift+Enter — новая строка"><svg class="ui-icon" style="stroke-width:2.6"><use href="#i-arrow-up"/></svg></button>
+            <button class="sendbtn" id="b_send" onclick="send()" aria-label="Отправить" title="Enter — отправить, Shift+Enter — новая строка"><svg class="ui-icon"><use href="#i-arrow-up"/></svg></button>
           </div>
           <div class="composer-status">
           <div id="send_state" class="send-state" role="status" aria-live="polite">Enter ↵ · ↑ отправить</div>
@@ -1716,8 +1744,9 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
         <div id="ctl_tabs" class="ctl-tabs"><button type="button" data-tab="work" onclick="ctlTab('work')">Работа</button><button type="button" data-tab="talk" onclick="ctlTab('talk')">Разговор</button></div>
         <div class="ctl-work"><div id="ctl_now"></div><div id="ctl_queue"></div><div id="ctl_past"></div></div>
         <div class="ctl-side"><div id="ctl_talk" class="ctl-talk" tabindex="0" role="log" aria-label="Разговор"></div>
-          <form class="ctl-reply" onsubmit="event.preventDefault();ctlSay()"><textarea id="ctl_say" rows="2" placeholder="Что должно измениться?" aria-label="Что должно измениться?" oninput="ctl.answers['say'+ctl.key]=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&!isTouch()){event.preventDefault();ctlSay()}"></textarea><button class="ctl-send" aria-label="Отправить"><svg class="ui-icon"><use href="#i-arrow-up"/></svg></button></form></div>
+          <form id="ctl_reply" class="ctl-reply" onsubmit="event.preventDefault();ctlSay()"></form></div>
       </div>
+      <input type="file" id="ctl_files" multiple hidden onchange="ctlChosen(this)" oncancel="choosingImages=false">
     </section>
     <section id="board" class="board" aria-label="Пульт">
       <div class="board-tools"><span id="board_summary" class="board-summary" role="status"></span><label class="board-group-pick"><span>Группировать</span><select id="board_group" onchange="setBoardGroup(this.value)"><option value="project">по проектам</option><option value="computer">по компьютерам</option><option value="none">без групп</option></select></label></div>
@@ -1807,9 +1836,10 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
   <p id="quote_preview" class="quote-preview"></p>
   <div class="quote-row"><textarea id="quote_comment" rows="2" placeholder="Комментарий агенту…" aria-label="Комментарий к выделенному" autocomplete="off"></textarea>
     <div class="quote-acts"><button type="button" class="iconbtn" id="quote_to_msg" onpointerdown="event.preventDefault()" onclick="useQuote()" aria-label="В поле сообщения" title="В поле сообщения"><svg class="ui-icon"><use href="#i-pencil"/></svg></button>
-    <button type="button" class="sendbtn" id="quote_send" onpointerdown="event.preventDefault()" onclick="sendQuote()" aria-label="Отправить агенту" title="Enter — отправить агенту, Shift+Enter — новая строка"><svg class="ui-icon" style="stroke-width:2.6"><use href="#i-arrow-up"/></svg></button></div></div>
+    <button type="button" class="sendbtn" id="quote_send" onpointerdown="event.preventDefault()" onclick="sendQuote()" aria-label="Отправить агенту" title="Enter — отправить агенту, Shift+Enter — новая строка"><svg class="ui-icon"><use href="#i-arrow-up"/></svg></button></div></div>
   <p class="quote-hint">Enter — отправить агенту · Esc — закрыть</p>
 </div>
+<div id="drop_zone" class="drop-zone" hidden><div class="drop-card"><svg class="ui-icon"><use href="#i-paperclip"/></svg><b id="drop_title"></b><span>До 10 файлов, до 200 МБ каждый</span></div></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="viewer" class="viewer" hidden role="dialog" aria-modal="true" aria-label="Просмотр картинки" onclick="if(event.target===this)closeViewer()">
   <img id="viewer_img" alt="">
@@ -6802,7 +6832,7 @@ function dropAttention(deck,name){if((deck||"")===selectedDeck)attention.delete(
 /* ---------- view ---------- */
 const TAIL_SHOWN={m:6,l:12};
 function setBoard(on){
-  if(on)closeController();
+  if(on){leaveVoice();closeController()}
   board.on=on;document.body.classList.toggle("board-on",on);boardStore("on",on);
   $("b_board").setAttribute("aria-pressed",String(on));
   clearInterval(board.timer);board.timer=null;
@@ -7013,7 +7043,7 @@ const CTL_PREPARE={clone:"Скачать",setup:"Подготовить",trial:"
 const CTL_RUN={running:"идёт",ok:"принято",changes:"вернул на доработку",failed:"не справился",stopped:"остановлено",skipped:"пропущено"};
 const CTL_ENDED={done:"готово, в ветке",cancelled:"отменено",failed:"не вышло"};
 const CTL_LIMIT={plenty:"запас",on_pace:"по плану",over_pace:"быстрее плана",tight:"почти всё",blocked:"исчерпан",unknown:"нет данных"};
-const ctl={on:false,back:"",deck:"",id:null,key:null,projects:[],asked:new Map(),data:null,error:"",timer:null,tab:"work",form:"",open:new Set(),logs:new Map(),answers:{},signs:new Map(),busy:""};
+const ctl={on:false,back:"",deck:"",id:null,key:null,projects:[],asked:new Map(),data:null,error:"",timer:null,tab:"work",form:"",open:new Set(),logs:new Map(),signs:new Map(),busy:"",read:false};
 
 /* ---------- pure: tests require these ---------- */
 // Stages of a task as steps: the latest run of each decides its look; a stage the task skips is not shown.
@@ -7115,12 +7145,14 @@ function ctlAsking(){return ctl.projects.filter(p=>p.counts.asks).length}
 function openController(key,form=""){
   if(board.on)setBoard(false);
   const [deck,id]=key.includes("/")?key.split("/"):["",key];
+  if(!ctl.on||ctl.key!==key||form)leaveVoice();
   // Tasks of two computers have the same numbers: nothing opened or read for one is kept for the other.
   if(ctl.key!==key){
     ctl.data=null;ctl.signs.clear();for(const part of ["ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
-    ctl.open.clear();ctl.logs.clear();$("ctl_say").value=ctl.answers["say"+key]||"";
+    ctl.open.clear();ctl.logs.clear();
   }
   ctl.deck=deck;ctl.id=Number(id);ctl.key=key;ctl.back="";ctl.on=true;ctl.form=form;ctl.error="";
+  if(!ctlNode(ctlSayField()))$("ctl_reply").replaceChildren(ctlComposer(ctlSayField(),tr("Что изменить?"),true));
   document.body.classList.add("ctl-on");boardStore("controller",key);drawer(false);
   $("board_title").replaceChildren(ctl.projects.find(p=>p.key===key)?.name||tr("Проект"),el("span","ctl-dim"," "+[tr("Контроллер"),deckDirectory.decks.length?deckName(deck):""].filter(Boolean).join(" · ")));
   clearInterval(ctl.timer);ctl.timer=setInterval(loadController,CTL_POLL);
@@ -7130,11 +7162,12 @@ function openController(key,form=""){
 function closeController(){
   ctl.back="";
   if(!ctl.on)return;
-  ctl.on=false;clearInterval(ctl.timer);document.body.classList.remove("ctl-on");boardStore("controller",null);
+  leaveVoice();
+  ctl.on=ctl.read=false;clearInterval(ctl.timer);document.body.classList.remove("ctl-on");boardStore("controller",null);
   $("board_title").textContent=tr("Пульт");renderTabs();
 }
-function ctlTab(tab){ctl.tab=tab;renderController()}
-function toggleCtlForm(){ctl.form=ctl.form?"":"settings";if(ctl.form)ctlForm();renderController()}
+function ctlTab(tab){if(tab!==ctl.tab)leaveVoice();ctl.tab=tab;renderController()}
+function toggleCtlForm(){leaveVoice();ctl.form=ctl.form?"":"settings";if(ctl.form)ctlForm();renderController()}
 
 /* ---------- view ---------- */
 // A part is drawn again only when what it shows changed, and never under a field someone types in.
@@ -7156,9 +7189,9 @@ function renderController(){
   ctlDraw("ctl_now",[parts.now,minute,opened,[...ctl.logs.keys()]],()=>parts.now.map(ctlCurrent));
   ctlDraw("ctl_queue",[parts.queue,data.waits,data.settings,data.repos.length,parts.now.length,Math.floor(now()/10)],()=>ctlQueue(parts,data));
   ctlDraw("ctl_past",[parts.past,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[]);
-  const talk=$("ctl_talk"),low=talk.scrollHeight-talk.scrollTop-talk.clientHeight<60;
-  ctlDraw("ctl_talk",[data.messages,data.thinking],()=>ctlTalk(data));
-  if(low)talk.scrollTop=talk.scrollHeight;
+  // Just opened (the other tab, the settings or another page stood here), the conversation begins at its last message.
+  ctlStayLow(()=>{ctlDraw("ctl_talk",[data.messages,data.thinking],()=>ctlTalk(data));ctlSettle()},!ctl.read);
+  ctl.read=$("ctl_talk").clientHeight>0;
 }
 function ctlHeading(text,count){return el("h3","ctl-heading",el("span","",text),...(count?[el("span","board-count",String(count))]:[]))}
 function ctlAgent(agent){return agent&&agent!=="code"?agentIcon({agent}):el("span","ag",svgIcon("terminal"))}
@@ -7194,13 +7227,13 @@ function ctlCurrent(task){
 }
 function ctlRetry(task){return ctlButton(tr("Попробовать ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"answer",text:tr("Попробовать ещё раз")},"Ответ не отправлен"),"ctl-btn pri")}
 function ctlQuestion(task){
-  if(task.prepare)return el("div","ctl-question",el("p","ctl-tail",task.question||""),ctlRetry(task));
-  const input=el("textarea"),key="answer"+task.id;input.rows=2;input.placeholder=tr("Ваш ответ");input.setAttribute("aria-label",tr("Ваш ответ"));
-  input.value=ctl.answers[key]||"";input.oninput=()=>{ctl.answers[key]=input.value};
-  const send=async()=>{if(!input.value.trim())return input.focus();input.blur();if(await ctlSend("controller_act",{id:task.id,do:"answer",text:input.value},"Ответ не отправлен"))delete ctl.answers[key]};
   // A command that failed has nothing to be told: it is only run again.
-  if(["checks","show","commit","ship"].includes(task.stage))return el("div","ctl-question",el("p","ctl-tail",task.question||""),ctlRetry(task));
-  return el("div","ctl-question",el("p","",task.question||""),input,ctlButton(tr("Ответить"),send,"ctl-btn pri"));
+  if(task.prepare||["checks","show","commit","ship"].includes(task.stage))return el("div","ctl-question",el("p","ctl-tail",task.question||""),ctlRetry(task));
+  const field=ctlAnswerField(task),box=ctlComposer(field,tr("Ваш ответ"));
+  // The field lets the cursor go first: a card is not drawn again under it.
+  const send=()=>{box.querySelector("textarea").blur();ctlSubmit(field,"controller_act",{id:task.id,do:"answer"},"Ответ не отправлен")};
+  const answer=ctlButton(tr("Ответить"),send,"ctl-btn pri");answer.dataset.send=field;answer.disabled=ctlLocked(field);
+  return el("div","ctl-question",el("p","",task.question||""),box,answer);
 }
 async function ctlStop(task){
   if(task.state!=="queued"&&!await confirmAction(tr("Отменить задачу?"),{text:tr("Агент остановится. Сделанное останется в отдельной рабочей копии."),confirm:tr("Отменить задачу"),danger:true}))return;
@@ -7293,15 +7326,9 @@ async function ctlLog(run){
   try{ctl.logs.set(run.id,await ctlApi("/api/controller_log?id="+run.id));ctl.signs.delete("ctl_past");ctl.signs.delete("ctl_now");renderController()}catch(e){toast(e.message)}
 }
 function ctlTalk(data){
-  const rows=data.messages.map(m=>el("div","ctl-msg "+m.who,el("p","",m.text),el("span","ctl-dim",relativeTime(m.at))));
+  const rows=data.messages.map(m=>el("div","ctl-msg "+m.who,...(m.text?[el("p","",m.text)]:[]),...(m.files?.length?[ctlSent(m.files)]:[]),el("span","ctl-dim",relativeTime(m.at))));
   if(data.thinking)rows.push(el("div","ctl-msg controller ctl-dim",tr("Думает…")));
   return rows.length?rows:[el("p","ctl-dim",tr("Здесь ваш разговор с контроллером и его уведомления."))];
-}
-async function ctlSay(){
-  const input=$("ctl_say"),text=input.value.trim();
-  if(!text)return input.focus();
-  const key=ctl.key;input.value="";
-  if(await ctlSend("controller_say",{project:ctl.id,text},"Не отправлено"))delete ctl.answers["say"+key];else if(ctl.key===key)input.value=text;else ctl.answers["say"+key]=text;
 }
 
 /* ---------- a project's settings ---------- */
@@ -7323,7 +7350,7 @@ function ctlForm(){
   $("ctl_form").oninput=null;
   $("ctl_form").replaceChildren(...(ctl.form==="repos"?ctlMore():ctlSettings()));
 }
-function ctlAdd(){ctl.form="repos";ctlForm();renderController()}
+function ctlAdd(){leaveVoice();ctl.form="repos";ctlForm();renderController()}
 function ctlGithub(deck){
   if(deck!==selectedDeck)switchDeck(deck);
   if(selectedDeck===deck){closeController();ghConnect()}
@@ -7467,6 +7494,252 @@ function ctlMore(){
     el("div","ctl-offer-do",add,ctlButton(tr("Отмена"),()=>openController(key)))];
 }
 if(typeof module!=="undefined")module.exports={ctlChoices,ctlWanted};
+// Where the owner writes to a controller: one part for a project's conversation and for the answer to a task's
+// question, with the paperclip and the microphone of a session. A draft belongs to its computer, project and field:
+// nothing typed, attached or spoken moves to another one. Bundled after controller.js; nothing runs at load.
+const CTL_FILE_MAX=200*1024*1024;
+const ctlDrafts={all:new Map(),choosing:"",serial:0};
+
+/* ---------- pure: tests require these ---------- */
+// A field is "<project key>:say" or "<project key>:answer:<task>"; the key names the computer too (ctlKey).
+function ctlPlace(field){
+  const [key,kind,task]=field.split(":"),[deck,id]=key.includes("/")?key.split("/"):["",key];
+  return {key,deck,id:Number(id),kind,task:task?Number(task):null};
+}
+// The end of a long name stays in sight: it has the extension.
+function ctlNameParts(name){
+  const letters=[...name],at=Math.max(0,letters.length-9);
+  return [letters.slice(0,at).join(""),letters.slice(at).join("")];
+}
+// What is left of a draft once its message has gone: only what was added meanwhile.
+function ctlRest(now,sent){return now.startsWith(sent)?now.slice(sent.length).replace(/^\s+/,""):now}
+
+/* ---------- drafts ---------- */
+function ctlSayField(){return ctl.key+":say"}
+function ctlAnswerField(task){return ctl.key+":answer:"+task.id}
+function ctlDraft(field){
+  if(!ctlDrafts.all.has(field))ctlDrafts.all.set(field,{text:"",files:[],sending:false,loading:false});
+  return ctlDrafts.all.get(field);
+}
+// Written at every change: a phone may drop the page at any moment.
+function ctlKeep(){
+  const kept=[...ctlDrafts.all].map(([field,draft])=>[field,{text:draft.text,files:draft.files.filter(entry=>entry.attachment).map(({attachment,name,size,image})=>({attachment,name,size,image}))}]);
+  try{sessionStore.setItem("cc.ctl-drafts",JSON.stringify(kept.filter(([,draft])=>draft.text||draft.files.length)))}catch(e){}
+}
+function ctlRestoreDrafts(){
+  try{
+    for(const [field,kept] of JSON.parse(sessionStore.getItem("cc.ctl-drafts")||"[]"))
+      if(typeof field==="string"&&typeof kept.text==="string"&&Array.isArray(kept.files))
+        Object.assign(ctlDraft(field),{text:kept.text,files:kept.files.slice(0,MAX_ATTACHMENTS).map(entry=>({...entry,id:++ctlDrafts.serial}))});
+  }catch(e){}
+}
+function ctlBusy(){return [...ctlDrafts.all.values()].some(draft=>draft.sending||draft.loading)}
+// The page does not reload itself over what is being written, sent or spoken.
+function ctlHeld(){
+  return ctlBusy()||Boolean(voice.rec||voice.starting)||[...document.querySelectorAll(".ctl-compose")].some(root=>{
+    const draft=ctlDraft(root.dataset.field);return draft.text||draft.files.length;
+  });
+}
+
+/* ---------- view ---------- */
+function ctlNode(field){return document.querySelector(`.ctl-compose[data-field="${field}"]`)}
+function ctlTool(cls,icon,label,title,run){
+  const button=el("button",cls,svgIcon(icon));button.type="button";button.setAttribute("aria-label",label);button.title=title;button.onclick=run;return button;
+}
+function ctlComposer(field,label,say=false){
+  const root=el("div","ctl-compose"),input=el("textarea"),files=el("ul","ctl-files"),state=el("button","voice-state",el("i"),el("span"));
+  root.dataset.field=field;
+  input.rows=1;input.placeholder=label;input.setAttribute("aria-label",label);
+  input.oninput=()=>{ctlDraft(field).text=input.value;ctlFit(input);ctlKeep()};
+  files.setAttribute("aria-label",tr("Приложенные файлы"));
+  state.type="button";state.onclick=()=>openVoice(field);
+  const attach=ctlTool("attachbtn ctl-attach","paperclip",tr("Приложить файл"),tr("Приложить файл до 200 МБ · хранится 7 дней"),()=>ctlChoose(field));
+  const mic=ctlTool("attachbtn micbtn","mic",tr("Диктовать"),tr("Диктовать: нажмите, чтобы начать и закончить; удерживайте — компьютеры и последние записи"),()=>toggleVoice({project:field}));
+  watchMic(mic,field);
+  const row=el("div","ctl-compose-row",attach,input,mic);
+  if(say){
+    const send=ctlTool("sendbtn","arrow-up",tr("Отправить"),tr("Enter — отправить, Shift+Enter — новая строка"),null);
+    send.type="submit";send.dataset.send=field;row.append(send);
+    input.id="ctl_say";
+    input.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&!isTouch()){e.preventDefault();ctlSay()}};
+  }
+  root.append(files,state,row);ctlRenderField(field,root);
+  return root;
+}
+// Hidden (the other tab of a phone) it has no height yet; it is fitted when it is shown (ctlSettle).
+// Empty, it is as high as its buttons: a browser counts a wrapped hint as text, and the field would shrink at the first letter.
+function ctlFit(input){
+  input.style.height="auto";
+  input.style.height=input.value&&input.scrollHeight?Math.min(input.scrollHeight+2,160)+"px":"";
+}
+function ctlSettle(){
+  for(const input of document.querySelectorAll(".ctl-compose textarea"))if(!input.style.height)ctlFit(input);
+  // The question was answered elsewhere or its task is over: its microphone has no place on the page any more.
+  const spoken=(voice.rec||voice.starting)?.target?.project;
+  if(spoken&&!ctlNode(spoken))stopVoice();
+}
+function ctlLocked(field){const draft=ctlDraft(field);return draft.sending||draft.loading}
+// In place: neither the text being typed nor a button under the finger is replaced by an upload's progress.
+function ctlRenderField(field,root=ctlNode(field)){
+  if(!root)return;
+  const draft=ctlDraft(field),input=root.querySelector("textarea"),list=root.querySelector(".ctl-files");
+  if(input.value!==draft.text){input.value=draft.text;ctlFit(input)}
+  ctlStayLow(()=>{
+    const rows=draft.files.map(entry=>list.querySelector(`[data-file="${entry.id}"]`)||ctlFileRow(field,entry));
+    for(const row of [...list.children])if(!rows.includes(row))row.remove();
+    rows.forEach((row,i)=>{if(list.children[i]!==row)list.insertBefore(row,list.children[i]||null);ctlMarkFile(row,draft.files[i],draft.sending)});
+  });
+  root.querySelector(".ctl-attach").disabled=draft.sending;
+  for(const button of [...root.querySelectorAll("[data-send]"),...document.querySelectorAll(`[data-send="${field}"]`)])button.disabled=ctlLocked(field);
+  paintVoice(root.querySelector(".micbtn"),root.querySelector(".voice-state"),field);
+}
+// A conversation read at its end stays at its end when something under it grows.
+function ctlStayLow(change,always=false){
+  const talk=$("ctl_talk"),low=always||talk.scrollHeight-talk.scrollTop-talk.clientHeight<60;
+  change();
+  if(low)talk.scrollTop=talk.scrollHeight;
+}
+function ctlFileName(name){const [start,end]=ctlNameParts(name),box=el("span","ctl-name",el("span","",start),el("span","",end));box.title=name;return box}
+function ctlSize(bytes){
+  const unit=bytes<1048576?"kilobyte":"megabyte",value=bytes/(bytes<1048576?1024:1048576);
+  return new Intl.NumberFormat(DATE_LOCALE,{style:"unit",unit,unitDisplay:"short",maximumFractionDigits:value<10?1:0}).format(value);
+}
+function ctlFileRow(field,entry){
+  const picture=el("span","ctl-file-pic",svgIcon(entry.image?"image":"file")),remove=ctlTool("","x",tr("Убрать ")+entry.name,tr("Убрать ")+entry.name,()=>ctlDetach(field,entry));
+  if(entry.preview){
+    const image=el("img");image.alt="";image.src=entry.preview;
+    // Not every browser draws every photo format.
+    image.onerror=()=>image.replaceWith(svgIcon("image"));
+    picture.replaceChildren(image);
+  }
+  const row=el("li","ctl-file",picture,el("span","ctl-file-text",ctlFileName(entry.name),el("small")),remove);
+  row.dataset.file=entry.id;return row;
+}
+function ctlMarkFile(row,entry,sending){
+  const note=row.querySelector("small"),loading=!entry.attachment&&!entry.error;
+  const text=entry.error||(loading?tr("Загружается: {0}% из {1}",[entry.percent,ctlSize(entry.size)]):ctlSize(entry.size));
+  row.classList.toggle("error",Boolean(entry.error));
+  if(entry.error)note.setAttribute("role","alert");
+  if(note.textContent!==text)note.textContent=text;
+  let bar=row.querySelector("progress");
+  if(loading&&!bar){bar=el("progress");bar.max=100;bar.setAttribute("aria-label",entry.name);row.append(bar)}
+  if(loading)bar.value=entry.percent;else bar?.remove();
+  row.querySelector("button").disabled=sending;
+}
+// Under a message of the owner: what went with it, by the owner's own names.
+function ctlSent(names){
+  return el("ul","ctl-sent",...names.map(name=>el("li","",svgIcon("paperclip"),ctlFileName(name))));
+}
+
+/* ---------- files ---------- */
+// Why nothing can be attached now, "" when it can.
+function ctlRefusal(field){
+  if(ctl.form)return "Закройте настройки проекта, чтобы приложить файл";
+  if(panelUpdating||ctlDraft(field).sending)return "Дождитесь окончания отправки или загрузки";
+  return ctl.data&&!ctl.data.attaches?"Обновите DeckAway на компьютере проекта, чтобы прикладывать файлы":"";
+}
+function ctlChoose(field){
+  const refusal=ctlRefusal(field);
+  if(refusal)return toast(tr(refusal));
+  ctlDrafts.choosing=field;choosingImages=true;$("ctl_files").click();
+}
+function ctlChosen(input){
+  choosingImages=false;
+  const files=Array.from(input.files||[]);input.value="";
+  ctlAttach(ctlDrafts.choosing,files);
+}
+function ctlFail(entry,reason){entry.error=tr("Не приложен: {0}",[reason]);entry.file=null}
+function ctlAttach(field,files){
+  const draft=ctlDraft(field),room=pictureRoom(draft.files.filter(entry=>!entry.error).length,files.length);
+  if(room<files.length)toast(tr("Можно приложить до 10 файлов"));
+  for(const file of files.slice(0,room)){
+    const image=file.type.startsWith("image/"),entry={id:++ctlDrafts.serial,name:file.name||tr("Файл"),size:file.size,image,file,percent:0,preview:image?URL.createObjectURL(file):null};
+    if(file.size>CTL_FILE_MAX)ctlFail(entry,tr("больше 200 МБ"));else if(!file.size)ctlFail(entry,tr("файл пустой"));
+    draft.files.push(entry);
+  }
+  ctlRenderField(field);
+  return ctlUpload(field);
+}
+// One by one, to the project's own computer, wherever the owner goes meanwhile.
+async function ctlUpload(field){
+  const draft=ctlDraft(field),{deck,id}=ctlPlace(field),next=()=>draft.files.find(entry=>entry.file);
+  if(draft.loading||!next())return;
+  draft.loading=true;
+  for(let entry=next();entry;entry=next()){
+    ctlRenderField(field);
+    try{
+      const name=entry.file.name||"file",photo=["image/heic","image/heif"].includes(entry.file.type);
+      const body=await uploadBody(photo?await prepareImage(entry.file).catch(()=>entry.file):entry.file);
+      if(!draft.files.includes(entry))continue;
+      const path=instancePath(deck,"/api/upload_raw?project="+id+"&filename="+encodeURIComponent(name));
+      const stored=await uploadRequest(path,"application/octet-stream",body,percent=>{entry.percent=percent;ctlRenderField(field)},stop=>{entry.stop=stop});
+      entry.attachment=stored.attachment;entry.image=stored.kind==="image";
+    }catch(e){ctlFail(entry,e.message)}
+    entry.file=null;
+    if(!draft.files.includes(entry))ctlForget(field,entry);  // Taken away just as it arrived.
+    ctlKeep();
+  }
+  draft.loading=false;ctlRenderField(field);
+}
+// A file that cannot be removed now leaves the computer with the week's cleaning.
+function ctlForget(field,{attachment,name}){
+  const {deck,id}=ctlPlace(field);
+  if(attachment)api(instancePath(deck,"/api/controller_discard"),{project:id,attachments:[{attachment,name}]},true).catch(()=>{});
+}
+function ctlDetach(field,entry){
+  const draft=ctlDraft(field);
+  if(draft.sending)return;
+  draft.files=draft.files.filter(item=>item!==entry);
+  if(entry.file)entry.stop?.();
+  if(entry.preview)URL.revokeObjectURL(entry.preview);
+  ctlForget(field,entry);ctlKeep();ctlRenderField(field);
+}
+// Files dropped or pasted on the page: the answer under the pointer or the cursor, otherwise the conversation.
+function ctlFieldAt(e){
+  // The drop zone covers the page, so the card is looked for beneath it.
+  const under=Number.isFinite(e.clientX)&&document.elementsFromPoint?document.elementsFromPoint(e.clientX,e.clientY):[e.target];
+  const card=under.map(node=>node?.closest?.(".ctl-question")).find(Boolean);
+  return card?.querySelector(".ctl-compose")?.dataset.field||ctlSayField();
+}
+function ctlFileGoal(e){
+  const field=ctlFieldAt(e),{task}=ctlPlace(field);
+  const refusal=ctlRefusal(field)||(document.querySelector("dialog[open]:not(.docked)")?"Дождитесь окончания отправки или загрузки":"");
+  const name=(task?ctl.data?.tasks.find(item=>item.id===task)?.title:ctlProjectName(field))||tr("Проект");
+  return {...(refusal?{ok:false,text:refusal}:{ok:true,text:"Отпустите, чтобы приложить к «{0}»",args:[name]}),
+    attached:()=>ctlDraft(field).files.filter(entry=>!entry.error).length,here:()=>true,
+    take:files=>{
+      // On a phone the conversation may be behind the other tab.
+      if(ctl.on&&field===ctlSayField()&&ctl.tab!=="talk"&&$("ctl_tabs").offsetParent)ctlTab("talk");
+      return ctlAttach(field,files);
+    }};
+}
+function ctlProjectName(field){return ctl.projects.find(project=>project.key===ctlPlace(field).key)?.name||""}
+
+/* ---------- speech and sending ---------- */
+// Dictation spoken to this field ends up here (voice.js), whatever is open by then.
+function ctlDictation(field,text){
+  const draft=ctlDraft(field),input=ctlNode(field)?.querySelector("textarea"),next=joinDictation(draft.text,text);
+  if(input){const end=input.value.length;input.setRangeText(next.slice(draft.text.length),end,end,"preserve");ctlFit(input)}
+  draft.text=next;ctlKeep();
+}
+// The draft goes only after the computer has confirmed the message, and only what the message carried.
+async function ctlSubmit(field,action,body,failed){
+  const draft=ctlDraft(field),typed=draft.text,shown=draft.files.slice(),files=shown.filter(entry=>entry.attachment);
+  if(ctlLocked(field))return;
+  if(!typed.trim()&&!files.length)return ctlNode(field)?.querySelector("textarea").focus();
+  draft.sending=true;ctlRenderField(field);
+  try{
+    const attachments=files.map(({attachment,name})=>({attachment,name}));
+    await api(instancePath(ctlPlace(field).deck,"/api/"+action),{...body,text:typed.trim(),...(files.length?{attachments}:{})},true);
+    draft.text=ctlRest(draft.text,typed);draft.files=draft.files.filter(entry=>!shown.includes(entry));
+    for(const entry of shown)if(entry.preview)URL.revokeObjectURL(entry.preview);
+  }catch(e){if(e.message!==STALE)toast(tr(failed)+": "+e.message)}
+  finally{draft.sending=false;ctlKeep();ctlRenderField(field)}
+  await loadController();loadControllers();
+}
+function ctlSay(){return ctlSubmit(ctlSayField(),"controller_say",{project:ctl.id},"Не отправлено")}
+
+if(typeof module!=="undefined")module.exports={ctlPlace,ctlNameParts,ctlRest};
 // Settings: six sections, one card pattern (icon, title, coloured status, meta, one primary action, a
 // "more" menu), editors that open in place of the card they edit, a getting-started card and dots on
 // sections that need attention. Bundled before app.js; nothing here touches the page at load time.
@@ -9275,8 +9548,8 @@ async function linkDeck(deck){
 function deckHasLink(deck){return [deck.url,...(deck.urls||[])].some(u=>String(u).startsWith("tunnel://"))}
 
 if(typeof module!=="undefined")module.exports={tunnelState,deckHasLink};
-// Files dragged onto the window (desktop, iPad Split View) are attached to the open session, the same
-// way as the paperclip and paste. The terminal is a frame with its own document, so it is watched too.
+// Files dragged onto the window (desktop, iPad Split View) are attached to the open session or project, the
+// same way as the paperclip and paste. The terminal is a frame with its own document, so it is watched too.
 // Bundled before app.js; nothing here runs at load time.
 let dropHideTimer=null,dragFromPage=false;
 // A picture dragged from the page itself (a thumbnail) is not a file from outside.
@@ -9297,19 +9570,26 @@ function showDropZone(target){
 }
 function hideDropZone(){clearTimeout(dropHideTimer);$("drop_zone").hidden=true}
 function dropBlocked(){return sending||uploading||panelUpdating||Boolean(document.querySelector("dialog[open]:not(.docked)"))}
+// Files go to what is on the screen: the project's page has its own fields, and a session hidden behind it gets
+// nothing. `take` attaches them, `attached` counts what is there, `here`: is it still what the owner looks at.
+function fileGoal(e){
+  if(ctl.on)return ctlFileGoal(e);
+  const name=active,deck=selectedDeck;
+  return {...dropTarget(cur(),dropBlocked()),attached:()=>attachmentsFor(name).length,here:()=>name===active&&deck===selectedDeck,take:files=>uploadImages(files)};
+}
 function onFileDrag(e){
   if(!dragHasFiles(e))return;
   e.preventDefault();
-  const target=dropTarget(cur(),dropBlocked());
-  e.dataTransfer.dropEffect=target.ok?"copy":"none";
-  showDropZone(target);
+  const goal=fileGoal(e);
+  e.dataTransfer.dropEffect=goal.ok?"copy":"none";
+  showDropZone(goal);
 }
 function onFileDrop(e){
   if(!dragHasFiles(e))return;
   e.preventDefault();hideDropZone();
-  const target=dropTarget(cur(),dropBlocked()),files=Array.from(e.dataTransfer.files||[]);
-  if(!target.ok){toast(tr(target.text));return}
-  uploadImages(files);
+  const goal=fileGoal(e),files=Array.from(e.dataTransfer.files||[]);
+  if(!goal.ok){toast(tr(goal.text));return}
+  goal.take(files);
 }
 // Files in a paste: a screenshot or a copied picture. Text with a picture beside it (a copied table, a
 // document fragment) stays text. Pure for tests.
@@ -9375,20 +9655,20 @@ async function fetchPicture(src,index){
   if(await isSmallPicture(blob))return null;
   return new File([blob],"pasted-"+index+"."+blob.type.slice(6).split(/[+;]/)[0],{type:blob.type});
 }
-async function attachPastedPictures(sources,ready){
-  const name=active,deck=selectedDeck,files=ready.slice();
+async function attachPastedPictures(sources,ready,goal){
+  const files=ready.slice();
   let wanted=ready.length;
-  const room=pictureRoom(attachmentsFor(name).length,MAX_ATTACHMENTS);
+  const room=pictureRoom(goal.attached(),MAX_ATTACHMENTS);
   for(const [index,src] of sources.entries()){
     // A copied page may name dozens: only what can still be attached is asked for, the rest is counted.
     if(files.length>=room||index>=PICTURE_TRIES||!pictureAllowed(src)){wanted++;continue}
     try{const file=await fetchPicture(src,index+1);if(file){files.push(file);wanted++}}
     catch(e){wanted++}
   }
-  if(name!==active||deck!==selectedDeck||!wanted)return;
-  const fit=files.slice(0,pictureRoom(attachmentsFor(name).length,files.length));
+  if(!goal.here()||!wanted)return;
+  const fit=files.slice(0,pictureRoom(goal.attached(),files.length));
   if(fit.length<wanted)toast(tr("Картинок приложено: {0} из {1}. Остальные сохраните и приложите файлами",[fit.length,wanted]));
-  if(fit.length)await uploadImages(fit);
+  if(fit.length)await goal.take(fit);
 }
 // A paste anywhere on the page or in the live terminal attaches the picture, not only in the message field.
 function onFilePaste(e){
@@ -9397,17 +9677,17 @@ function onFilePaste(e){
   const caught=Boolean(e.target?.closest?.("#paste_catch,#paste_box"));
   const data=e.clipboardData,files=pastedFiles(data),sources=files.length||caught?[]:pastedPictures(data);
   if(!files.length&&!sources.length)return;
-  const target=dropTarget(cur(),dropBlocked());
+  const goal=fileGoal(e);
   if(sources.length){
     // The text goes where a paste always goes; its pictures are attached beside it.
     const ready=Array.from(data.files||[]).filter(file=>file.type.startsWith("image/"));
-    if(target.ok)attachPastedPictures(ready.length?[]:sources,ready);
+    if(goal.ok)attachPastedPictures(ready.length?[]:sources,ready,goal);
     return;
   }
   // Otherwise the terminal would receive an empty paste, and a field of an open dialog the file's name.
   e.preventDefault();e.stopPropagation();
-  if(!target.ok){toast(tr(target.text));return}
-  uploadImages(files);
+  if(!goal.ok){toast(tr(goal.text));return}
+  goal.take(files);
 }
 function watchFileDrops(win){
   win.addEventListener("paste",onFilePaste,true);
@@ -9849,8 +10129,8 @@ function takeRichPaste(event){
     if($("paste_dlg").open)$("paste_dlg").close();
     insertIntoMessage(whole);
     if(!sources.length&&!files.length)return;
-    const target=dropTarget(cur(),dropBlocked());
-    if(target.ok)attachPastedPictures(files.length?[]:sources,files);else toast(tr(target.text));
+    const goal=fileGoal(event);
+    if(goal.ok)attachPastedPictures(files.length?[]:sources,files,goal);else toast(tr(goal.text));
   },0);
 }
 // A paste by the menu (a phone, a right click) goes straight into the field and brings no pictures: when its
@@ -10129,7 +10409,8 @@ function bytesToBase64(bytes){
 if(typeof module!=="undefined")module.exports={downsample,cutPoint,hasSpeech,encodeWav,joinDictation,voicePieceKey,bytesToBase64,VOICE_RATE};
 // Dictation: the microphone button records, a computer with whisper.cpp turns each piece into text, and the
 // text joins the draft of the session it was spoken to. Pieces wait in IndexedDB until their text is there.
-const voice={doneAt:0,rec:null,starting:null,working:false,engine:undefined,engineAt:0,computers:[],retry:null,failures:0,error:"",pending:0,prompts:new Map(),held:false};
+// `from`: the project's field the dialog was opened from; `fields`: where the waiting pieces go ("": a session).
+const voice={doneAt:0,doneField:"",from:"",fields:[],rec:null,starting:null,working:false,engine:undefined,engineAt:0,computers:[],retry:null,failures:0,error:"",pending:0,prompts:new Map(),held:false};
 const VOICE_ENGINE_MS=300000,VOICE_ASK_MS=8000,VOICE_RETRY=[5,15,30,60],VOICE_DONE_MS=4000;
 
 // The first ready computer answers the question; a sleeping one is not waited for.
@@ -10151,21 +10432,23 @@ function voiceEngine(force=false){
       .then(j=>settle(index,{id,...j.voice}),e=>settle(index,{id,unreachable:e.message})));
   });
 }
-// target: where the text goes instead of the message draft ({decision: computer/id}: that answer field).
+// target: where the text goes instead of the message draft ({decision: computer/id}: that answer field;
+// {project: field}: a field of a project's page, which needs no open session).
 async function toggleVoice(target=null){
   if(voice.held){voice.held=false;return}  // A long press opened the dialog instead.
   if(voice.rec)return stopVoice();
-  if(voice.starting||!active)return;
+  if(voice.starting||!active&&!target?.project)return;
   if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){toast(tr("Микрофон работает только по https: откройте панель по её https-адресу"));return}
   const start={epoch:deckEpoch,session:active,target};voice.starting=start;
   let context,stream,recording=false;
-  const current=()=>voice.starting===start&&start.epoch===deckEpoch&&start.session===active;
+  // Leaving a project's field cancels its start by itself (leaveVoice); sessions behind the page do not matter to it.
+  const current=()=>voice.starting===start&&Boolean(target?.project||start.epoch===deckEpoch&&start.session===active);
   try{
     // Created inside the tap: Safari keeps an audio context made later silent.
     context=new (window.AudioContext||window.webkitAudioContext)();
     const engine=await voiceEngine();
     if(!current())return;
-    if(engine===null){openVoice();return}
+    if(engine===null){openVoice(target?.project);return}
     stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
     if(!current())return;
     // Not awaited: WebKit settles it only once audio runs, which the recording itself starts.
@@ -10182,7 +10465,7 @@ async function toggleVoice(target=null){
 }
 function startRecording(context,stream,target=null){
   const source=context.createMediaStreamSource(stream),node=context.createScriptProcessor(4096,1,1);
-  const rec={id:String(Date.now()),seq:0,deck:selectedDeck,session:active,target,context,stream,source,node,
+  const rec={id:String(Date.now()),seq:0,deck:selectedDeck,session:target?.project?ctlProjectName(target.project):active,target,context,stream,source,node,
     chunks:[],length:0,rate:context.sampleRate,started:Date.now(),ticks:0,saving:Promise.resolve(),lock:null};
   node.onaudioprocess=e=>{const data=e.inputBuffer.getChannelData(0);rec.chunks.push(new Float32Array(data));rec.length+=data.length};
   source.connect(node);node.connect(context.destination);
@@ -10229,6 +10512,12 @@ function stopVoice(message){
   if(message)toast(message,true);
   renderVoice();
 }
+// The field spoken to leaves the screen: the microphone never goes on unseen, and what was said is kept. An answer
+// to a decision stays in sight: its panel does not close with the page.
+function leaveVoice(){
+  const now=voice.rec||voice.starting;
+  if(now&&!now.target?.decision)stopVoice();
+}
 async function transcribePiece(piece,engine){
   const answer=await gatewayApi(instancePath(engine,"/api/transcribe"),
     {audio:bytesToBase64(new Uint8Array(piece.wav)),language:"auto",prompt:voice.prompts.get(piece.rec)||""});
@@ -10241,6 +10530,7 @@ async function transcribePiece(piece,engine){
 function deliverDictation(piece){
   if(!piece.text)return;
   if(piece.target?.decision)return decisionDictation(piece.target.decision,piece.text);
+  if(piece.target?.project)return ctlDictation(piece.target.project,piece.text);
   if(piece.session!==active){messageDrafts.set(piece.session,joinDictation(messageDrafts.get(piece.session)||"",piece.text));return}
   const box=$("msg"),end=box.value.length;
   box.setRangeText(joinDictation(box.value,piece.text).slice(end),end,end,"preserve");
@@ -10249,13 +10539,15 @@ function deliverDictation(piece){
 async function voiceStep(){
   const live=voice.rec?.id;
   const pieces=(await voicePieces()).filter(p=>!(p.open&&p.rec===live)).sort((a,b)=>a.key<b.key?-1:1);
-  voice.pending=pieces.length;renderVoice();
-  // A piece is put in the draft only after every earlier piece of its recording, and only on its own computer.
+  voice.pending=pieces.length;voice.fields=pieces.map(p=>p.target?.project||"");renderVoice();
+  // A piece is put in the draft only after every earlier piece of its recording, and only on its own computer
+  // (a project's field names its computer itself).
   const first=new Map();for(const p of pieces)if(!first.has(p.rec))first.set(p.rec,p);
-  const ready=[...first.values()].find(p=>typeof p.text==="string"&&p.deck===selectedDeck);
+  const ready=[...first.values()].find(p=>typeof p.text==="string"&&(p.target?.project||p.deck===selectedDeck));
   if(ready){
+    const field=ready.target?.project||"";
     deliverDictation(ready);
-    if(ready.text&&ready.session===active&&!ready.target){voice.doneAt=Date.now();setTimeout(renderVoice,VOICE_DONE_MS+50)}
+    if(ready.text&&(field||ready.session===active&&!ready.target)){voice.doneAt=Date.now();voice.doneField=field;setTimeout(renderVoice,VOICE_DONE_MS+50)}
     if(ready.text)await voiceKeep({rec:ready.rec,deck:ready.deck,session:ready.session},ready.text);
     await voiceRemove(ready.key);return true;
   }
@@ -10279,30 +10571,38 @@ async function runVoice(){
   }finally{voice.working=false;renderVoice()}
 }
 // Under the field, visible with the keyboard open too: what happens to the speech, and where its text goes.
-function voiceStatus(){
-  const rec=voice.rec;
-  if(rec){
+// `field`: one of a project's page, or "" for the session's.
+function voiceStatus(field=""){
+  const rec=voice.rec,waits=voice.fields.includes(field);
+  if(rec&&(rec.target?.project||"")===field){
     const seconds=Math.floor((Date.now()-rec.started)/1000);
-    return ["rec",Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")+" · "+(rec.target?tr("текст появится в поле ответа на вопрос"):tr("текст появляется в конце поля по ходу записи"))];
+    return ["rec",Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")+" · "+(rec.target?.decision?tr("текст появится в поле ответа на вопрос"):tr("текст появляется в конце поля по ходу записи"))];
   }
-  if(voice.pending&&voice.error)return ["error",tr("Запись сохранена, распознать пока не удалось: {0}",[voice.error])];
-  if(voice.pending)return ["busy",tr("Распознаётся… текст встанет в конец поля")];
-  if(Date.now()-voice.doneAt<VOICE_DONE_MS)return ["done",tr("Текст добавлен в конец поля")];
+  if(waits&&voice.error)return ["error",tr("Запись сохранена, распознать пока не удалось: {0}",[voice.error])];
+  if(waits)return ["busy",tr("Распознаётся… текст встанет в конец поля")];
+  if(voice.doneField===field&&Date.now()-voice.doneAt<VOICE_DONE_MS)return ["done",tr("Текст добавлен в конец поля")];
   return ["",""];
 }
-function renderVoice(){
-  const button=$("b_mic"),state=$("voice_state"),[kind,text]=voiceStatus();
-  button.classList.toggle("on",Boolean(voice.rec));button.classList.toggle("busy",kind==="busy");
-  button.setAttribute("aria-pressed",voice.rec?"true":"false");
-  renderDecisionMics();
+function paintVoice(button,state,field=""){
+  const [kind,text]=voiceStatus(field),on=Boolean(voice.rec)&&(voice.rec.target?.project||"")===field;
+  button.classList.toggle("on",on);button.classList.toggle("busy",kind==="busy");
+  button.setAttribute("aria-pressed",String(on));
   state.hidden=!text;state.className="voice-state "+kind;state.querySelector("span").textContent=text;
 }
-function watchVoice(){
-  const button=$("b_mic");let timer=null;
-  // A long press opens the computers that recognise speech and the last dictations.
-  button.addEventListener("pointerdown",()=>{timer=setTimeout(()=>{voice.held=true;openVoice()},600)});
+function renderVoice(){
+  paintVoice($("b_mic"),$("voice_state"));
+  renderDecisionMics();
+  for(const root of document.querySelectorAll(".ctl-compose"))paintVoice(root.querySelector(".micbtn"),root.querySelector(".voice-state"),root.dataset.field);
+}
+// A long press opens the computers that recognise speech and the last dictations.
+function watchMic(button,field=""){
+  let timer=null;
+  button.addEventListener("pointerdown",()=>{timer=setTimeout(()=>{voice.held=true;openVoice(field)},600)});
   for(const name of ["pointerup","pointercancel","pointerleave"])button.addEventListener(name,()=>clearTimeout(timer));
-  button.addEventListener("contextmenu",e=>{e.preventDefault();clearTimeout(timer);if(!voice.held)openVoice()});
+  button.addEventListener("contextmenu",e=>{e.preventDefault();clearTimeout(timer);if(!voice.held)openVoice(field)});
+}
+function watchVoice(){
+  watchMic($("b_mic"));
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)runVoice()});
   addEventListener("online",runVoice);
   voicePrune().catch(()=>{});runVoice();
@@ -10351,15 +10651,20 @@ async function renderVoiceTexts(){
   box.replaceChildren(...texts.map(t=>{
     const copy=el("button","voice-link",tr("Копировать")),put=el("button","voice-link",tr("В поле"));
     copy.onclick=()=>navigator.clipboard.writeText(t.text).then(()=>toast(tr("Скопировано"),true),()=>toast(tr("Не удалось скопировать")));
-    put.onclick=()=>{if(!active)return;deliverDictation({session:active,text:t.text});$("voice_dlg").close()};
+    put.onclick=()=>{
+      // On a project's page the session behind it is not what the owner sees.
+      const field=ctl.on?ctlNode(voice.from)?voice.from:ctlSayField():"";
+      if(!field&&!active)return;
+      deliverDictation(field?{target:{project:field},text:t.text}:{session:active,text:t.text});$("voice_dlg").close();
+    };
     const text=el("p","",t.text);text.onclick=()=>text.classList.toggle("open");
     return el("div","voice-text",text,el("div","voice-text-foot",el("small","",voiceWhen(t.at)+" · "+t.session),copy,put));
   }));
   $("voice_texts_title").hidden=!texts.length;
 }
 function renderVoiceDialog(){if($("voice_dlg").open)renderVoiceComputers()}
-function openVoice(){
-  const dialog=$("voice_dlg");
+function openVoice(field=""){
+  const dialog=$("voice_dlg");voice.from=field;
   if(!dialog.open)dialog.showModal();
   renderVoiceComputers();renderVoiceTexts();
   if(!voice.computers.length||Date.now()-voice.engineAt>5000)voiceEngine(true).then(watchVoiceInstall);
@@ -11006,9 +11311,11 @@ function renderAttachments(){
 }
 // XHR instead of fetch: large phone videos take minutes and need visible progress.
 // The file goes as a raw body: a phone never holds a base64 copy of a large video in memory.
-function uploadRequest(path,contentType,payload,progress){
+// `started` is given a way to stop it.
+function uploadRequest(address,contentType,payload,progress,started=()=>{}){
   return new Promise((resolve,reject)=>{
-    const xhr=new XMLHttpRequest();xhr.open("POST",activePath(path));xhr.setRequestHeader("Content-Type",contentType);
+    const xhr=new XMLHttpRequest();xhr.open("POST",address);xhr.setRequestHeader("Content-Type",contentType);
+    started(()=>xhr.abort());xhr.onabort=()=>reject(new Error("stopped"));
     xhr.upload.onprogress=e=>{if(e.lengthComputable)progress(Math.round(e.loaded/e.total*100))};
     xhr.onerror=()=>reject(new Error(tr("Не удалось загрузить файл: нет соединения")));
     xhr.onload=()=>{
@@ -11031,11 +11338,11 @@ async function uploadBody(file){
 async function uploadFile(name,file,image,progress){
   const query="?name="+encodeURIComponent(name)+"&filename="+encodeURIComponent(file.name||"file");
   image=await uploadBody(image);
-  try{return await uploadRequest("/api/upload_raw"+query,"application/octet-stream",image,progress)}
+  try{return await uploadRequest(activePath("/api/upload_raw"+query),"application/octet-stream",image,progress)}
   catch(error){
     if(error.status!==404)throw error;
     // A connected DeckAway older than 1.9 only knows the JSON upload.
-    return uploadRequest("/api/upload","application/json",JSON.stringify({name,data:await readImageData(image),filename:file.name||"file"}),progress);
+    return uploadRequest(activePath("/api/upload"),"application/json",JSON.stringify({name,data:await readImageData(image),filename:file.name||"file"}),progress);
   }
 }
 function chooseImages(){
@@ -11496,7 +11803,7 @@ if([...$("n_source").options].some(o=>o.value===old))$("n_source").value=old;els
   renderNewAgentReadiness();
 }
 function saveLanguage(){
-  if(sending||uploading||choosingImages){toast(tr("Дождитесь окончания отправки или загрузки"));return}
+  if(sending||uploading||choosingImages||ctlBusy()){toast(tr("Дождитесь окончания отправки или загрузки"));return}
   try{stashDrafts()}catch(e){toast(tr("Не удалось сохранить черновик. Очистите поле перед обновлением."));return}
   document.cookie="cc_lang="+encodeURIComponent($("ui_language").value)+"; Path=/; Max-Age=31536000; SameSite=Lax"+(location.protocol==="https:"?"; Secure":"");
   location.reload();
@@ -11522,7 +11829,7 @@ async function loadVersion(){
 }
 async function startPanelUpdate(){
   if(panelUpdating||!panelVersion||!panelVersion.can_update)return;
-  if(sending||uploading||choosingImages){toast(tr("Дождитесь окончания отправки или загрузки"));return}
+  if(sending||uploading||choosingImages||ctlBusy()){toast(tr("Дождитесь окончания отправки или загрузки"));return}
   sheet(false);
   renderVersion({...panelVersion,job:{phase:"checking",message:tr("Запускаю обновление…")}});
   try{
@@ -11688,14 +11995,14 @@ function stashDrafts(){
 }
 function refreshInterface(){
   if(filesDirty()){toast(tr("Сохраните или закройте файл: он открыт на этом компьютере"));return}
-  if(sending||uploading||choosingImages){toast(tr("Дождитесь окончания отправки или загрузки"));return}
+  if(sending||uploading||choosingImages||ctlBusy()){toast(tr("Дождитесь окончания отправки или загрузки"));return}
   try{stashDrafts()}catch(e){
     if($("msg").value||attachmentsFor(active).length){toast(tr("Не удалось сохранить черновик. Очистите поле перед обновлением."));return}
   }
   location.reload();
 }
 function canAutoRefresh(){
-  return !document.hidden&&!panelUpdating&&!sending&&!uploading&&!choosingImages&&!filesDirty()&&!Array.from(imageAttachments.values()).some(images=>images.length)&&!Array.from(messageDrafts.values()).some(Boolean)&&!$("msg").value&&!document.querySelector("dialog[open]:not(.docked)")&&
+  return !document.hidden&&!panelUpdating&&!sending&&!uploading&&!choosingImages&&!ctlHeld()&&!filesDirty()&&!Array.from(imageAttachments.values()).some(images=>images.length)&&!Array.from(messageDrafts.values()).some(Boolean)&&!$("msg").value&&!document.querySelector("dialog[open]:not(.docked)")&&
     !$("sheet").classList.contains("on")&&!document.body.classList.contains("drawer")&&
     (!cur()||(curMode()==="screen"&&$("pre").scrollTop+$("pre").clientHeight>=$("pre").scrollHeight-40))&&
     !String(window.getSelection())&&
@@ -11799,7 +12106,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden){loadInbox
 // Last: everything above is declared. What this browser showed before is on screen before the first answer.
 applyTheme();showRemembered();showRememberedDecks();renderTabs();show();renderInteg();
 if(boardStored("on",false)===true)setBoard(true);
-ctl.back=String(boardStored("controller",null)??"");loadControllers();  // 3.1 kept a number.
+ctlRestoreDrafts();ctl.back=String(boardStored("controller",null)??"");loadControllers();  // 3.1 kept a number.
 setInterval(()=>{if(!document.hidden)loadControllers()},15000);
 addEventListener("pagehide",keepScreens);watchRichPaste();watchScreenCopy();watchQuotes();watchVoice();
 // A row that appears above or below the screen (summary, context, a question) makes it shorter: text that

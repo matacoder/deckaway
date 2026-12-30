@@ -67,8 +67,8 @@ function takeRichPaste(event){
     if($("paste_dlg").open)$("paste_dlg").close();
     insertIntoMessage(whole);
     if(!sources.length&&!files.length)return;
-    const target=dropTarget(cur(),dropBlocked());
-    if(target.ok)attachPastedPictures(files.length?[]:sources,files);else toast(tr(target.text));
+    const goal=fileGoal(event);
+    if(goal.ok)attachPastedPictures(files.length?[]:sources,files,goal);else toast(tr(goal.text));
   },0);
 }
 // A paste by the menu (a phone, a right click) goes straight into the field and brings no pictures: when its

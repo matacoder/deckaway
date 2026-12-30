@@ -105,10 +105,10 @@ def model(agent, stage):
     return codex_model(kind) if agent == 'codex' else {'claude': CLAUDE_MODELS, 'antigravity': AGY_MODELS}[agent][kind]
 
 
-def command(agent, stage, chosen, tree, pictures=None):
-    """The argument list; the brief comes on stdin (`stdin_text`). `pictures`: a folder outside the tree it may read."""
+def command(agent, stage, chosen, tree, folders=()):
+    """The argument list; the brief comes on stdin (`stdin_text`). `folders`: outside the tree, it may read them."""
     writes = stage in WRITES
-    extra = ['--add-dir', str(pictures)] if pictures and agent != 'codex' else []
+    extra = [] if agent == 'codex' else [part for folder in folders for part in ('--add-dir', str(folder))]
     path = program(agent)
     if agent == 'claude':
         mode = ['--permission-mode', 'acceptEdits', '--settings', SANDBOX, '--disallowedTools', ','.join(REFUSED)] if writes else ['--tools', '' if stage == 'talk' else 'Read,Grep,Glob']

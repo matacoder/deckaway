@@ -1,6 +1,7 @@
 // Dictation: the microphone button records, a computer with whisper.cpp turns each piece into text, and the
 // text joins the draft of the session it was spoken to. Pieces wait in IndexedDB until their text is there.
-const voice={doneAt:0,rec:null,starting:null,working:false,engine:undefined,engineAt:0,computers:[],retry:null,failures:0,error:"",pending:0,prompts:new Map(),held:false};
+// `from`: the project's field the dialog was opened from; `fields`: where the waiting pieces go ("": a session).
+const voice={doneAt:0,doneField:"",from:"",fields:[],rec:null,starting:null,working:false,engine:undefined,engineAt:0,computers:[],retry:null,failures:0,error:"",pending:0,prompts:new Map(),held:false};
 const VOICE_ENGINE_MS=300000,VOICE_ASK_MS=8000,VOICE_RETRY=[5,15,30,60],VOICE_DONE_MS=4000;
 
 // The first ready computer answers the question; a sleeping one is not waited for.
@@ -22,21 +23,23 @@ function voiceEngine(force=false){
       .then(j=>settle(index,{id,...j.voice}),e=>settle(index,{id,unreachable:e.message})));
   });
 }
-// target: where the text goes instead of the message draft ({decision: computer/id}: that answer field).
+// target: where the text goes instead of the message draft ({decision: computer/id}: that answer field;
+// {project: field}: a field of a project's page, which needs no open session).
 async function toggleVoice(target=null){
   if(voice.held){voice.held=false;return}  // A long press opened the dialog instead.
   if(voice.rec)return stopVoice();
-  if(voice.starting||!active)return;
+  if(voice.starting||!active&&!target?.project)return;
   if(!window.isSecureContext||!navigator.mediaDevices?.getUserMedia){toast(tr("Микрофон работает только по https: откройте панель по её https-адресу"));return}
   const start={epoch:deckEpoch,session:active,target};voice.starting=start;
   let context,stream,recording=false;
-  const current=()=>voice.starting===start&&start.epoch===deckEpoch&&start.session===active;
+  // Leaving a project's field cancels its start by itself (leaveVoice); sessions behind the page do not matter to it.
+  const current=()=>voice.starting===start&&Boolean(target?.project||start.epoch===deckEpoch&&start.session===active);
   try{
     // Created inside the tap: Safari keeps an audio context made later silent.
     context=new (window.AudioContext||window.webkitAudioContext)();
     const engine=await voiceEngine();
     if(!current())return;
-    if(engine===null){openVoice();return}
+    if(engine===null){openVoice(target?.project);return}
     stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
     if(!current())return;
     // Not awaited: WebKit settles it only once audio runs, which the recording itself starts.
@@ -53,7 +56,7 @@ async function toggleVoice(target=null){
 }
 function startRecording(context,stream,target=null){
   const source=context.createMediaStreamSource(stream),node=context.createScriptProcessor(4096,1,1);
-  const rec={id:String(Date.now()),seq:0,deck:selectedDeck,session:active,target,context,stream,source,node,
+  const rec={id:String(Date.now()),seq:0,deck:selectedDeck,session:target?.project?ctlProjectName(target.project):active,target,context,stream,source,node,
     chunks:[],length:0,rate:context.sampleRate,started:Date.now(),ticks:0,saving:Promise.resolve(),lock:null};
   node.onaudioprocess=e=>{const data=e.inputBuffer.getChannelData(0);rec.chunks.push(new Float32Array(data));rec.length+=data.length};
   source.connect(node);node.connect(context.destination);
@@ -100,6 +103,12 @@ function stopVoice(message){
   if(message)toast(message,true);
   renderVoice();
 }
+// The field spoken to leaves the screen: the microphone never goes on unseen, and what was said is kept. An answer
+// to a decision stays in sight: its panel does not close with the page.
+function leaveVoice(){
+  const now=voice.rec||voice.starting;
+  if(now&&!now.target?.decision)stopVoice();
+}
 async function transcribePiece(piece,engine){
   const answer=await gatewayApi(instancePath(engine,"/api/transcribe"),
     {audio:bytesToBase64(new Uint8Array(piece.wav)),language:"auto",prompt:voice.prompts.get(piece.rec)||""});
@@ -112,6 +121,7 @@ async function transcribePiece(piece,engine){
 function deliverDictation(piece){
   if(!piece.text)return;
   if(piece.target?.decision)return decisionDictation(piece.target.decision,piece.text);
+  if(piece.target?.project)return ctlDictation(piece.target.project,piece.text);
   if(piece.session!==active){messageDrafts.set(piece.session,joinDictation(messageDrafts.get(piece.session)||"",piece.text));return}
   const box=$("msg"),end=box.value.length;
   box.setRangeText(joinDictation(box.value,piece.text).slice(end),end,end,"preserve");
@@ -120,13 +130,15 @@ function deliverDictation(piece){
 async function voiceStep(){
   const live=voice.rec?.id;
   const pieces=(await voicePieces()).filter(p=>!(p.open&&p.rec===live)).sort((a,b)=>a.key<b.key?-1:1);
-  voice.pending=pieces.length;renderVoice();
-  // A piece is put in the draft only after every earlier piece of its recording, and only on its own computer.
+  voice.pending=pieces.length;voice.fields=pieces.map(p=>p.target?.project||"");renderVoice();
+  // A piece is put in the draft only after every earlier piece of its recording, and only on its own computer
+  // (a project's field names its computer itself).
   const first=new Map();for(const p of pieces)if(!first.has(p.rec))first.set(p.rec,p);
-  const ready=[...first.values()].find(p=>typeof p.text==="string"&&p.deck===selectedDeck);
+  const ready=[...first.values()].find(p=>typeof p.text==="string"&&(p.target?.project||p.deck===selectedDeck));
   if(ready){
+    const field=ready.target?.project||"";
     deliverDictation(ready);
-    if(ready.text&&ready.session===active&&!ready.target){voice.doneAt=Date.now();setTimeout(renderVoice,VOICE_DONE_MS+50)}
+    if(ready.text&&(field||ready.session===active&&!ready.target)){voice.doneAt=Date.now();voice.doneField=field;setTimeout(renderVoice,VOICE_DONE_MS+50)}
     if(ready.text)await voiceKeep({rec:ready.rec,deck:ready.deck,session:ready.session},ready.text);
     await voiceRemove(ready.key);return true;
   }
@@ -150,30 +162,38 @@ async function runVoice(){
   }finally{voice.working=false;renderVoice()}
 }
 // Under the field, visible with the keyboard open too: what happens to the speech, and where its text goes.
-function voiceStatus(){
-  const rec=voice.rec;
-  if(rec){
+// `field`: one of a project's page, or "" for the session's.
+function voiceStatus(field=""){
+  const rec=voice.rec,waits=voice.fields.includes(field);
+  if(rec&&(rec.target?.project||"")===field){
     const seconds=Math.floor((Date.now()-rec.started)/1000);
-    return ["rec",Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")+" · "+(rec.target?tr("текст появится в поле ответа на вопрос"):tr("текст появляется в конце поля по ходу записи"))];
+    return ["rec",Math.floor(seconds/60)+":"+String(seconds%60).padStart(2,"0")+" · "+(rec.target?.decision?tr("текст появится в поле ответа на вопрос"):tr("текст появляется в конце поля по ходу записи"))];
   }
-  if(voice.pending&&voice.error)return ["error",tr("Запись сохранена, распознать пока не удалось: {0}",[voice.error])];
-  if(voice.pending)return ["busy",tr("Распознаётся… текст встанет в конец поля")];
-  if(Date.now()-voice.doneAt<VOICE_DONE_MS)return ["done",tr("Текст добавлен в конец поля")];
+  if(waits&&voice.error)return ["error",tr("Запись сохранена, распознать пока не удалось: {0}",[voice.error])];
+  if(waits)return ["busy",tr("Распознаётся… текст встанет в конец поля")];
+  if(voice.doneField===field&&Date.now()-voice.doneAt<VOICE_DONE_MS)return ["done",tr("Текст добавлен в конец поля")];
   return ["",""];
 }
-function renderVoice(){
-  const button=$("b_mic"),state=$("voice_state"),[kind,text]=voiceStatus();
-  button.classList.toggle("on",Boolean(voice.rec));button.classList.toggle("busy",kind==="busy");
-  button.setAttribute("aria-pressed",voice.rec?"true":"false");
-  renderDecisionMics();
+function paintVoice(button,state,field=""){
+  const [kind,text]=voiceStatus(field),on=Boolean(voice.rec)&&(voice.rec.target?.project||"")===field;
+  button.classList.toggle("on",on);button.classList.toggle("busy",kind==="busy");
+  button.setAttribute("aria-pressed",String(on));
   state.hidden=!text;state.className="voice-state "+kind;state.querySelector("span").textContent=text;
 }
-function watchVoice(){
-  const button=$("b_mic");let timer=null;
-  // A long press opens the computers that recognise speech and the last dictations.
-  button.addEventListener("pointerdown",()=>{timer=setTimeout(()=>{voice.held=true;openVoice()},600)});
+function renderVoice(){
+  paintVoice($("b_mic"),$("voice_state"));
+  renderDecisionMics();
+  for(const root of document.querySelectorAll(".ctl-compose"))paintVoice(root.querySelector(".micbtn"),root.querySelector(".voice-state"),root.dataset.field);
+}
+// A long press opens the computers that recognise speech and the last dictations.
+function watchMic(button,field=""){
+  let timer=null;
+  button.addEventListener("pointerdown",()=>{timer=setTimeout(()=>{voice.held=true;openVoice(field)},600)});
   for(const name of ["pointerup","pointercancel","pointerleave"])button.addEventListener(name,()=>clearTimeout(timer));
-  button.addEventListener("contextmenu",e=>{e.preventDefault();clearTimeout(timer);if(!voice.held)openVoice()});
+  button.addEventListener("contextmenu",e=>{e.preventDefault();clearTimeout(timer);if(!voice.held)openVoice(field)});
+}
+function watchVoice(){
+  watchMic($("b_mic"));
   document.addEventListener("visibilitychange",()=>{if(!document.hidden)runVoice()});
   addEventListener("online",runVoice);
   voicePrune().catch(()=>{});runVoice();
@@ -222,15 +242,20 @@ async function renderVoiceTexts(){
   box.replaceChildren(...texts.map(t=>{
     const copy=el("button","voice-link",tr("Копировать")),put=el("button","voice-link",tr("В поле"));
     copy.onclick=()=>navigator.clipboard.writeText(t.text).then(()=>toast(tr("Скопировано"),true),()=>toast(tr("Не удалось скопировать")));
-    put.onclick=()=>{if(!active)return;deliverDictation({session:active,text:t.text});$("voice_dlg").close()};
+    put.onclick=()=>{
+      // On a project's page the session behind it is not what the owner sees.
+      const field=ctl.on?ctlNode(voice.from)?voice.from:ctlSayField():"";
+      if(!field&&!active)return;
+      deliverDictation(field?{target:{project:field},text:t.text}:{session:active,text:t.text});$("voice_dlg").close();
+    };
     const text=el("p","",t.text);text.onclick=()=>text.classList.toggle("open");
     return el("div","voice-text",text,el("div","voice-text-foot",el("small","",voiceWhen(t.at)+" · "+t.session),copy,put));
   }));
   $("voice_texts_title").hidden=!texts.length;
 }
 function renderVoiceDialog(){if($("voice_dlg").open)renderVoiceComputers()}
-function openVoice(){
-  const dialog=$("voice_dlg");
+function openVoice(field=""){
+  const dialog=$("voice_dlg");voice.from=field;
   if(!dialog.open)dialog.showModal();
   renderVoiceComputers();renderVoiceTexts();
   if(!voice.computers.length||Date.now()-voice.engineAt>5000)voiceEngine(true).then(watchVoiceInstall);

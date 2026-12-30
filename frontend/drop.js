@@ -1,5 +1,5 @@
-// Files dragged onto the window (desktop, iPad Split View) are attached to the open session, the same
-// way as the paperclip and paste. The terminal is a frame with its own document, so it is watched too.
+// Files dragged onto the window (desktop, iPad Split View) are attached to the open session or project, the
+// same way as the paperclip and paste. The terminal is a frame with its own document, so it is watched too.
 // Bundled before app.js; nothing here runs at load time.
 let dropHideTimer=null,dragFromPage=false;
 // A picture dragged from the page itself (a thumbnail) is not a file from outside.
@@ -20,19 +20,26 @@ function showDropZone(target){
 }
 function hideDropZone(){clearTimeout(dropHideTimer);$("drop_zone").hidden=true}
 function dropBlocked(){return sending||uploading||panelUpdating||Boolean(document.querySelector("dialog[open]:not(.docked)"))}
+// Files go to what is on the screen: the project's page has its own fields, and a session hidden behind it gets
+// nothing. `take` attaches them, `attached` counts what is there, `here`: is it still what the owner looks at.
+function fileGoal(e){
+  if(ctl.on)return ctlFileGoal(e);
+  const name=active,deck=selectedDeck;
+  return {...dropTarget(cur(),dropBlocked()),attached:()=>attachmentsFor(name).length,here:()=>name===active&&deck===selectedDeck,take:files=>uploadImages(files)};
+}
 function onFileDrag(e){
   if(!dragHasFiles(e))return;
   e.preventDefault();
-  const target=dropTarget(cur(),dropBlocked());
-  e.dataTransfer.dropEffect=target.ok?"copy":"none";
-  showDropZone(target);
+  const goal=fileGoal(e);
+  e.dataTransfer.dropEffect=goal.ok?"copy":"none";
+  showDropZone(goal);
 }
 function onFileDrop(e){
   if(!dragHasFiles(e))return;
   e.preventDefault();hideDropZone();
-  const target=dropTarget(cur(),dropBlocked()),files=Array.from(e.dataTransfer.files||[]);
-  if(!target.ok){toast(tr(target.text));return}
-  uploadImages(files);
+  const goal=fileGoal(e),files=Array.from(e.dataTransfer.files||[]);
+  if(!goal.ok){toast(tr(goal.text));return}
+  goal.take(files);
 }
 // Files in a paste: a screenshot or a copied picture. Text with a picture beside it (a copied table, a
 // document fragment) stays text. Pure for tests.
@@ -98,20 +105,20 @@ async function fetchPicture(src,index){
   if(await isSmallPicture(blob))return null;
   return new File([blob],"pasted-"+index+"."+blob.type.slice(6).split(/[+;]/)[0],{type:blob.type});
 }
-async function attachPastedPictures(sources,ready){
-  const name=active,deck=selectedDeck,files=ready.slice();
+async function attachPastedPictures(sources,ready,goal){
+  const files=ready.slice();
   let wanted=ready.length;
-  const room=pictureRoom(attachmentsFor(name).length,MAX_ATTACHMENTS);
+  const room=pictureRoom(goal.attached(),MAX_ATTACHMENTS);
   for(const [index,src] of sources.entries()){
     // A copied page may name dozens: only what can still be attached is asked for, the rest is counted.
     if(files.length>=room||index>=PICTURE_TRIES||!pictureAllowed(src)){wanted++;continue}
     try{const file=await fetchPicture(src,index+1);if(file){files.push(file);wanted++}}
     catch(e){wanted++}
   }
-  if(name!==active||deck!==selectedDeck||!wanted)return;
-  const fit=files.slice(0,pictureRoom(attachmentsFor(name).length,files.length));
+  if(!goal.here()||!wanted)return;
+  const fit=files.slice(0,pictureRoom(goal.attached(),files.length));
   if(fit.length<wanted)toast(tr("Картинок приложено: {0} из {1}. Остальные сохраните и приложите файлами",[fit.length,wanted]));
-  if(fit.length)await uploadImages(fit);
+  if(fit.length)await goal.take(fit);
 }
 // A paste anywhere on the page or in the live terminal attaches the picture, not only in the message field.
 function onFilePaste(e){
@@ -120,17 +127,17 @@ function onFilePaste(e){
   const caught=Boolean(e.target?.closest?.("#paste_catch,#paste_box"));
   const data=e.clipboardData,files=pastedFiles(data),sources=files.length||caught?[]:pastedPictures(data);
   if(!files.length&&!sources.length)return;
-  const target=dropTarget(cur(),dropBlocked());
+  const goal=fileGoal(e);
   if(sources.length){
     // The text goes where a paste always goes; its pictures are attached beside it.
     const ready=Array.from(data.files||[]).filter(file=>file.type.startsWith("image/"));
-    if(target.ok)attachPastedPictures(ready.length?[]:sources,ready);
+    if(goal.ok)attachPastedPictures(ready.length?[]:sources,ready,goal);
     return;
   }
   // Otherwise the terminal would receive an empty paste, and a field of an open dialog the file's name.
   e.preventDefault();e.stopPropagation();
-  if(!target.ok){toast(tr(target.text));return}
-  uploadImages(files);
+  if(!goal.ok){toast(tr(goal.text));return}
+  goal.take(files);
 }
 function watchFileDrops(win){
   win.addEventListener("paste",onFilePaste,true);
