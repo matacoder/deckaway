@@ -95,6 +95,7 @@ class StopTests(unittest.TestCase):
 class PanelTests(unittest.TestCase):
     def test_this_process_is_never_listed(self):
         service = Leftovers(lambda *a: f'%1\t100\tcc-api\t{SOCKET}\t77\n')
+        service.platform = 'linux'  # The stand-in below is Linux's; a Mac would ask the real `ps`.
         me = os.getpid()
         procs = {me: proc(1), 100: proc(1)}
         with patch.object(leftovers, 'processes', return_value=procs), \
