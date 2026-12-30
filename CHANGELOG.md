@@ -5,7 +5,7 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 ## 3.1.0
 
 - **A project from GitHub with one button.** New project lists the repositories of your GitHub account. Pick one: the panel downloads it (or finds the copy already in the projects folder), prepares it and tries its checks on a clean copy, then says that it is ready or what failed, with "Try again". What you ask for meanwhile waits until then.
-- **A repository can describe itself** in `.deckaway/project.json`: name, note, check command, memory, and the commands for preparation, pictures, the tracker, commit and rollout. The page shows them before anything runs, and later changes of the file are not taken over by themselves.
+- **A repository can describe itself** in `.deckaway/project.json`: name, what it is, check command, memory, and the commands for preparation, pictures, the tracker, commit and rollout. The page shows them before anything runs, and later changes of the file are not taken over by themselves.
 - A repository's settings have a preparation command. DeckAway carries its own project file, so it can be improved by its own controller.
 
 ## 3.0.0

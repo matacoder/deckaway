@@ -305,7 +305,7 @@ function ctlForm(offer){
   const settings=()=>({hours:[Number(from.value),Number(to.value)],per_hour:Number(pace.value),checks:checks.value,memory:memory.value,paused:paused.checked});
   const opened=async id=>{if(fresh)await loadControllers();ctl.data=null;ctl.id=null;openController(id)};
   const prepare=async()=>{
-    const made=await ctlSend("controller_prepare",{git:offer.repo,name:name.value,note:offer.note,settings:settings(),repo:places[0].settings()},"Проект не создан");
+    const made=await ctlSend("controller_prepare",{git:offer.repo,name:name.value,about:offer.about,settings:settings(),repo:places[0].settings()},"Проект не создан");
     if(made)opened(made.id);
   };
   const save=async()=>{

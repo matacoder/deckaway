@@ -309,6 +309,8 @@ class PrepareTest(ControllerCase):
 
     def test_deckaway_describes_itself(self):
         texts, settings = prepare.described((Path(__file__).resolve().parents[2] / '.deckaway/project.json').read_text())
+        self.assertEqual({name for name, value in settings.items() if value}, {'setup', 'show', 'ship'})  # The words about it are no command.
+        self.assertTrue(texts['about'])
         for command in (texts['checks'], settings['setup'], settings['show'], settings['ship']):
             self.assertTrue((Path(__file__).resolve().parents[2] / command.split()[1]).is_file())
 

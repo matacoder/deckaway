@@ -75,7 +75,7 @@ test('a new project asks for a name and a folder', async ({ app, page }) => {
 });
 
 test('a repository from GitHub shows its commands and is prepared with one button', async ({ app, page }) => {
-  app.controllerOffer = { repo: 'me/site', folder: '/home/test/projects/site', there: false, described: true, name: 'Сайт', note: '', checks: 'npm test', memory: '', settings: { trees: [], base: 'origin/main', show: '', card: '', note: '', commit: '', ship: 'just ship', setup: 'npm ci' } };
+  app.controllerOffer = { repo: 'me/site', folder: '/home/test/projects/site', there: false, described: true, name: 'Сайт', about: 'Сайт клуба', checks: 'npm test', memory: '', settings: { trees: [], base: 'origin/main', show: '', card: '', note: '', commit: '', ship: 'just ship', setup: 'npm ci' } };
   await app.open({ width: 390, height: 844 });
   await page.evaluate(() => openController(null));
   await page.locator('.ctl-pick .repo').first().click();
@@ -85,7 +85,7 @@ test('a repository from GitHub shows its commands and is prepared with one butto
   await expect(page.locator('.ctl-commands')).toContainText('npm run check');
   expect(app.controllerActions).toEqual([]);
   await page.locator('.ctl-offer .pri').click();
-  await expect.poll(() => app.controllerActions[0]).toEqual(['prepare', expect.objectContaining({ git: 'me/site', name: 'Сайт', settings: expect.objectContaining({ checks: 'npm run check' }), repo: expect.objectContaining({ setup: 'npm ci', ship: 'just ship' }) })]);
+  await expect.poll(() => app.controllerActions[0]).toEqual(['prepare', expect.objectContaining({ git: 'me/site', name: 'Сайт', about: 'Сайт клуба', settings: expect.objectContaining({ checks: 'npm run check' }), repo: expect.objectContaining({ setup: 'npm ci', ship: 'just ship' }) })]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 

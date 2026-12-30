@@ -1,6 +1,6 @@
 """A project out of a GitHub repository in one tap: found or cloned, prepared, and its checks tried on a clean copy.
 
-What a repository says about itself is `.deckaway/project.json` (name, note, checks, memory and the settings of
+What a repository says about itself is `.deckaway/project.json` (name, about, checks, memory and the settings of
 `controller_places.EMPTY`). Its commands are only shown until the owner presses the button, and what was shown is
 what is kept: the file is never read again behind their back. The three steps are runs of an ordinary task, so they
 have a log, survive a restart of the panel and ask the owner when something fails.
@@ -14,7 +14,7 @@ from . import controller_places as places
 from .controller_rules import branch, checked, clean
 
 STEPS = ('clone', 'setup', 'trial')
-TEXTS = {'name': 60, 'note': 300, 'checks': 500, 'memory': 12000}
+TEXTS = {'name': 60, 'about': 300, 'checks': 500, 'memory': 12000}
 CLONE = 'test -e "$DECKAWAY_FOLDER/.git" || GIT_TERMINAL_PROMPT=0 git clone -q -- "$DECKAWAY_GIT" "$DECKAWAY_FOLDER"'
 
 
@@ -87,7 +87,7 @@ class Prepare:
                 raise ValueError('Этот репозиторий уже в проекте')
             Path(root).mkdir(parents=True, exist_ok=True)
             project = self.save_project({'name': title, 'settings': settings})['id']
-            repo = self.store.add('repos', project=project, name=folder.name, deck='', path=str(folder), note=str(d.get('note') or '')[:300], settings=own)
+            repo = self.store.add('repos', project=project, name=folder.name, deck='', path=str(folder), note=str(d.get('about') or '')[:300], settings=own)
             # `base` is there from the start: an answer then goes on with the step instead of queueing the task.
             self.store.add('tasks', project=project, repo=repo, title=self.tr('Подготовка проекта'), body='', state='running', stage='clone', start_after=self.clock(),
                            created=self.clock(), started=self.clock(), data={'prepare': True, 'base': 'HEAD', 'git': f'https://github.com/{name}.git'})

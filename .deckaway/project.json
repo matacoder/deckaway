@@ -1,6 +1,6 @@
 {
   "name": "DeckAway",
-  "note": "The panel itself and its controller",
+  "about": "The panel itself and its controller",
   "checks": "bash .deckaway/check.sh",
   "setup": "bash .deckaway/setup.sh",
   "show": "bash .deckaway/show.sh",
