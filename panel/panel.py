@@ -1726,13 +1726,12 @@ def controller_models():
     return rows
 
 
-def controller_notice(text, task, can_stop, pictures=()):
-    """A controller's news: Telegram, where a task can be refused with one tap, else a notification."""
+def controller_notice(text, task):
+    """A controller's news as a notification, unless Telegram is on here: it takes them itself (`ProjectRelay`)."""
     try:
-        message = telegram_service().controller(text, task, can_stop, pictures)
-        if message is not None:
-            return controller_service().noticed(task, message) if can_stop else None
-    except (OSError, ValueError, RuntimeError) as error:
+        if telegram_service().asks_questions():
+            return
+    except (OSError, ValueError) as error:
         print(f'Controller notice: {type(error).__name__}', flush=True)
     title, _, body = text.partition('\n')
     try:
@@ -3252,7 +3251,44 @@ def telegram_service():
                                                            lambda deck: next((d.get('name', '') for d in gateway.connected()
                                                                               if d['id'] == deck), '') if deck else '')
             telegram_integration.refuse = lambda task, message: controller_service().refuse(task, message)
+            from integrations.telegram_projects import ProjectRelay
+            telegram_integration.projects = ProjectRelay(telegram_integration, every_project, answer_project, stop_project_task,
+                                                         project_picture, computer_name)
         return telegram_integration
+
+
+def computer_name(deck):
+    if not deck:
+        return network_settings.get()['name'] or socket.gethostname()
+    return next((d.get('name', '') for d in gateway.connected() if d['id'] == deck), '')
+
+
+def every_project(cursors, back):
+    """What projects have for their owner, for Telegram: see `ProjectRelay`. A computer that did not answer is left out."""
+    known = {'', *(d['id'] for d in gateway.connected())}
+    own = {}
+    try:  # First: `back` is counted from now, and a silent computer takes seconds.
+        own[''] = controller_service().waiting(*cursors.get('', ('', 0)), back)
+    except (OSError, ValueError, sqlite3.Error) as error:
+        print(f'Telegram projects: {type(error).__name__}', flush=True)
+    found, outdated = gateway.projects(cursors, back)
+    return {**own, **found}, outdated, known
+
+
+def answer_project(deck, question, action, text):
+    if deck:
+        return gateway.answer_project(deck, question, action, text, telegram_service().language())
+    controller_service().take_answer({'question': question, 'do': action, 'text': text})
+
+
+def stop_project_task(deck, task):
+    if deck:
+        return gateway.stop_task(deck, task, telegram_service().language())
+    controller_service().act({'id': task, 'do': 'stop'})
+
+
+def project_picture(deck, news, number):
+    return gateway.news_picture(deck, news, number) if deck else controller_service().news_picture(news, number)
 
 
 def every_decision():
@@ -3727,7 +3763,8 @@ def integration_status():
     if not Telegram:
         return {'telegram': {'available': False}}
     status = telegram_service().status()
-    return {'telegram': {**status, 'duplicates': telegram_duplicates(status.get('bot', '')) if status.get('paired') else []}}
+    return {'telegram': {**status, 'duplicates': telegram_duplicates(status.get('bot', '')) if status.get('paired') else [],
+                         'outdated': [{'id': deck, 'name': name} for deck, name in telegram_service().projects.outdated.items()]}}
 
 
 def is_windows_session(name):
@@ -4218,6 +4255,7 @@ ACTIONS.update(file_save=action_file_save, file_mkdir=action_file_mkdir, open_fo
                controller_prepare=lambda d: controller_service().prepare(d, project_directory.get()),
                controller_say=lambda d: controller_service().say(d),
                controller_act=lambda d: controller_service().act(d),
+               controller_answer=lambda d: controller_service().take_answer(d),
                controller_discard=lambda d: controller_service().discard(d),
                vault_remove=lambda d: vault_service().remove(d.get('name')),
                vault_take=vault_take, vault_fill=vault_fill, vault_grant=vault_grant, vault_copy=vault_copy,
@@ -4867,7 +4905,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"names": vault_service().names()})
             except (ValueError, OSError):
                 return self.send_json(400, {"error": "Не удалось прочитать секреты"})
-        if parsed.path in ("/api/controllers", "/api/controller", "/api/controller_offer", "/api/controller_repos", "/api/controller_log", "/api/controller_shot"):
+        if parsed.path in ("/api/controllers", "/api/controller", "/api/controller_offer", "/api/controller_repos", "/api/controller_log", "/api/controller_shot",
+                           "/api/controller_waiting", "/api/controller_news_picture"):
             return self.controller_request(parsed.path, parse_qs(parsed.query))
         if parsed.path == "/api/decisions":
             try:
@@ -5247,14 +5286,16 @@ class Handler(BaseHTTPRequestHandler):
             if route == "/api/controller_repos":
                 from integrations import controller_prepare
                 return self.send_json(200, {"repos": controller_prepare.found(project_directory.get())})
+            if route == "/api/controller_waiting":
+                return self.send_json(200, service.waiting(query.get("mark", [""])[0], int(query.get("after", ["0"])[0]), float(query.get("back", ["3600"])[0])))
             identity = int(query.get("id", [""])[0])
             if route == "/api/controller":
                 return self.send_json(200, service.payload(identity))
             if route == "/api/controller_log":
                 return self.send_json(200, service.log(identity))
-            data = service.shot(identity, int(query.get("n", ["0"])[0]))
+            data = (service.news_picture if route == "/api/controller_news_picture" else service.shot)(identity, int(query.get("n", ["0"])[0]))
         except ValueError as error:
-            return self.send_json(400, {"error": "Запись не найдена" if str(error).startswith("invalid literal") else str(error)})
+            return self.send_json(400, {"error": "Запись не найдена" if str(error).startswith(("invalid literal", "could not convert")) else str(error)})
         except subprocess.TimeoutExpired:
             return self.send_json(502, {"error": "GitHub не ответил, попробуйте ещё раз"})
         except (OSError, sqlite3.Error) as error:

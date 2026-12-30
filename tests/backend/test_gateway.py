@@ -72,6 +72,43 @@ class GatewayTests(unittest.TestCase):
         self.decks.request.return_value = (404, {}, b'{"error":"gone"}')
         self.assertEqual(self.gateway.session_info('a' * 24, 'api', 'ru'), {})
 
+    def test_an_earlier_version_is_told_from_a_computer_that_did_not_answer(self):
+        waiting = {'mark': 'm', 'after': 4, 'news': [{'id': 5, 'project': 'Shop', 'task_id': 7, 'text': 'Rolled out', 'can_stop': False, 'pictures': 1}],
+                   'questions': [{'name': 'm.7.1', 'project': 'Shop', 'project_id': 1, 'task': 'Payments', 'task_id': 7, 'text': 'Which?',
+                                  'actions': ['again', 'made up'], 'free': False}]}
+        for second, outdated in ((404, {'b' * 24: 'Server'}), (500, {}), (OSError('off'), {})):
+            def request(deck, *args, **kwargs):
+                if deck == 'a' * 24:
+                    return 200, {}, json.dumps(waiting).encode()
+                if isinstance(second, Exception):
+                    raise second
+                return second, {}, b'{"error":"x"}'
+            self.decks.request.side_effect = request
+            with self.subTest(second=second):
+                found, named = self.gateway.projects({'a' * 24: ('m', 4)}, 60.5)
+                self.assertEqual((set(found), named), ({'a' * 24}, outdated))
+                self.assertEqual(found['a' * 24]['questions'][0]['actions'], ['again'])
+        self.assertIn('/api/controller_waiting?mark=m&after=4&back=60.5', [call.args[2] for call in self.decks.request.call_args_list])
+
+    def test_a_malformed_answer_of_one_computer_does_not_stop_the_others(self):
+        good = b'{"mark":"m","after":0,"questions":[],"news":[]}'
+        self.decks.request.side_effect = lambda deck, *args, **kwargs: (200, {}, good if deck == 'a' * 24 else b'{"mark":"m","after":0,"questions":[{}],"news":[]}')
+        self.assertEqual(set(self.gateway.projects({}, 60)[0]), {'a' * 24})
+
+    def test_an_answer_to_a_project_is_refused_or_unknown_and_never_repeated(self):
+        self.decks.request.return_value = (200, {}, b'{"ok":true}')
+        self.gateway.answer_project('a' * 24, 'm.7.1', 'text', 'Blue', 'ru')
+        call = self.decks.request.call_args
+        self.assertEqual((call.args[2], json.loads(call.args[3]), call.kwargs['language']),
+                         ('/api/controller_answer', {'question': 'm.7.1', 'do': 'text', 'text': 'Blue'}, 'ru'))
+        self.decks.request.return_value = (400, {}, json.dumps({'error': 'Этот вопрос уже закрыт'}).encode())
+        with self.assertRaisesRegex(ValueError, 'уже закрыт'):
+            self.gateway.answer_project('a' * 24, 'm.7.1', 'text', 'Blue', 'ru')
+        self.decks.request.side_effect = OSError('reset')
+        with self.assertRaises(RuntimeError):
+            self.gateway.stop_task('a' * 24, 7, 'ru')
+        self.assertEqual(self.decks.request.call_count, 3)
+
     def test_telegram_states_skip_computers_that_did_not_answer(self):
         def request(deck, method, path, *args, **kwargs):
             if deck == 'b' * 24:

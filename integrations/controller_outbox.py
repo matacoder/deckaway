@@ -1,0 +1,108 @@
+"""What the owner has to hear of the projects of this computer: open questions and news.
+
+Nothing is sent from here: the computer with the Telegram bot, this one or another, comes for both
+(`telegram_projects.py`) and brings the answers back. A question is read from the state it stands for, so it is there
+exactly as long as it is open. News wait in a table for a week. Reading takes no lock of the engine.
+"""
+import hashlib
+from pathlib import Path
+import threading
+
+from .controller_rules import clean
+from .controller_shots import PNG
+
+RETRIED = ('checks', 'show', 'commit', 'ship')  # A failed command: the page offers only to run it again.
+PICTURES, LARGEST = 10, 10 * 1024 * 1024
+BATCH, FIRST = 50, 3600  # News in one answer; at most so many seconds back for a computer that comes for the first time.
+CLOSED = 'Этот вопрос уже закрыт, ответ не передан. Остальное можно написать на странице проекта.'
+
+
+def accepts(task):
+    """(buttons, whether the owner's own words are taken), as `ctlQuestion` on the page has it."""
+    if task['data'].get('choice') == 'local':
+        return ['again', 'cloud'], False
+    if task['data'].get('prepare') or task['stage'] in RETRIED:
+        return ['again'], False
+    return [], True
+
+
+def described(path):
+    """A picture as it is now: made anew under the same name later, it is no longer the one the news speak of."""
+    return {'path': str(path), 'sha256': hashlib.sha256(Path(path).read_bytes()).hexdigest()}
+
+
+class Outbox:
+    def tell(self, task, text, can_stop=False, pictures=()):
+        self.store.say(task['project'], 'event', text, task['id'])
+        kept = []
+        for path in list(pictures)[:PICTURES]:
+            try:
+                kept.append(described(path))
+            except OSError:
+                continue
+        self.store.report(task['project'], task['id'], text, can_stop, kept)
+        self.notice(task, text)
+
+    def alert(self, task, text):
+        """A question: Telegram reads it from the task itself."""
+        self.store.say(task['project'], 'event', text, task['id'])
+        self.notice(task, text)
+
+    def notice(self, task, text):
+        threading.Thread(target=self.notify, args=(text, task['id']), daemon=True).start()
+
+    def questions(self):
+        """Every open question; its name is never given to another one."""
+        mark, names = self.store.mark(), {project['id']: project['name'] for project in self.store.rows('SELECT id, name FROM projects')}
+        found = []
+        for task in self.store.rows("SELECT * FROM tasks WHERE state='asks' ORDER BY id"):
+            if question := task['data'].get('question'):
+                actions, free = accepts(task)
+                found.append({'name': f"{mark}.{task['id']}.{task['data'].get('asked', 0)}", 'project': names[task['project']], 'project_id': task['project'],
+                              'task': task['title'], 'task_id': task['id'], 'text': question, 'actions': actions, 'free': free})
+        # Of a conversation only the last question, until the owner writes there; what they wrote while it was being made counts too.
+        for row in self.store.rows("""SELECT * FROM messages AS q WHERE asks<>'' AND id=(SELECT MAX(id) FROM messages WHERE project=q.project AND asks<>'')
+                AND NOT EXISTS (SELECT 1 FROM messages WHERE project=q.project AND who='owner' AND task IS NULL AND id>CAST(q.asks AS INTEGER)) ORDER BY id"""):
+            found.append({'name': f"{mark}.m{row['id']}", 'project': names[row['project']], 'project_id': row['project'], 'task': '', 'task_id': None,
+                          'text': row['text'], 'actions': [], 'free': True})
+        return found
+
+    def waiting(self, mark='', after=0, back=FIRST):
+        """Open questions, and the news after number `after` of the database `mark`; of another one only those of the
+        last `back` seconds (how long Telegram has been on), and never more than the last hour's."""
+        own = self.store.mark()
+        if mark != own:
+            after = self.store.rows('SELECT COALESCE(MAX(id), 0) AS id FROM news WHERE at<=?', self.clock() - (back if 0 <= back <= FIRST else FIRST))[0]['id']
+        news = self.store.rows('SELECT news.*, projects.name FROM news JOIN projects ON projects.id=news.project WHERE news.id>? ORDER BY news.id LIMIT ?', after, BATCH)
+        return {'mark': own, 'after': after, 'questions': self.questions(),
+                'news': [{'id': row['id'], 'project': row['name'], 'task_id': row['task'], 'text': row['text'], 'can_stop': bool(row['can_stop']),
+                          'pictures': len(row['pictures'])} for row in news]}  # How many pictures, never where they lie.
+
+    def news_picture(self, news, number):
+        rows = self.store.rows('SELECT pictures FROM news WHERE id=?', news)
+        if not rows or not 0 <= number < len(rows[0]['pictures']):
+            raise ValueError('Запись не найдена')
+        kept, root = rows[0]['pictures'][number], (self.runs.directory / 'shots').resolve()
+        path = Path(kept['path'])
+        try:
+            known = not path.is_symlink() and root in path.resolve().parents and path.stat().st_size <= LARGEST
+            data = path.read_bytes() if known else b''
+        except OSError:
+            data = b''
+        if not data.startswith(PNG) or hashlib.sha256(data).hexdigest() != kept['sha256']:
+            raise ValueError('Запись не найдена')
+        return data
+
+    def take_answer(self, d):
+        """An answer from Telegram: `do` is text, again or cloud. The same steps as the page's, for this very question only."""
+        what = d.get('do')
+        with self.lock:
+            found = next((question for question in self.questions() if question['name'] == d.get('question')), None)
+            if found is None:
+                raise ValueError(CLOSED)
+            if what not in found['actions'] and not (what == 'text' and found['free']):
+                raise ValueError('Неверный вариант ответа')
+            text = clean(d.get('text'), 4000, 'Ответ') if what == 'text' else self.tr('Попробовать ещё раз')
+            if found['task_id'] is None:
+                return self.say({'project': found['project_id'], 'text': text})
+            return self.act({'id': found['task_id'], 'do': 'cloud'} if what == 'cloud' else {'id': found['task_id'], 'do': 'answer', 'text': text})

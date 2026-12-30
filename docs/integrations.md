@@ -59,14 +59,21 @@ unknown. Telegram notification delivery can be repeated after an ambiguous netwo
 failure; only the current message can answer that question. Closed question buttons
 are removed. Finished records are removed after seven days.
 
+Questions and news of projects are read every ten seconds from `/api/controller_waiting` of each computer
+(`integrations/telegram_projects.py`; `integrations/controller_outbox.py` on the project's computer). A message
+whose fate is unknown is not sent again. An answer goes to `/api/controller_answer` with the name of its question,
+which is taken once, so an answer that was not confirmed may be given again.
+News told while Telegram was switched off are not sent after it is switched on.
+
 ## Storage
 
 Existing panel state remains in `~/.config/cc-panel/sessions.json` and other JSON
 settings. New integration files are under `~/.config/cc-panel/integrations/`:
 
-- `telegram.json`: bot token, enabled state, linked account and expiring pairing hash.
+- `telegram.json`: bot token, enabled state and since when, linked account and expiring pairing hash.
 - `questions.sqlite3`: questions, delivery/answer states, Telegram polling offset and which session each
-  "finished" message is about (kept for seven days).
+  "finished" message is about (kept for seven days); which questions and news of projects were sent, and the
+  last news taken from each computer.
 - `schedule.json`: messages held for later and the sessions that continue after a limit reset.
 - `quick-prompts.json`: the saved quick prompts (not part of backups: older versions reject unknown backup files).
 

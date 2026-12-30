@@ -132,6 +132,23 @@ Several messages, one task (3.7.0):
 - Wrong joining is worse than a double, so: in doubt a question, always a notice, and an addition can be taken out by words.
 - The project's own commands still get only the first request in `DECKAWAY_BODY`: a long history could exceed the system's limit.
 
+Questions and news in Telegram (3.8.0):
+- The computer with the bot comes for them; a project's computer sends nothing. It need not know who has the bot, and what was not
+  collected waits there for a week.
+- A question is read from the state of the task, never from a queue: it is in the chat exactly as long as it is open.
+- An answer names its question (`<database>.<task>.<number of the question>`), and the project's computer checks the name under its
+  lock. So an answer may be tried again safely, and one to an earlier question never reaches the next.
+- A message is written down before it is sent. Clearly refused = sent again; perhaps arrived = never again, said in the card.
+  A message Telegram does not take for what is in it is passed over after three tries, or it would hold all the news after it.
+- The model of the conversation says itself whether its reply waits for the owner (`waits`); a question mark proves nothing. Such a
+  question closes when the owner writes anything in that conversation, on the page or in Telegram.
+- A computer that comes for the first time gets the news of the last hour, not the week's. News while Telegram is switched off go to
+  notifications and do not come to the chat later: switching it on is a new beginning (`enabled_at`), the cursors of before are
+  dropped and each computer is asked for the seconds since then (`back`; a length of time, as the clocks of computers differ).
+- Pictures travel as bytes by the number of the news; no answer names a path. A picture drawn anew since is not sent.
+- Where the notices were lost was found in the code: one try, only by the bot of the project's own computer, a failure only in the
+  journal. The journal itself was not read.
+
 Which model answers (3.5.0): the page names the one asked right now (`thinker`), and an answer keeps the one that gave it;
 there is no fixed brain to name before a message is sent. Every agent's limit used up is said in words of its own.
 

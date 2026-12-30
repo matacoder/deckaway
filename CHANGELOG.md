@@ -2,6 +2,15 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.8.0
+
+- **Questions of your projects come to Telegram, and you answer them there.** Reply with text, or tap "Try again" or "Hand over to a cloud agent" where the project page has these buttons. The bot says that the answer was passed on and removes the question. A question the controller asks in a project's conversation comes too, when it cannot go on without you.
+- **One bot is enough for every computer.** The computer with the bot collects the questions and news of projects from the computers connected to it, and takes your answers back. Until now news went only to a bot set up on the project's own computer, so without one they reached nobody's Telegram.
+- An answer counts only for the question under which it was given. When that question is closed, the bot says so; when its computer is off, the question stays and can be answered again.
+- News no longer get lost when Telegram or a computer is away for a while: they wait up to a week and arrive in their order. What may have arrived is not sent twice; the Telegram card says so instead. News told while Telegram is switched off do not come to the chat after you switch it on.
+- The Telegram card names connected computers with an older DeckAway, whose projects cannot be asked, and leads to their update. **Update the connected computers too.**
+- An error of one kind of message no longer hides or holds the others.
+
 ## 3.7.0
 
 - **Several messages about one thing stay one task.** The controller compares what you write with every open task of the project, and what belongs to one is added to it instead of becoming another. A new task is made only for another subject. When it is not sure, it asks one short question and changes nothing.

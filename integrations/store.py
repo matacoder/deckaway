@@ -35,11 +35,27 @@ class Store:
                     id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT NOT NULL UNIQUE, deck TEXT NOT NULL,
                     decision TEXT NOT NULL, options TEXT NOT NULL, shown TEXT NOT NULL, message_id INTEGER,
                     status TEXT NOT NULL, created REAL NOT NULL);
+                CREATE TABLE IF NOT EXISTS project_questions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, deck TEXT NOT NULL, name TEXT NOT NULL,
+                    project TEXT NOT NULL, task TEXT NOT NULL, actions TEXT NOT NULL, free INTEGER NOT NULL,
+                    message_id INTEGER, status TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL,
+                    UNIQUE(deck, name));
+                CREATE INDEX IF NOT EXISTS project_questions_message ON project_questions(message_id);
+                CREATE TABLE IF NOT EXISTS project_news (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, deck TEXT NOT NULL, mark TEXT NOT NULL, news INTEGER NOT NULL,
+                    task INTEGER NOT NULL, pictured INTEGER NOT NULL DEFAULT 0,
+                    message_id INTEGER, status TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL,
+                    UNIQUE(deck, mark, news));
+                CREATE TABLE IF NOT EXISTS project_cursors (deck TEXT PRIMARY KEY, mark TEXT NOT NULL, news INTEGER NOT NULL);
             ''')
             # Never replay an answer after a crash between terminal input and acknowledgement.
             db.execute("UPDATE questions SET status='uncertain' WHERE status IN ('answering','sending')")
             db.execute("UPDATE prompt_replies SET status='uncertain' WHERE status='answering'")
             db.execute("UPDATE decision_messages SET status='uncertain' WHERE status IN ('answering','sending')")
+            db.execute("UPDATE project_questions SET status='uncertain' WHERE status='sending'")
+            db.execute("UPDATE project_news SET status='uncertain' WHERE status='sending'")
+            # Unlike the ones above: the project's computer takes an answer to one question only once.
+            db.execute("UPDATE project_questions SET status='sent' WHERE status='answering'")
 
     @contextmanager
     def connect(self):
@@ -171,8 +187,78 @@ class Store:
         with self.connect() as db:
             db.execute("DELETE FROM decision_messages WHERE ref=?", (ref,))
 
+    # Questions and news of projects (telegram_projects.py).
+    def project_questions(self):
+        with self.connect() as db:
+            return [dict(row) for row in db.execute("SELECT * FROM project_questions ORDER BY id")]
+
+    def project_row(self, table, key, value):
+        assert table in ('project_questions', 'project_news') and key in ('id', 'message_id')
+        with self.connect() as db:
+            row = db.execute(f"SELECT * FROM {table} WHERE {key}=?", (value,)).fetchone()
+            return dict(row) if row else None
+
+    def claim_project(self, table, **values):
+        """The row in 'sending' before its message goes, when it is new or was clearly refused; None otherwise."""
+        known = {'project_questions': ('deck', 'name'), 'project_news': ('deck', 'mark', 'news')}[table]
+        assert set(values) <= {'deck', 'name', 'project', 'task', 'actions', 'free', 'mark', 'news'}
+        where = ' AND '.join(f'{name}=?' for name in known)
+        with self.connect() as db:
+            claimed = db.execute(f"INSERT INTO {table}({','.join(values)},status,created) VALUES({','.join('?' * len(values))},'sending',?) "
+                                 f"ON CONFLICT({','.join(known)}) DO UPDATE SET status='sending' WHERE status='pending'",
+                                 (*values.values(), time.time())).rowcount == 1
+            row = db.execute(f"SELECT * FROM {table} WHERE {where}", [values[name] for name in known]).fetchone()
+            return dict(row) if claimed else None
+
+    def project_status(self, table, identity, status, before=None, **fields):
+        """Moves a row to status (only from `before` when given) -> whether it moved."""
+        assert table in ('project_questions', 'project_news') and set(fields) <= {'message_id', 'tries', 'pictured'}
+        sets = ''.join(f', {name}=?' for name in fields)
+        with self.connect() as db:
+            return db.execute(f"UPDATE {table} SET status=?{sets} WHERE id=?" + (' AND status=?' if before else ''),
+                              (status, *fields.values(), identity, *([before] if before else []))).rowcount == 1
+
+    def forget_project_question(self, identity):
+        with self.connect() as db:
+            db.execute("DELETE FROM project_questions WHERE id=?", (identity,))
+
+    def news_arrived(self):
+        """One went through: what is not known of earlier ones, or was refused, is no longer a warning."""
+        with self.connect() as db:
+            db.execute("UPDATE project_news SET status='settled' WHERE status IN ('uncertain','refused')")
+            db.execute("DELETE FROM project_news WHERE created<? AND status IN ('sent','settled')", (time.time() - 7 * 86400,))
+
+    def project_troubles(self):
+        """Which of 'uncertain' and 'refused' messages of projects there are."""
+        with self.connect() as db:
+            return {row[0] for table in ('project_questions', 'project_news')
+                    for row in db.execute(f"SELECT DISTINCT status FROM {table} WHERE status IN ('uncertain','refused')")}
+
+    def project_cursors(self):
+        """{computer: (mark of its database, number of the last news dealt with)}"""
+        with self.connect() as db:
+            return {row['deck']: (row['mark'], row['news']) for row in db.execute("SELECT * FROM project_cursors")}
+
+    def move_project_cursor(self, deck, mark, news):
+        with self.connect() as db:
+            db.execute("INSERT OR REPLACE INTO project_cursors VALUES(?,?,?)", (deck, mark, news))
+
+    def begin_projects(self, since):
+        """Forgets the cursors kept before Telegram was last switched on, at `since`: every computer is asked as for the first time."""
+        with self.connect() as db:
+            row = db.execute("SELECT value FROM metadata WHERE key='projects_since'").fetchone()
+            if (row['value'] if row else '0') != str(since):
+                db.execute("DELETE FROM project_cursors")
+                db.execute("INSERT OR REPLACE INTO metadata VALUES('projects_since',?)", (str(since),))
+
+    def forget_project_cursors(self, decks):
+        with self.connect() as db:
+            db.executemany("DELETE FROM project_cursors WHERE deck=?", [(deck,) for deck in decks])
+
     def reset(self):
         with self.connect() as db:
+            for table in ('project_questions', 'project_news', 'project_cursors'):
+                db.execute(f"DELETE FROM {table}")
             db.execute("DELETE FROM decision_messages")
             db.execute("UPDATE questions SET status='retired'")
             db.execute("DELETE FROM notices")

@@ -141,7 +141,7 @@ SORTING = ('## New messages and the tasks there are\n'
            'A task "closed to additions" is being saved, released or prepared: name it in "additions" all the same when the message continues it, and a new task is made and explained by the program. '
            'So it is with a finished task: a fix of it is a new task in "tasks"; say whether the earlier work is released, for the new task does not contain work that still waits in its branch.\n'
            'The program itself tells the owner of every addition, answer and new task: do not repeat that in "reply", leave it empty when there is nothing else to say.')
-FORM = ('{"reply": "short, may be empty", '
+FORM = ('{"reply": "short, may be empty", "waits": true only when "reply" asks the owner something you cannot go on without, else false, '
         '"additions": [{"task": its number, "text": "what is added, with the owner\'s own details", "files": [numbers of the attached files it needs], '
         '"title": "a title in case it has to become a task of its own", "retitle": "a new title of the task only when its meaning became wider, else empty", '
         '"local": true only when a new message plainly asks that a local model does this task, "now": true only when the task is queued and the owner wants it at once}], '

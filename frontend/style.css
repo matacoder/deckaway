@@ -688,6 +688,12 @@ dialog:focus,dialog:focus-visible{outline:none}
 .telegram-mark svg{width:var(--icon-lg);height:var(--icon-lg)}
 .integration-note{margin:5px 0 0;color:var(--mut);font-size:var(--t-12);line-height:1.5}
 .integration-note>p{margin:0}.integration-note>button{margin:6px 6px 0 0;padding:5px 10px;border:1px solid var(--bd);border-radius:var(--r-sm)}
+.card-outdated{display:flex;align-items:center;gap:var(--s-12);margin-top:var(--s-12);padding-top:var(--s-12);border-top:1px solid var(--bd)}
+.card-outdated-info{flex:1;min-width:0}
+.card-outdated strong{display:flex;align-items:flex-start;gap:var(--s-8);font-size:var(--t-13);font-weight:500;color:var(--fg2)}
+.card-outdated strong::before{content:"";width:8px;height:8px;margin-top:5px;border-radius:50%;background:var(--warn);flex:none}
+.hub-card .card-outdated p{margin:var(--s-4) 0 0 var(--s-16);font-size:var(--t-12)}
+.card-outdated button{flex:none;padding:var(--s-4) var(--s-16);border:1px solid var(--bd);border-radius:var(--r-btn);background:var(--side2);color:var(--fg2);font-size:var(--t-13);white-space:nowrap}
 #telegram_credentials{border-top:1px solid var(--bd);padding-top:4px;margin-top:8px}
 .integration-link,.integration-pair{display:flex;align-items:center;justify-content:center;min-height:var(--h);padding:var(--s-4) var(--s-16);border-radius:var(--r-btn);width:100%;font-size:var(--t-13);margin-top:12px}
 .integration-link{background:var(--acc-strong);color:var(--on-acc);text-decoration:none;font-weight:600}
@@ -1203,6 +1209,8 @@ button.skill-chip{cursor:pointer}
   .hub-card{position:relative}.card-top:has(.card-tools .pri):has(.card-more) .card-main{padding-right:44px}
   .hub-card .acts button.danger{flex:1 1 100%;order:3;margin:4px 0 0}
   .hub-row-actions>button{min-height:var(--tap);font-size:var(--t-14)}
+  .card-outdated{flex-direction:column;align-items:stretch}
+  .hub-card .card-outdated p{font-size:var(--t-13)}.card-outdated button{font-size:var(--t-14)}
   #hub_models .hub-section-head{display:none}
   .card-more>summary{width:var(--tap);min-height:var(--tap)}
   .hub-section-head .pri{min-height:var(--tap);font-size:var(--t-14)}

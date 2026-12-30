@@ -491,6 +491,20 @@ class HTTPTests(PanelCase):
         self.assertEqual(self.request("POST", "/api/controller_discard", drop, {"Cookie": cookie})[0], 200)
         self.assertFalse(stored.exists())
 
+    def test_what_projects_wait_for_is_given_and_answered_only_after_sign_in(self):
+        cookie = {"Cookie": self.login()}
+        status, _, body = self.request("GET", "/api/controller_waiting?mark=&after=0&back=60.5", headers=cookie)
+        self.assertEqual((status, set(json.loads(body))), (200, {"mark", "after", "questions", "news"}))
+        for path in ("/api/controller_waiting?after=x", "/api/controller_waiting?back=x", "/api/controller_news_picture?id=1&n=0"):
+            self.assertEqual(self.request("GET", path, headers=cookie)[0], 400)
+        for path in ("/api/controller_waiting", "/api/controller_news_picture?id=1&n=0"):
+            self.assertNotEqual(self.request("GET", path)[0], 200)
+        answer = json.dumps({"question": "gone.1.1", "do": "text", "text": "Blue"})
+        status, _, body = self.request("POST", "/api/controller_answer", answer, cookie)
+        self.assertEqual(status, 400)
+        self.assertIn("уже закрыт", json.loads(body)["error"])
+        self.assertEqual(self.request("POST", "/api/controller_answer", answer, {**cookie, "Origin": "http://sibling.test"})[0], 403)
+
     def test_zip_upload_then_send_passes_file_path_and_retention_notice(self):
         import base64
         self.allow_session()

@@ -16,6 +16,7 @@ from . import controller_agents as agents, controller_briefs as briefs, controll
 from .controller_additions import Additions
 from .controller_files import Files, folders, worded
 from .controller_judge import Judge, named
+from .controller_outbox import Outbox
 from .controller_prepare import STEPS, Prepare
 from .controller_rules import FAILS, LONGEST, OPEN, ROUNDS, branch, checked, clean, commit_message, following, given, notes_of, pages_of
 from .controller_runs import Runs, git
@@ -33,13 +34,13 @@ REFITS = 3
 CROWDED = 60  # Seconds before a busy pool of trees is looked at again.
 
 
-class Controller(View, Prepare, Files, Judge, Additions):
+class Controller(View, Prepare, Files, Judge, Additions, Outbox):
     def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time, local=lambda: None, models=list):
         self.store, self.runs = Store(Path(directory) / 'controllers.sqlite3', clock), Runs(Path(directory) / 'controller', tmux)
         self.usage, self.language, self.tr, self.clock = usage, language, tr, clock
         self.local = local  # The local model's state, only shown: agents are chosen by `usage`.
         self.models = models  # () -> the local models that answer now, this computer's first; it asks other computers.
-        self.notify = notify or (lambda text, task, can_stop, pictures: None)
+        self.notify = notify or (lambda text, task: None)  # A notification of this computer; Telegram comes for the news itself.
         self.lock, self.thread, self.crowded = threading.RLock(), None, {}
         self.thinking = {}  # {project: the agent and model asked right now, {} until one is}
 
@@ -394,13 +395,11 @@ class Controller(View, Prepare, Files, Judge, Additions):
 
     def ask(self, task, question, choice=''):
         """`choice`: the page offers two buttons, again or a cloud agent, instead of a field to answer in."""
-        self.store.update('tasks', task['id'], stage=task['stage'], data={**task['data'], 'question': question, 'choice': choice, 'run': None})
+        # `asked` numbers the questions of a task: an answer counts only for the very question it was given to.
+        self.store.update('tasks', task['id'], stage=task['stage'],
+                          data={**task['data'], 'question': question, 'choice': choice, 'run': None, 'asked': task['data'].get('asked', 0) + 1})
         if self.store.move(task['id'], ('queued', 'running'), 'asks'):
-            self.tell(task, f"{task['title']}\n{question}")
-
-    def tell(self, task, text, can_stop=False, pictures=()):
-        self.store.say(task['project'], 'event', text, task['id'])
-        threading.Thread(target=self.notify, args=(text, task['id'], can_stop, list(pictures)), daemon=True).start()
+            self.alert(task, f"{task['title']}\n{question}")
 
     # What the owner does.
     def save_project(self, d):
@@ -476,15 +475,11 @@ class Controller(View, Prepare, Files, Judge, Additions):
         return {'ok': True}
 
     def refuse(self, task, message):
-        """The button under a Telegram notice; only the message that carries this very task counts."""
+        """The button under a Telegram notice sent before 3.8; only the message that carries this very task counts."""
         found = self.store.one('tasks', task)
         if message not in found['notices']:
             raise ValueError('Эта кнопка недоступна')
         self.act({'id': task, 'do': 'stop'})
-
-    def noticed(self, task, message):
-        with self.lock:
-            self.store.update('tasks', task, notices=[*self.store.one('tasks', task)['notices'], message][-10:])
 
     def say(self, d):
         project = self.store.one('projects', d.get('project'))
@@ -529,7 +524,7 @@ class Controller(View, Prepare, Files, Judge, Additions):
         # Before anything is done: a stop in the middle may lose a wish, which the owner sees, but never does one twice.
         self.store.update('projects', project['id'], heard=messages[-1]['id'])
         if isinstance(report.get('reply'), str) and report['reply'].strip():
-            self.store.say(project['id'], 'controller', report['reply'].strip()[:4000], **author)
+            self.store.say(project['id'], 'controller', report['reply'].strip()[:4000], **author, asks=str(messages[-1]['id']) if report.get('waits') is True else '')
         self.carry_out(project, repos, messages, report, project['heard'])
 
     def quick(self, project, prompt, states):

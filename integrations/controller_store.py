@@ -7,6 +7,7 @@ from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
+import secrets
 import sqlite3
 import time
 
@@ -27,14 +28,19 @@ CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, task INTEGER NOT NULL R
 CREATE INDEX IF NOT EXISTS runs_task ON runs(task);
 CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects(id),
     who TEXT NOT NULL CHECK (who IN ('owner', 'controller', 'event')), text TEXT NOT NULL, task INTEGER, at REAL NOT NULL,
-    files TEXT NOT NULL DEFAULT '[]', agent TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '');
+    files TEXT NOT NULL DEFAULT '[]', agent TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', asks TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS messages_project ON messages(project, id);
+CREATE TABLE IF NOT EXISTS news (id INTEGER PRIMARY KEY AUTOINCREMENT, project INTEGER NOT NULL REFERENCES projects(id),
+    task INTEGER NOT NULL REFERENCES tasks(id), text TEXT NOT NULL, can_stop INTEGER NOT NULL, pictures TEXT NOT NULL, at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS news_at ON news(at);
+CREATE TABLE IF NOT EXISTS facts (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 '''
 # hours: local time, a task starts only inside them; per_hour: tasks started in any 60 minutes; hold: seconds
 # between the notice "taking this" and the start, when the owner can still say no.
 DEFAULTS = {'hours': [10, 23], 'per_hour': 1, 'hold': 120, 'checks': '', 'paused': False, 'memory': ''}
-JSON_FIELDS = ('settings', 'data', 'report', 'notices', 'files', 'local')
-ADDED = (('messages', 'files', '[]'), ('messages', 'agent', ''), ('messages', 'model', ''), ('runs', 'local', '{}'))
+NEWS_KEPT = 7 * 86400
+JSON_FIELDS = ('settings', 'data', 'report', 'notices', 'files', 'local', 'pictures')
+ADDED = (('messages', 'files', '[]'), ('messages', 'agent', ''), ('messages', 'model', ''), ('messages', 'asks', ''), ('runs', 'local', '{}'))
 
 
 class Store:
@@ -58,6 +64,9 @@ class Store:
                 db.execute('BEGIN IMMEDIATE')
                 db.execute('ALTER TABLE projects ADD COLUMN heard INTEGER NOT NULL DEFAULT 0')
                 db.execute("UPDATE projects SET heard=COALESCE((SELECT MAX(id) FROM messages WHERE project=projects.id AND who<>'owner'), 0)")
+            # Tells this database from one made anew in its place, whose numbers begin again. Last: a write opens a
+            # transaction, and the step above begins its own.
+            db.execute("INSERT OR IGNORE INTO facts VALUES('mark', ?)", (secrets.token_hex(8),))
 
     @contextmanager
     def connect(self):
@@ -105,6 +114,16 @@ class Store:
     def settings(self, project):
         return {**DEFAULTS, **project['settings']}
 
-    def say(self, project, who, text, task=None, files=(), agent='', model=''):
-        """`agent` and `model`: who gave this answer; empty for the owner and for the program's own words."""
-        return self.add('messages', project=project, who=who, text=text, task=task, at=self.clock(), files=list(files), agent=agent, model=model)
+    def say(self, project, who, text, task=None, files=(), agent='', model='', asks=''):
+        """`agent` and `model`: who gave this answer; empty for the owner and for the program's own words.
+        `asks`: a question to the owner, as the number of the last message its author had read."""
+        return self.add('messages', project=project, who=who, text=text, task=task, at=self.clock(), files=list(files), agent=agent, model=model, asks=asks)
+
+    def report(self, project, task, text, can_stop, pictures):
+        """News for the computer that has the bot; it comes for them itself (`controller_outbox.py`)."""
+        with self.connect() as db:
+            db.execute('DELETE FROM news WHERE at<?', (self.clock() - NEWS_KEPT,))
+        return self.add('news', project=project, task=task, text=text, can_stop=int(can_stop), pictures=pictures, at=self.clock())
+
+    def mark(self):
+        return self.rows("SELECT value FROM facts WHERE name='mark'")[0]['value']

@@ -29,10 +29,11 @@ FREE_TEXT = re.compile(r'(?:Other\b|Type something|Другое\b|Свой от�
 RESEND_AFTER = 30
 
 class TelegramError(RuntimeError):
-    def __init__(self, message, delay=5, uncertain=True):
+    def __init__(self, message, delay=5, uncertain=True, refused=False):
+        """`refused`: Telegram read the message and does not take it as it is; sending others may go on."""
         super().__init__(message)
         self.delay = min(120, max(1, delay))
-        self.uncertain = uncertain
+        self.uncertain, self.refused = uncertain, refused
 
 
 class API:
@@ -41,15 +42,15 @@ class API:
             json.dumps(data).encode(), {'Content-Type': 'application/json'})
         return self.send(request, data.get('timeout', 0) + 10)
 
-    def photos(self, token, chat, paths):
-        """Two to ten pictures as one album, or a single one."""
+    def photos(self, token, chat, pictures):
+        """Two to ten pictures (PNG bytes) as one album, or a single one."""
         mark = secrets.token_hex(16)
-        one = len(paths) == 1
-        fields = {'chat_id': str(chat)} if one else {'chat_id': str(chat), 'media': json.dumps([{'type': 'photo', 'media': f'attach://p{n}'} for n in range(len(paths))])}
+        one = len(pictures) == 1
+        fields = {'chat_id': str(chat)} if one else {'chat_id': str(chat), 'media': json.dumps([{'type': 'photo', 'media': f'attach://p{n}'} for n in range(len(pictures))])}
         parts = [f'--{mark}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode() for name, value in fields.items()]
-        for n, path in enumerate(paths):
+        for n, data in enumerate(pictures):
             name = 'photo' if one else f'p{n}'
-            parts += [f'--{mark}\r\nContent-Disposition: form-data; name="{name}"; filename="{n}.png"\r\nContent-Type: image/png\r\n\r\n'.encode(), Path(path).read_bytes(), b'\r\n']
+            parts += [f'--{mark}\r\nContent-Disposition: form-data; name="{name}"; filename="{n}.png"\r\nContent-Type: image/png\r\n\r\n'.encode(), data, b'\r\n']
         request = urllib.request.Request(f"https://api.telegram.org/bot{token}/{'sendPhoto' if one else 'sendMediaGroup'}",
             b''.join([*parts, f'--{mark}--\r\n'.encode()]), {'Content-Type': f'multipart/form-data; boundary={mark}'})
         return self.send(request, 60)
@@ -69,7 +70,7 @@ class API:
             message = {401: 'Telegram: неверный токен', 403: 'Telegram: откройте чат с ботом и нажмите Start',
                        409: 'Telegram: этот бот уже получает обновления на другом DeckAway. Отключите Telegram там и подключите тот DeckAway в «Сеть → Другие DeckAway»: его вопросы придут в этот бот',
                        429: 'Telegram: слишком много запросов'}.get(code, 'Telegram: запрос не выполнен')
-            raise TelegramError(message, payload.get('parameters', {}).get('retry_after', 5), uncertain=code >= 500) from None
+            raise TelegramError(message, payload.get('parameters', {}).get('retry_after', 5), uncertain=code >= 500, refused=code in (400, 413)) from None
         except urllib.error.URLError:
             # urllib raises URLError only while the request is still being sent: Telegram never saw it.
             raise TelegramError('Telegram: нет соединения, повторю автоматически', uncertain=False) from None
@@ -98,7 +99,8 @@ class Telegram:
         self.api = api or API()
         self.lock = threading.RLock()
         self.stop = threading.Event()
-        self.error = ''
+        # What went wrong, by what was being done: news read without trouble must not hide that nothing can be sent.
+        self.errors = {}
         self.pair_code = None
         self.pair_deadline = 0
         self.store = None  # SQLite is created only when an integration is configured.
@@ -111,13 +113,19 @@ class Telegram:
         if not isinstance(self.config, dict):
             # A broken file must not block the panel or the «clear» action that rewrites it.
             self.config = {}
-            self.error = (f'Telegram settings file {self.path} is unreadable or corrupt; '
-                          'save the Telegram settings again or disconnect Telegram to reset it')
+            self.errors['settings'] = (f'Telegram settings file {self.path} is unreadable or corrupt; '
+                                       'save the Telegram settings again or disconnect Telegram to reset it')
         self.started = False
         self.seen = {}
         self.sent = {}  # (computer, session) -> (when, options) of the last question sent from it
         self.decisions = None  # DecisionRelay: the decisions agents filed, set by the panel.
-        self.refuse = None  # refuse(task, message id): "do not take it" under a controller\'s notice.
+        self.projects = None  # ProjectRelay: questions and news of projects, set by the panel.
+        self.refuse = None  # refuse(task, message id): "do not take it" under a controller's notice sent before 3.8.
+
+    def went(self, what, error=''):
+        """How the last try of `what` ended; '' when it went well."""
+        with self.lock:
+            self.errors[what] = error
 
     def language(self):
         language = self.config.get('language', os.environ.get('PANEL_LANGUAGE', 'en'))
@@ -138,7 +146,8 @@ class Telegram:
         with self.lock:
             c = self.config
             uncertain = bool(c.get('token')) and self.database().uncertain_delivery()
-            error = 'Проверьте сессию в панели: повторная отправка отключена' if uncertain else self.error
+            error = ('Проверьте сессию в панели: повторная отправка отключена' if uncertain else next(filter(None, self.errors.values()), '')
+                     or (self.projects.warning() if c.get('token') and self.projects else ''))
             return {'available': True, 'configured': bool(c.get('token')), 'enabled': c.get('enabled', False),
                     'paired': bool(c.get('user_id')), 'bot': c.get('bot', ''),
                     'account': c.get('account', ''), 'error': error, 'finished': c.get('finished', True),
@@ -153,7 +162,7 @@ class Telegram:
             if data.get('clear'):
                 self.config = {}
                 self.pair_code = None
-                self.error = ''
+                self.errors = {}
                 atomic_json(self.path, self.config)
                 self.database().reset()
                 return self.status()
@@ -176,11 +185,13 @@ class Telegram:
                 self.config = {}
                 self.pair_code = None
                 self.database().reset()
+            if data.get('enabled', True) and not self.config.get('enabled'):
+                self.config['enabled_at'] = time.time()
             self.config.update(language=language)
             self.config.update(token=token, bot=bot['username'], enabled=data.get('enabled', True),
                                finished=data.get('finished', self.config.get('finished', True)))
             atomic_json(self.path, self.config)
-            self.error = ''
+            self.errors = {}
         self.start()
         return self.status()
 
@@ -238,31 +249,35 @@ class Telegram:
                     # Always advance: a failing update would otherwise be re-fetched forever.
                     # Dropping it is safe because claim-before-input prevents double answers.
                     self.database().offset(update['update_id'] + 1)
-                with self.lock:
-                    self.error = problem
+                self.went('updates', problem)
             except TelegramError as error:
-                with self.lock:
-                    self.error = str(error)
+                self.went('updates', str(error))
                 self.stop.wait(error.delay)
             except Exception:
-                with self.lock:
-                    self.error = 'Telegram: не удалось обработать обновление'
+                self.went('updates', 'Telegram: не удалось обработать обновление')
                 self.stop.wait(5)
 
     def scan_loop(self):
         while not self.stop.is_set():
+            self.stop.wait(self.scan_once())
+
+    def scan_once(self):
+        """Each kind on its own: one that fails does not hold the others. -> seconds until the next look."""
+        pause = 0
+        for what, relay in (('questions', self), ('decisions', self.decisions), ('projects', self.projects)):
+            if relay is None:
+                continue
             try:
-                self.deliver()
-                if self.decisions is not None:
-                    self.decisions.deliver()
+                if relay.deliver() is not False:  # Not looked: the last trouble stands.
+                    self.went(what)
             except TelegramError as error:
-                with self.lock:
-                    self.error = str(error)
-                self.stop.wait(error.delay)
-            except Exception:
-                with self.lock:
-                    self.error = 'Не удалось проверить вопросы агентов; повторю автоматически'
-            self.stop.wait(2)
+                self.went(what, str(error))
+                pause = max(pause, error.delay)
+            except Exception as error:
+                print(f'Telegram {what}: {type(error).__name__}', flush=True)
+                self.went(what, 'Не удалось проверить вопросы проектов; повторю автоматически' if what == 'projects'
+                          else 'Не удалось проверить вопросы агентов; повторю автоматически')
+        return pause + 2
 
     def deliver(self):
         with self.lock:
@@ -305,6 +320,7 @@ class Telegram:
                 retry = isinstance(error, TelegramError) and not error.uncertain
                 db.set_status(row_id, 'pending' if retry else 'uncertain')
                 raise
+            self.went('finished')  # Messages go through again.
             with self.lock:
                 self.sent[(q.deck, q.session)] = (time.monotonic(), q.options)
                 if self.config.get('token') == token:
@@ -343,23 +359,9 @@ class Telegram:
             result = self.api.call(c['token'], 'sendMessage', chat_id=c['chat_id'], text=text)
             self.database().notice(result['message_id'], message.get('deck', ''), message['session'],
                                    int(message.get('created') or 0))
-        except (TelegramError, KeyError, TypeError) as error:
-            with self.lock:  # Shown in Settings; the next finished session tries again.
-                self.error = str(error) if isinstance(error, TelegramError) else 'Telegram: не удалось обработать обновление'
-
-    def controller(self, text, task, can_stop, pictures=()):
-        """A controller's notice, its pictures first -> its message id, or None when Telegram is not connected."""
-        with self.lock:
-            c = self.config.copy()
-        if not self.eligible(c):
-            return None
-        if pictures:
-            try:  # Telegram refuses a very long screenshot; the words and the button still go.
-                self.api.photos(c['token'], c['chat_id'], pictures[:10])
-            except (OSError, RuntimeError) as error:
-                print(f'Telegram pictures: {type(error).__name__}', flush=True)
-        button = {'reply_markup': {'inline_keyboard': [[{'text': self.translate('Подожди, не бери'), 'callback_data': f'c:{task}'}]]}} if can_stop else {}
-        return self.api.call(c['token'], 'sendMessage', chat_id=c['chat_id'], text=text[:4000], **button)['message_id']
+            self.went('finished')
+        except (TelegramError, KeyError, TypeError) as error:  # Shown in Settings; the next finished session tries again.
+            self.went('finished', str(error) if isinstance(error, TelegramError) else 'Telegram: не удалось обработать обновление')
 
     def handle(self, update):
         message = update.get('message', {})
@@ -374,7 +376,7 @@ class Telegram:
         # database claim, not the lock, is what prevents a second answer.
         with self.lock:
             c = self.config.copy()
-        if message.get('reply_to_message') and text:
+        if message.get('reply_to_message'):
             return self.handle_reply(c, message, chat, actor, text)
         return self.handle_callback(c, update.get('callback_query'))
 
@@ -385,7 +387,7 @@ class Telegram:
             hashlib.sha256(candidate.encode()).hexdigest(), c.get('pair_hash', ''))
         if valid:
             self.database().reset()
-            c.update(chat_id=chat['id'], user_id=actor['id'], enabled=True,
+            c.update(chat_id=chat['id'], user_id=actor['id'], enabled=True, enabled_at=time.time(),
                      account=actor.get('username') or actor.get('first_name', 'Telegram'),
                      pair_hash='', pair_deadline=0)
             self.pair_code = None
@@ -406,6 +408,8 @@ class Telegram:
         if decided is not None:
             return self.notify(c['token'], 'answerCallbackQuery', callback_query_id=callback['id'],
                                text=self.translate(decided or 'Ответ передан агенту')[:180], show_alert=bool(decided))
+        if trusted and self.projects and (passed := self.projects.callback(c, callback)) is not None:
+            return passed
         if trusted and self.refuse and (task := re.fullmatch(r'c:(\d{1,12})', callback.get('data', ''))):
             try:
                 self.refuse(int(task[1]), msg.get('message_id'))
@@ -451,6 +455,9 @@ class Telegram:
         if not (self.eligible(c) and chat.get('type') == 'private' and actor.get('id') == c.get('user_id')
                 and chat.get('id') == c.get('chat_id')) or text.startswith('/'):
             return
+        passed = self.projects.reply(c, message, text) if self.projects else None
+        if passed is not None or not text:  # A picture or a voice message: only a project's question says what it takes.
+            return passed
         reply_to = message['reply_to_message'].get('message_id')
         decided = self.decisions.reply(c, reply_to, text) if self.decisions else None
         if decided is not None:  # Gone with its question when it went, else the reason it did not.

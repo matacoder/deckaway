@@ -6,7 +6,6 @@ import sqlite3
 import subprocess
 import sys
 import threading
-import time
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -185,6 +184,8 @@ class HeardTest(AdditionCase):
             rows = Store(path).rows('SELECT id, name, heard FROM projects ORDER BY id')
         self.assertEqual([(row['name'], row['heard']) for row in rows], [('One', 2), ('Silent', 0)])
         self.assertEqual(len(Store(path).rows('SELECT * FROM messages')), 3)
+        self.assertTrue(Store(path).mark())
+        self.assertEqual(Store(path).mark(), Store(path).mark())
 
 
 class StageTest(AdditionCase):
@@ -409,9 +410,8 @@ class NoticeTest(AdditionCase):
     def test_a_notice_of_an_addition_has_no_button_that_cancels_the_task(self):
         task = self.control.add_task(self.project, self.place, 'Reason')
         self.add(task, 'A button')
-        time.sleep(0.05)
-        notice = next(notice for notice in self.notices if 'Добавлено' in notice[0])
-        self.assertEqual(notice[1:], (task, False, []))
+        news = next(item for item in self.control.waiting()['news'] if 'Добавлено' in item['text'])
+        self.assertEqual((news['task_id'], news['can_stop']), (task, False))
 
     def test_the_page_gets_the_names_of_files_and_never_their_place(self):
         task = self.control.add_task(self.project, self.place, 'Reason', 'Show why')

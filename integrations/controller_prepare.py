@@ -138,7 +138,7 @@ class Prepare:
     def prepare_again(self, task):
         if not task['data'].get('prepare') or not self.store.move(task['id'], ('cancelled',), 'running', stage='clone', finished=None):
             raise ValueError('Состояние задачи уже изменилось')
-        self.store.update('tasks', task['id'], data={name: task['data'][name] for name in ('prepare', 'git')} | {'base': 'HEAD'})
+        self.store.update('tasks', task['id'], data={name: task['data'][name] for name in ('prepare', 'git', 'asked') if name in task['data']} | {'base': 'HEAD'})
 
     def preparing(self, project):
         """Repositories that are not ready yet: nothing else begins in them."""

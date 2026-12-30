@@ -18,6 +18,7 @@ FAILURES = (ValueError, KeyError, TypeError, AttributeError, OSError, RuntimeErr
 QUESTIONS_STALE_FOR = 300
 QUESTION_BACKOFF = 30
 SESSIONS_EVERY = 10
+NEWS_PICTURE = 10 * 1024 * 1024
 
 
 def get_json(decks, identity, path, timeout=5, method='GET', body=None):
@@ -144,6 +145,37 @@ class Gateway:
         self.confirmed(deck, '/api/decisions_answer', {'id': identity, 'answer': text}, 'answer')
         self.confirmed(deck, '/api/decisions_send', {'ids': [identity]}, 'answer')
 
+    def projects(self, cursors, back):
+        """What the projects of connected computers have for their owner -> ({computer id: `Outbox.waiting`}, {id: name} of
+        those with a version that cannot say). One that did not answer is in neither."""
+        def fetch(deck):
+            mark, news = cursors.get(deck['id'], ('', 0))
+            status, data = get_json(self.decks(), deck['id'], '/api/controller_waiting?' + urlencode({'mark': mark, 'after': news, 'back': back}))
+            if status == 404:
+                return None
+            if status != 200:
+                raise ValueError('projects unavailable')
+            # Taken apart here: one malformed answer must not stop the messages of every computer.
+            return {'mark': str(data['mark']), 'after': int(data['after']),
+                    'questions': [{'name': str(q['name']), 'project': str(q['project']), 'task': str(q['task']), 'text': str(q['text']), 'free': q['free'] is True,
+                                   'actions': [action for action in q['actions'] if action in ('again', 'cloud')]} for q in data['questions']],
+                    'news': [{'id': int(n['id']), 'project': str(n['project']), 'task_id': int(n['task_id']), 'text': str(n['text']), 'can_stop': n['can_stop'] is True,
+                              'pictures': int(n['pictures'])} for n in data['news']]}
+        asked = [(deck, data) for deck, data, error in each(self.connected(), fetch) if not error]
+        return {deck['id']: data for deck, data in asked if data}, {deck['id']: deck.get('name', '') for deck, data in asked if data is None}
+
+    def news_picture(self, deck, news, number):
+        status, _, data = self.decks().request(deck, 'GET', f'/api/controller_news_picture?id={int(news)}&n={int(number)}', timeout=20, limit=NEWS_PICTURE)
+        if status != 200:
+            raise ValueError('no picture')
+        return data
+
+    def answer_project(self, deck, question, action, text, language='en'):
+        self.confirmed(deck, '/api/controller_answer', {'question': question, 'do': action, 'text': text}, 'answer', language)
+
+    def stop_task(self, deck, task, language='en'):
+        self.confirmed(deck, '/api/controller_act', {'id': task, 'do': 'stop'}, 'message', language)
+
     def answer(self, question, index, text=None):
         request = {'name': question.session, 'id': question.instance, 'index': index}
         if text is not None:
@@ -160,9 +192,9 @@ class Gateway:
         status, data = get_json(self.decks(), deck, '/api/session_info?' + query)
         return data if status == 200 else {}
 
-    def confirmed(self, deck, path, request, what):
+    def confirmed(self, deck, path, request, what, language='en'):
         try:
-            status, _, payload = self.decks().request(deck, 'POST', path, json.dumps(request).encode(), timeout=15)
+            status, _, payload = self.decks().request(deck, 'POST', path, json.dumps(request).encode(), timeout=15, language=language)
         except Exception:
             # Transport failure after sending is ambiguous: report it, never resend.
             raise RuntimeError(f'Remote DeckAway did not confirm the {what}') from None

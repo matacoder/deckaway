@@ -24,7 +24,7 @@ One command on a Linux server. [macOS, Windows, Docker, SteamOS](#install-anywhe
 | <img src="docs/screenshots/mobile-question.png" width="260" alt="Phone: an agent's question with answer buttons"> | <img src="docs/screenshots/mobile-images.png" width="260" alt="Phone: screenshots the agent made, inside its output"> | <img src="docs/screenshots/mobile-sessions.png" width="260" alt="Phone: sessions of two projects in one list"> |
 
 - **Nothing stops when you leave.** Sessions live in tmux on your machine. Close the tab, lose the connection, reboot: the agent is still there.
-- **Agents ask, you answer in a tap.** A question arrives as a phone notification or a Telegram message with the answer buttons on it.
+- **Agents ask, you answer in a tap.** A question arrives as a phone notification or a Telegram message with the answer buttons on it. Questions and news of your projects come to the same chat, from every connected computer.
 - **You see what was built.** Screenshots the agent made open inside its output; the diff, commits and files are one swipe away; "finished" says what was done in one sentence.
 - **All your computers in one list.** A server, a laptop and a GPU workstation show as one workspace, and heavy `docker` runs can go to the strong machine.
 - **Private by default.** Reachable only over your own [Tailscale](https://tailscale.com) network. No DeckAway account and no DeckAway cloud: the panel runs on your machine and talks only to the agents you installed.

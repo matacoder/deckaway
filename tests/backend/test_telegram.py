@@ -581,38 +581,40 @@ class TelegramTests(unittest.TestCase):
         self.assertEqual(self.answer.call_args.args[1], 1)
         self.assertEqual(self.service.database().get(row['id'])['status'], 'answered')
 
-    def test_a_controller_s_notice_carries_a_button_that_only_its_owner_can_press(self):
+    def test_the_button_of_a_notice_sent_before_3_8_works_for_its_owner_only(self):
         self.service.refuse = Mock()
-        self.assertIsNone(self.service.controller('Taking on: x', 7, True))
         self.pair()
-        message = self.service.controller('Taking on: x', 7, True)
-        sent = [data for method, data in self.api.calls if method == 'sendMessage'][-1]
-        self.assertEqual(sent['reply_markup']['inline_keyboard'][0][0]['callback_data'], 'c:7')
         tap = {'callback_query': {'id': 'callback', 'from': {'id': 100}, 'data': 'c:7',
-                                  'message': {'message_id': message, 'chat': {'id': 100, 'type': 'private'}}}}
+                                  'message': {'message_id': 41, 'chat': {'id': 100, 'type': 'private'}}}}
         self.service.handle({'callback_query': {**tap['callback_query'], 'from': {'id': 999}}})
         self.service.refuse.assert_not_called()
         self.service.handle(tap)
-        self.service.refuse.assert_called_once_with(7, message)
+        self.service.refuse.assert_called_once_with(7, 41)
 
-    def test_a_refused_picture_does_not_hold_the_notice_and_its_button(self):
+    def test_a_trouble_of_one_kind_neither_holds_nor_hides_the_others(self):
         self.pair()
-        self.api.photos = Mock(side_effect=TelegramError('too long'))
-        self.service.controller('It will look so', 7, True, ['/a.png'] * 12)
-        self.assertEqual(len(self.api.photos.call_args.args[2]), 10)
-        self.assertIn('reply_markup', [data for method, data in self.api.calls if method == 'sendMessage'][-1])
+        self.service.decisions = Mock(deliver=Mock(side_effect=OSError('private detail')))
+        self.service.projects = Mock(deliver=Mock(side_effect=TelegramError('Telegram: too many requests', 40, False)), warning=Mock(return_value=''))
+        with patch('builtins.print') as printed:
+            self.assertEqual(self.service.scan_once(), 42)
+        self.assertNotIn('private detail', str(printed.call_args_list))
+        self.assertEqual([bool(self.service.errors[what]) for what in ('questions', 'decisions', 'projects')], [False, True, True])
+        self.service.decisions.deliver = Mock(return_value=None)
+        self.service.projects.deliver = Mock(return_value=False)  # Too early to look: the last trouble stands.
+        self.assertEqual(self.service.scan_once(), 2)
+        self.assertEqual(self.service.status()['error'], 'Telegram: too many requests')
+        self.service.projects.deliver = Mock(return_value=None)
+        self.service.scan_once()
+        self.assertEqual(self.service.status()['error'], '')
 
     def test_pictures_travel_as_one_album_with_their_bytes(self):
-        with tempfile.TemporaryDirectory() as folder:
-            paths = [Path(folder) / name for name in ('phone.png', 'desktop.png')]
-            for path in paths:
-                path.write_bytes(path.stem.encode() * 3)
-            answer = Mock(__enter__=lambda _: io.BytesIO(b'{"ok": true, "result": []}'), __exit__=lambda *_: None)
-            with patch('urllib.request.urlopen', return_value=answer) as opened:
-                API().photos('token', 5, paths)
-                album = opened.call_args.args[0]
-                API().photos('token', 5, paths[:1])
-                single = opened.call_args.args[0]
+        pictures = [b'phone' * 3, b'desktop' * 3]
+        answer = Mock(__enter__=lambda _: io.BytesIO(b'{"ok": true, "result": []}'), __exit__=lambda *_: None)
+        with patch('urllib.request.urlopen', return_value=answer) as opened:
+            API().photos('token', 5, pictures)
+            album = opened.call_args.args[0]
+            API().photos('token', 5, pictures[:1])
+            single = opened.call_args.args[0]
         self.assertTrue(album.full_url.endswith('/sendMediaGroup') and single.full_url.endswith('/sendPhoto'))
         for part in (b'attach://p1', b'name="p0"', b'phonephonephone', b'desktopdesktopdesktop'):
             self.assertIn(part, album.data)
@@ -905,6 +907,50 @@ class QuestionInputTests(PanelCase):
         self.panel.current_question=Mock(return_value=None)
         with self.assertRaises(ValueError):self.panel.answer_question(q,0)
         self.panel.tmux.assert_not_called()
+
+
+class ProjectWiringTests(PanelCase):
+    """What the panel gives `ProjectRelay`: this computer's own projects beside the connected ones."""
+    def setUp(self):
+        super().setUp()
+        self.gateway = Mock()
+        self.gateway.connected.return_value = [{'id': 'a' * 24, 'name': 'Mac'}]
+        self.control = Mock()
+        self.control.waiting.return_value = {'mark': 'own'}
+        self.enterContext(patch.object(self.panel, 'gateway', self.gateway))
+        self.enterContext(patch.object(self.panel, 'controller_service', return_value=self.control))
+
+    def test_news_go_to_telegram_or_to_a_notification_never_to_both(self):
+        for telegram, notified in ((True, 0), (False, 1)):
+            with self.subTest(telegram=telegram):
+                push = Mock()
+                with patch.object(self.panel, 'telegram_service', return_value=Mock(asks_questions=lambda: telegram)), \
+                        patch.object(self.panel, 'push_service', return_value=push):
+                    self.panel.controller_notice('Rolled out\nPayments', 7)
+                self.assertEqual(push.deliver.call_count, notified)
+
+    def test_a_trouble_here_does_not_hold_the_projects_of_other_computers(self):
+        self.gateway.projects.return_value = ({'a' * 24: {'mark': 'mac'}}, {})
+        found, outdated, known = self.panel.every_project({'': ('own', 5)}, 60)
+        self.control.waiting.assert_called_once_with('own', 5, 60)
+        self.assertEqual((set(found), outdated, known), ({'', 'a' * 24}, {}, {'', 'a' * 24}))
+        self.gateway.projects.return_value = ({'a' * 24: {'mark': 'mac'}}, {})
+        self.control.waiting.side_effect = OSError('disk')
+        self.assertEqual(set(self.panel.every_project({}, 60)[0]), {'a' * 24})
+
+    def test_an_answer_and_a_stop_go_to_the_computer_of_the_project(self):
+        self.panel.answer_project('', 'q', 'text', 'Blue')
+        self.control.take_answer.assert_called_once_with({'question': 'q', 'do': 'text', 'text': 'Blue'})
+        self.panel.stop_project_task('', 7)
+        self.control.act.assert_called_once_with({'id': 7, 'do': 'stop'})
+        self.panel.answer_project('a' * 24, 'q', 'text', 'Blue')
+        self.assertEqual(self.gateway.answer_project.call_args.args[:4], ('a' * 24, 'q', 'text', 'Blue'))
+        self.panel.stop_project_task('a' * 24, 7)
+        self.assertEqual(self.gateway.stop_task.call_args.args[:2], ('a' * 24, 7))
+
+    def test_settings_name_the_computers_whose_version_cannot_be_asked(self):
+        self.panel.telegram_service().projects.outdated = {'a' * 24: 'Mac'}
+        self.assertEqual(self.panel.integration_status()['telegram']['outdated'], [{'id': 'a' * 24, 'name': 'Mac'}])
 
 
 class DuplicateBotTests(PanelCase):

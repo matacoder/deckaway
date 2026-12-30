@@ -545,6 +545,25 @@ test('the same Telegram bot on another computer can be turned off there from her
   }finally{window.close()}
 });
 
+test('the Telegram card names a computer whose version cannot send its projects and leads to its update',async()=>{
+  const routes=routesFor({local:()=>({sessions:[session('alpha')]})});
+  let outdated=[{id:DECK,name:'Mac <b>Studio</b>'}];
+  routes['/api/integrations']=()=>({telegram:{available:true,configured:true,paired:true,enabled:true,bot:'deck_bot',duplicates:[],outdated}});
+  const window=boot(routes);
+  try{
+  await settle();await settle();
+  const doc=window.document,rows=()=>[...doc.querySelectorAll('#telegram_cards .card-outdated')];
+  window.eval('openSettings("notifications")');await settle();
+  expect(rows().map(row=>row.querySelector('strong').textContent)).toEqual(['Mac <b>Studio</b>']);
+  rows()[0].querySelector('button').click();await settle();
+  expect(doc.getElementById('hub_computers').hidden).toBe(false);
+  expect(doc.getElementById('hub_notifications').hidden).toBe(true);
+  outdated=[];
+  await window.eval('loadIntegrations()');
+  expect(rows()).toEqual([]);
+  }finally{window.close()}
+});
+
 test('the + of a project heading opens the new session form for that folder',async()=>{
   const state={local:()=>({sessions:[session('alpha',{group:'alpha',path:'/home/demo/projects/alpha/.claude/worktrees/w1'})]})};
   const routes=routesFor(state),created=[];

@@ -567,7 +567,9 @@ class StartTest(ControllerCase):
         self.turn(2)
         self.assertEqual(self.state(task)['state'], 'queued')
         time.sleep(0.05)
-        self.assertEqual(self.notices[0][1:], (task, True, []))
+        self.assertEqual(self.notices[0][1:], (task,))
+        news = self.control.waiting()['news']
+        self.assertEqual([(item['task_id'], item['can_stop'], item['text']) for item in news], [(task, True, self.notices[0][0])])
         self.control.act({'id': task, 'do': 'stop'})
         self.now += 500
         self.turn(2)
@@ -599,8 +601,7 @@ class StartTest(ControllerCase):
 
     def test_a_telegram_button_counts_only_under_its_own_message(self):
         task = self.task()
-        self.control.noticed(task, 77)
-        self.control.noticed(task, 79)
+        self.control.store.update('tasks', task, notices=[77, 79])
         with self.assertRaises(ValueError):
             self.control.refuse(task, 78)
         self.control.refuse(task, 77)

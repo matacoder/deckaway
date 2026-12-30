@@ -24,13 +24,14 @@ class DecisionRelay:
         self.checked = None
 
     def deliver(self):
+        """-> False when it was too early to look."""
         if self.checked is not None and self.clock() - self.checked < EVERY:
-            return
+            return False
         self.checked = self.clock()
         with self.telegram.lock:
             c = self.telegram.config.copy()
         if not self.telegram.eligible(c):
-            return
+            return None
         found = self.scan()
         db = self.telegram.database()
         waiting = {f'{deck}/{item["id"]}': (deck, item) for deck, items in found.items() for item in items
@@ -42,6 +43,7 @@ class DecisionRelay:
                 db.forget_decision(row['ref'])
         for ref, (deck, item) in waiting.items():
             self.show(c, db, ref, deck, item)
+        return None
 
     def show(self, c, db, ref, deck, item):
         text = self.message(deck, item)
