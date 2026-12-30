@@ -2,7 +2,7 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
-## Unreleased
+## 3.0.0
 
 - **Projects with a controller.** A project in the sidebar has one or more repositories of this computer and one conversation: write what should change, and the controller creates the task, notifies you and starts by itself. Each task goes through the user's journey, a plan and its review, the code, the project's own checks, and reviews of the code, the design and the finished journey, by Claude Code, Codex or Antigravity according to their limits; the reviewer is another vendor than the author when one is available. Notes send the work back, three rounds at most, then you are asked. The result is a commit on a branch of its own (`deckaway/task-N`): nothing is merged, pushed or deployed.
 - **A wish starts at once.** What you ask the controller for begins immediately, also beside a task already running (two at a time); say that it can wait and it is queued, and only the queue follows the working hours and the pace. The page lists every task with five phases: planning, design, building, review, rollout; the steps are inside. The rollout is the repository's own command and runs only when you press "Roll out".
