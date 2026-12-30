@@ -1424,7 +1424,6 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .kind button{display:grid;grid-template-columns:auto 1fr;align-items:center;align-content:start;gap:4px 8px;padding:12px;text-align:left;border:1px solid var(--bd-strong);border-radius:var(--r-md);background:var(--bg)}
 .kind b{color:var(--fg2)}.kind span{grid-column:1/-1;color:var(--mut);font-size:var(--t-12);line-height:1.35}.kind .ui-icon{width:18px;height:18px}
 .kind button[aria-pressed=true]{border-color:var(--acc);background:var(--sel)}.kind button[aria-pressed=true] .ui-icon{color:var(--acc-text)}
-.ctl-picked{margin:0 8px 8px;padding:8px 12px;border-left:2px solid var(--acc);display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
 .ctl-label{color:var(--fg2)}.ctl-live{margin:0;font:var(--t-12)/1.5 var(--mono);color:var(--mut);overflow-wrap:anywhere}.ver-stale{color:var(--acc-text);min-height:28px}
 .ctl-row.lit{background:var(--sel)}.ctl-tile{text-align:left}.ctl-tile .state{flex:none;font-size:var(--t-12)}
 .ctl-dim{color:var(--mut);font-size:var(--t-12)}
@@ -1531,7 +1530,27 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-compose textarea:focus,.ctl-form textarea:focus,.ctl-form input:focus{outline:none;border-color:var(--acc)}
 .ctl-form{display:flex;flex-direction:column;gap:16px;width:100%;max-width:560px;flex:1;min-height:0;overflow:auto;padding:4px 2px 16px}
 .ctl-field{display:flex;flex-direction:column;gap:var(--label-gap);min-width:0;color:var(--fg2)}
-.ctl-pick{height:min(320px,38vh);overflow-y:auto;border:1px solid var(--bd);border-radius:var(--r-sm);padding:4px}.ctl-pick p{margin:8px}.ctl-pick .repo svg{width:12px;height:12px;flex:none;color:var(--dim)}
+.ctl-hint{color:var(--fg)}.ctl-pick-note:empty{display:none}
+/* A box to tick in every row says that several can be chosen; what a row brings opens under the list, never inside it. */
+.ctl-pick{flex:none;height:clamp(160px,20vh,240px);overflow-y:auto;border:1px solid var(--bd);border-radius:var(--r-sm);padding:4px}.ctl-pick p{margin:8px}
+.ctl-pick .repo{align-items:center;min-height:var(--h-sm);padding:var(--s-4) var(--s-8)}.ctl-pick .repo>svg{width:12px;height:12px;flex:none;color:var(--dim)}
+.ctl-pick .repo[aria-checked=true]{background:var(--sel)}.ctl-pick .repo:focus-visible{outline-offset:-2px}
+.ctl-box{display:grid;place-items:center;flex:none;width:20px;height:20px;border:1.5px solid var(--ctl-bd);border-radius:6px;background:var(--bg);color:var(--on-acc)}
+.ctl-box svg{width:14px;height:14px;stroke-width:3;visibility:hidden}
+[aria-checked=true]>.ctl-box{border-color:var(--acc);background:var(--acc)}[aria-checked=true]>.ctl-box svg{visibility:visible}
+.ctl-pick .repo:disabled{background:none}.ctl-pick .repo:disabled .rn{color:var(--mut)}.repo:disabled>.ctl-box{border-color:var(--bd);background:var(--side2);color:var(--mut)}
+.ctl-chosen-head{margin-top:var(--s-4);font-weight:600;color:var(--fg2);font-variant-numeric:tabular-nums}.ctl-chosen-head:focus{outline:none}
+.ctl-chosen{flex:none;max-height:30vh;margin:0;padding:0;overflow-y:auto;list-style:none;border:1px solid var(--bd);border-radius:var(--r-sm);background:var(--side2)}
+.ctl-one{display:grid;grid-template-columns:minmax(0,1fr) var(--h-sm);align-items:start}.ctl-one+.ctl-one{border-top:1px solid var(--bd)}
+.ctl-one summary,.ctl-one-flat{display:flex;align-items:center;gap:var(--s-8);min-height:var(--h-sm);padding:2px 0 2px var(--s-12);list-style:none}
+.ctl-one summary{cursor:pointer}.ctl-one summary::-webkit-details-marker{display:none}.ctl-one :is(summary,.ctl-drop):focus-visible{outline-offset:-2px}
+.ctl-one summary>svg{flex:none;width:14px;height:14px;color:var(--mut)}.ctl-one [open]>summary>svg{transform:rotate(90deg)}
+.ctl-one .ctl-one-flat{padding-left:34px}
+.ctl-one-text{display:flex;flex-direction:column;min-width:0}.ctl-one-text b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;line-height:18px;color:var(--fg2)}
+.ctl-one-text small{font-size:var(--t-12);line-height:16px;color:var(--mut);overflow-wrap:anywhere}.ctl-one-text small.warn{color:var(--warn)}.ctl-one-text small.bad{color:var(--bad-text)}
+.ctl-one-body{display:flex;flex-direction:column;gap:var(--label-gap);padding:var(--s-4) 0 var(--s-12) 34px;overflow-wrap:anywhere}.ctl-one-body .ctl-field{display:flex;margin:0}.ctl-one-body .ctl-commands{margin:0}
+.ctl-drop{display:grid;place-items:center;width:var(--h-sm);height:var(--h-sm);color:var(--mut)}
+.acts #n_go,.ctl-offer-do .pri{font-variant-numeric:tabular-nums}
 .ctl-offer-do{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:4px}.ctl-commands{margin:4px 0;width:100%}.ctl-commands dt{margin-top:6px}.ctl-commands dd{margin:0;font:var(--t-12)/1.5 var(--mono);overflow-wrap:anywhere}
 .ctl-tail{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow-y:auto}
 .ctl-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
@@ -1564,6 +1583,11 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
   .ctl-task .ctl-btn{flex:1}
   .ctl-past>.ctl-result,.ctl-past>.ctl-runs,.ctl-past>.ctl-btn{margin-left:0}
   .ctl-was{grid-template-columns:1fr;gap:12px}
+  .ctl-pick{height:clamp(160px,22vh,240px)}
+}
+@media (max-width:760px),(pointer:coarse){
+  .ctl-pick .repo,.ctl-one summary,.ctl-one-flat{min-height:var(--tap)}
+  .ctl-one{grid-template-columns:minmax(0,1fr) var(--tap)}.ctl-drop{width:var(--tap);height:var(--tap)}
 }
 /* A tablet keeps the wide layout; its fingers need the same size as on a phone. */
 @media (pointer:coarse){

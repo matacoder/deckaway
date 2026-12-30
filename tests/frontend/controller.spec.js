@@ -399,6 +399,8 @@ test('the plus offers a controller for a repository of this computer in one step
   await expect(page.locator('#agsel')).toBeHidden();
   await expect(page.locator('#gh:visible, #n_skip:visible, #n_proj:visible, #n_source:visible')).toHaveCount(0);
   await page.locator('#n_lead .repo', { hasText: 'demo' }).click();
+  await page.locator('#n_lead .ctl-one summary', { hasText: 'demo' }).click();
+  await expect(page.locator('#n_lead .ctl-commands')).toBeVisible();
   await expect(page.locator('#n_lead .ctl-commands')).toContainText('just ship');
   await expect(page.locator('#dlg').getByLabel('Название проекта')).toHaveValue('Демо');
   expect(app.controllerActions).toEqual([]);
@@ -417,7 +419,7 @@ test('a name alone is enough, and the plus of a folder brings its repository', a
   await app.open({ width: 1280, height: 860 });
   await page.evaluate(() => openNew({ path: '/home/test/projects/demo', project: 'demo' }));
   await page.locator('#n_kind [data-kind="lead"]').click();
-  await expect(page.locator('#n_lead .repo.sel')).toContainText('demo');
+  await expect(page.locator('#n_lead .repo[aria-checked=true]')).toContainText('demo');
   await page.locator('#n_kind [data-kind="agent"]').click();
   await expect(page.locator('#n_name')).toHaveValue('demo');
   await page.evaluate(() => { $('dlg').close();openNew(); });
@@ -437,12 +439,142 @@ test('more repositories join a project, with a check typed for one that has none
   await page.evaluate(() => openController('1', 'repos'));
   await expect(page.locator('.ctl-pick .repo')).toHaveText([/club-site.*добавлен/, /demo/, /me\/site/]);
   await expect(page.locator('.ctl-pick .repo').first()).toBeDisabled();
+  await expect(page.locator('.ctl-pick .repo').first()).toHaveAttribute('aria-checked', 'true');
+  const add = page.locator('.ctl-offer-do .pri'), card = page.locator('.ctl-one');
+  await expect(add).toBeDisabled();
   await page.locator('.ctl-pick .repo', { hasText: 'me/site' }).click();
-  await expect(page.locator('.ctl-picked')).toContainText('/home/test/projects/site');
-  await page.locator('.ctl-picked').getByLabel('Команда проверки').fill('npm run check');
-  await page.locator('.ctl-offer-do .pri').click();
+  await expect(add).toHaveText('Добавить и подготовить · 1');
+  await expect(card.locator('.ctl-one-text small')).toHaveText('Нет команды проверки');
+  await card.locator('summary').click();
+  await expect(card).toContainText('/home/test/projects/site');
+  await card.getByLabel('Команда проверки').fill('npm run check');
+  await expect(card.locator('.ctl-one-text small')).toBeHidden();
+  await add.click();
   await expect.poll(() => app.controllerActions).toEqual([['prepare', { project: 1, git: 'me/site', about: 'О проекте', memory: 'Не спешить', repo: { ...COMMANDS, checks: 'npm run check' } }]]);
   await expect(page.locator('.ctl-card').first()).toBeVisible();
+});
+
+const chosenRow = (page, name) => page.locator('.ctl-pick .repo', { hasText: name });
+const openLead = async (app, page, size) => {
+  await app.open(size);
+  await page.evaluate(() => openNew());
+  await page.locator('#n_kind [data-kind="lead"]').click();
+};
+
+for (const width of [390, 1280]) test(`several repositories are ticked, counted and taken back (${width})`, async ({ app, page }) => {
+  offered(app);
+  app.controllerOffer.settings = { ...COMMANDS, checks: '' };
+  await openLead(app, page, { width, height: 844 });
+  const go = page.locator('#n_go'), cards = page.locator('#n_lead .ctl-one'), head = page.locator('#n_lead .ctl-chosen-head');
+  await expect(page.getByRole('checkbox', { name: /club-site/ })).not.toBeChecked();
+  await expect(page.locator('#n_lead .ctl-box:visible')).toHaveCount(3);
+  await expect(head).toHaveText('Выбрано: 0');
+  await expect(go).toHaveText('Создать');
+  const place = () => chosenRow(page, 'demo').evaluate(row => row.offsetTop), before = await place();
+  await chosenRow(page, 'club-site').click();
+  await expect(cards.locator('small').first()).toHaveText('Нет команды проверки');
+  expect(await place()).toBe(before);
+  await chosenRow(page, 'demo').click();
+  await expect(head).toHaveText('Выбрано: 2');
+  await expect(cards.locator('b')).toHaveText(['club-site', 'demo']);
+  await expect(go).toHaveText('Создать · 2');
+  if (width === 390) for (const target of [chosenRow(page, 'demo'), cards.locator('summary').first(), cards.locator('.ctl-drop').first()]) expect((await target.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  expect(await page.locator('#dlg .dlg-body').evaluate(body => body.scrollWidth - body.clientWidth)).toBeLessThanOrEqual(0);
+  await page.getByRole('button', { name: 'Убрать club-site' }).click();
+  await expect(chosenRow(page, 'club-site')).toHaveAttribute('aria-checked', 'false');
+  await expect(cards.locator('b')).toHaveText(['demo']);
+  await expect(page.getByRole('button', { name: 'Убрать demo' })).toBeFocused();
+  await expect(go).toHaveText('Создать · 1');
+});
+
+test('what is ticked and typed survives a search, a late GitHub and a look at one agent', async ({ app, page }) => {
+  offered(app);
+  app.controllerOffer.settings = { ...COMMANDS, checks: '' };
+  let answer;
+  const late = new Promise(resolve => { answer = resolve; });
+  await openLead(app, page, { width: 1280, height: 860 });
+  await page.route('**/api/github/repos', async route => { await late;await route.fulfill({ json: { repos: [{ full_name: 'me/site', private: true, pushed_at: '2026-12-01T00:00:00Z', description: '' }] } }); });
+  await page.evaluate(() => { $('dlg').close();openNew(); });
+  await page.locator('#n_kind [data-kind="lead"]').click();
+  await chosenRow(page, 'demo').click();
+  const card = page.locator('#n_lead .ctl-one'), check = card.getByLabel('Команда проверки');
+  await card.locator('summary').click();
+  await check.fill('make te');
+  answer();
+  await expect(chosenRow(page, 'me/site')).toBeVisible();
+  await expect(check).toBeFocused();
+  await check.pressSequentially('st');
+  await page.locator('#n_lead').getByLabel('Найти репозиторий').fill('club');
+  await expect(chosenRow(page, 'demo')).toHaveCount(0);
+  await expect(card.locator('b')).toHaveText('demo');
+  await page.locator('#n_kind [data-kind="agent"]').click();
+  await expect(page.locator('#n_go')).toHaveText('Создать');
+  await expect(page.locator('#n_name')).toHaveValue('');
+  await page.locator('#n_kind [data-kind="lead"]').click();
+  await expect(page.locator('#n_go')).toHaveText('Создать · 1');
+  await expect(page.locator('#n_name')).toHaveValue('Демо');
+  await expect(check).toHaveValue('make test');
+  await page.evaluate(() => { $('dlg').close();openNew(); });
+  await page.locator('#n_kind [data-kind="lead"]').click();
+  await expect(page.locator('#n_lead .ctl-chosen-head')).toHaveText('Выбрано: 0');
+});
+
+test('a late answer about a repository does not rename the session of one agent', async ({ app, page }) => {
+  offered(app);
+  let answer;
+  const late = new Promise(resolve => { answer = resolve; });
+  await openLead(app, page, { width: 1280, height: 860 });
+  await page.route('**/api/controller_offer?*', async route => { await late;await route.fulfill({ json: app.controllerOffer }); });
+  await chosenRow(page, 'demo').click();
+  await expect(page.locator('#n_lead .ctl-one small')).toHaveText('Загружаю…');
+  await page.locator('#n_kind [data-kind="agent"]').click();
+  const answered = page.waitForResponse('**/api/controller_offer?*');
+  answer();
+  await (await answered).finished();
+  await expect(page.locator('#n_lead .ctl-one summary')).toHaveCount(1);
+  await expect(page.locator('#n_name')).toHaveValue('');
+  await expect(page.locator('#n_go')).toHaveText('Создать');
+});
+
+test('a repository is ticked from the keyboard', async ({ app, page }) => {
+  offered(app);
+  await openLead(app, page, { width: 1280, height: 860 });
+  const box = page.getByRole('checkbox', { name: /demo/ });
+  await box.focus();
+  await page.keyboard.press('Space');
+  await expect(box).toBeChecked();
+  await expect(box).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(box).not.toBeChecked();
+});
+
+test('one that could not be added stays ticked on the page of the new project, with the reason and its check', async ({ app, page }) => {
+  offered(app);
+  app.controllerOffer.settings = { ...COMMANDS, checks: '' };
+  await page.route('**/api/controller_offer?*', route => {
+    const folder = new URL(route.request().url()).searchParams.get('path');
+    return route.fulfill({ json: { ...app.controllerOffer, path: folder, folder, name: folder.split('/').at(-1) } });
+  });
+  let refuse = true;
+  await page.route('**/api/controller_prepare', route => refuse && route.request().postDataJSON().path.endsWith('/demo') ? route.fulfill({ status: 400, json: { error: 'Папка занята' } }) : route.fallback());
+  await openLead(app, page, { width: 390, height: 844 });
+  await chosenRow(page, 'club-site').click();
+  await chosenRow(page, 'demo').click();
+  const card = page.locator('.ctl-one', { hasText: 'demo' });
+  await card.locator('summary').click();
+  await card.getByLabel('Команда проверки').fill('make test');
+  app.controllers = [project()];
+  await page.locator('#n_go').click();
+  const form = page.locator('#ctl_form'), left = form.locator('.ctl-one');
+  await expect(left.locator('b')).toHaveText(['demo']);
+  await expect(left.locator('small').first()).toHaveText('Папка занята');
+  await expect(form.locator('.repo', { hasText: 'club-site' })).toBeDisabled();
+  await left.locator('summary').click();
+  await expect(left.getByLabel('Команда проверки')).toHaveValue('make test');
+  refuse = false;
+  await form.locator('.ctl-offer-do .pri').click();
+  await expect.poll(() => app.controllerActions.at(-1)).toEqual(['prepare', expect.objectContaining({ project: 1, path: '/home/test/projects/demo', repo: { ...COMMANDS, checks: 'make test' } })]);
+  await expect(form).toBeHidden();
 });
 
 test('an old page says so instead of showing the number of the new version', async ({ app, page }) => {

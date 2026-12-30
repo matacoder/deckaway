@@ -71,7 +71,7 @@ function renderNewContainers(){
   const visible=newAgent!=="shell"&&!windows&&Boolean(hosts.length||chosen||explicit!==null);
   $("n_containers_row").hidden=!visible;
   $("n_containers_hint").hidden=!visible||!unavailable;
-  $("n_go").disabled=Boolean(newContainers.submitting||(visible&&unavailable));
+  if(!newLead)$("n_go").disabled=Boolean(newContainers.submitting||(visible&&unavailable));
   if(!visible)return;
   const previousName=select.value===chosen?select.selectedOptions[0]?.dataset.machine:null;
   const options=unavailable?[...hosts,{id:chosen,disabled:true,name:tr("{0} · недоступен",

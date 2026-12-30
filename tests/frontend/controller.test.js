@@ -1,5 +1,5 @@
 const {ctlModel,ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit}=require('../../frontend/controller.js');
-const {ctlChoices,ctlWanted}=require('../../frontend/controller-new.js');
+const {ctlChoices,ctlWanted,ctlPickState,ctlCounted}=require('../../frontend/controller-new.js');
 const {ctlPlace,ctlNameParts,ctlRest}=require('../../frontend/controller-compose.js');
 const run=(stage,state,round=1)=>({stage,state,round,agent:'claude',report:{}});
 const states=task=>Object.fromEntries(ctlSteps(task).map(step=>[step.stage,step.state]));
@@ -93,4 +93,18 @@ test('a repository goes with its own check, else with the one typed',()=>{
   const offer={path:'/p/tool',repo:'',about:'A tool',memory:'',settings:{setup:'npm ci',checks:'npm test'}};
   expect(ctlWanted(3,{offer,checks:''})).toEqual({project:3,path:'/p/tool',about:'A tool',memory:'',repo:{setup:'npm ci',checks:'npm test'}});
   expect(ctlWanted(3,{offer:{...offer,path:'',repo:'me/tool',settings:{checks:''}},checks:'make test'})).toMatchObject({git:'me/tool',repo:{checks:'make test'}});
+});
+
+test('a chosen repository says what is wrong with it without being opened',()=>{
+  const offer=checks=>({settings:{checks}}),state=one=>ctlPickState({offer:null,error:'',checks:'',...one});
+  expect(state({})).toEqual({kind:'',text:'Загружаю…'});
+  expect(state({error:'GitHub не ответил'})).toEqual({kind:'bad',text:'GitHub не ответил'});
+  expect(state({offer:offer('')})).toEqual({kind:'warn',text:'Нет команды проверки'});
+  expect(state({offer:offer(''),checks:'  '}).kind).toBe('warn');
+  for(const one of [{offer:offer('npm test')},{offer:offer(''),checks:'make test'}])expect(state(one)).toEqual({kind:'',text:''});
+  // It could not be added: the reason comes before everything else.
+  expect(state({offer:offer(''),error:'Папка занята'})).toEqual({kind:'bad',text:'Папка занята'});
+});
+test('a button repeats how many are chosen, and nothing when none is',()=>{
+  expect([ctlCounted('Создать',0),ctlCounted('Создать',2)]).toEqual(['Создать','Создать · 2']);
 });

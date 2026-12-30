@@ -5,6 +5,11 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 ## 3.5.1
 
 - **A project shows the same limits line as a session.** It stands under the message field, on a phone under both tabs: what is left of each subscription, the plan and the time to the reset, Kimi included, with "…" for what does not fit. The numbers are of the computer the project lives on. The project's own line along the lower edge is gone, and with it its notes such as "not installed" and "no sandbox".
+- **It is plain that a controller takes several repositories.** Every repository in the list has a box to tick, and under the list stands "Selected: 2" with the names; the cross beside a name takes it back. The button repeats the number: "Create · 2".
+- Ticking a repository no longer opens its commands inside the list, so its neighbours stay where they are. The commands are folded under the chosen one, and a missing check command, loading or an error is seen without opening it.
+- What you ticked and typed stays when you search, when the GitHub list arrives and when you look at "One agent" and come back.
+- A repository that could not be added while the project was created stays ticked on the project's page, with the reason and the check command you typed.
+- Adding repositories to an existing project works and looks the same.
 
 ## 3.5.0
 

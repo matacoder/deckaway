@@ -1229,7 +1229,7 @@ function pickAgent(a){
 let newPreset=null;
 async function openNew(preset){
   returnToNew=false;if($("settings_dlg").open)$("settings_dlg").close();drawer(false);renderAgentPicker();
-  newPreset=typeof preset?.path==="string"?preset:null;setNewLead(false);
+  newPreset=typeof preset?.path==="string"?preset:null;resetNewLead();setNewLead(false);
   if(newPreset){
     const winPreset=mntToWindowsPath(newPreset.path);
     if(winPreset){newRuntime="windows";$("n_winpath").value=winPreset}
@@ -1258,7 +1258,7 @@ async function createSession(){
     worktree:$("n_wt").checked,branch:$("n_branch").value.trim(),skip:$("n_skip").checked,agent:newAgent,containers:$("n_containers_row").hidden?undefined:$("n_containers").value,source:["claude","kimi","pi"].includes(newAgent)&&$("n_source").value?JSON.parse($("n_source").value):undefined,...newRuntimeFields()});
   form.submitting=false;
   if(form!==newContainers||epoch!==deckEpoch)return;
-  $("n_go").textContent=tr("Создать");renderNewContainers();
+  renderNewGo();
   if(ok){$("dlg").close();newPreset=null;for(const i of["n_name","n_proj","n_winpath","n_git","n_branch"])$(i).value="";$("n_wt").checked=false;$("n_adv").open=false;renderAdvanced();select(ok.name||name)}
   else refreshNewContainers();
 }
