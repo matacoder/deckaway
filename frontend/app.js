@@ -303,15 +303,15 @@ function renderTabs(){
   // Built on every poll but swapped in only when it differs, so focus, hover tooltips and the
   // screen-reader position survive; on a swap, keyboard focus stays on the same session row.
   const was=view.contains(document.activeElement)?document.activeElement:null;
-  const focused=was?.dataset.session?'[data-session="'+CSS.escape(was.dataset.session)+'"]':was?.dataset.deck?'[data-deck="'+CSS.escape(was.dataset.deck)+'"]':null;
+  const focused=was?.dataset.session?'[data-session="'+CSS.escape(was.dataset.session)+'"]':was?.dataset.project?'[data-project="'+CSS.escape(was.dataset.project)+'"]':was?.dataset.deck?'[data-deck="'+CSS.escape(was.dataset.deck)+'"]':null;
   const list=sessions.filter(s=>matchesSessionQuery(s,q)),others=otherDecks.filter(d=>d.id!==selectedDeck);
   // Computers keep one order whichever is selected: switching only moves the highlight, never the rows.
   const order=deckOrder();
-  if(order.length<2&&!others.length){showComputer(null);renderCurrentSessions(box,list);finishTabs(view,box,focused);return}
+  if(order.length<2&&!others.length){showComputer(null);box.append(...ctlRows(selectedDeck,q));renderCurrentSessions(box,list);finishTabs(view,box,focused);return}
   showComputer(list.length);
   for(const id of order){
     // The row above the list already names the selected computer: a heading right under it would repeat it.
-    if(id===selectedDeck){if(id!==order[0])box.append(deckHeader({id,name:currentDeckName(),count:list.length},true));renderCurrentSessions(box,list);continue}
+    if(id===selectedDeck){if(id!==order[0])box.append(deckHeader({id,name:currentDeckName(),count:list.length},true));box.append(...ctlRows(id,q));renderCurrentSessions(box,list);continue}
     const deck=others.find(d=>d.id===id);
     if(deck)renderDeckSection(box,deck,q);
     else if(!q)box.append(deckHeader({id,name:deckName(id),count:"…"},false));  // Its list has not arrived yet.
@@ -367,7 +367,7 @@ function finishTabs(view,box,focused){
     if(focused)view.querySelector(focused)?.focus({preventScroll:true});
   }
   markDecisionCount();
-  const ready=renderInboxBadge();
+  const ready=renderInboxBadge()+ctlAsking();
   $("menuBadge").textContent=ready;$("menuBadge").classList.toggle("on",ready>0);
   document.title=(ready?`(${ready}) `:"")+"DeckAway";
   // Home-screen icon badge (iOS 16.4+ with notifications allowed, desktop PWAs); ignored elsewhere.
@@ -939,7 +939,7 @@ async function loadDeckSettings(){
   findHere(network,data.decks).then(found=>{if(found!==null&&deckDirectory.decks===data.decks){names();renderSessionContainers();renderTitle();if(projectTab==="files"&&files.listing)renderFiles()}});
   // Most installs have a single machine; the switcher appears once another DeckAway is connected.
   $("deck_switch").hidden=!data.decks.length&&!selectedDeck;$("deck_direct").hidden=!selectedDeck;
-  deckDirectory={decks:data.decks,name:network.name,network};loadOtherDecks();
+  deckDirectory={decks:data.decks,name:network.name,network};loadOtherDecks();loadControllers();
   keepShown(localStore,"","decks",decksToKeep(data,network));
   if(Date.now()-fleet.loadedAt>10*60*1000||$("settings_dlg").open)loadFleet();else renderFleet();
   renderComputers(data,network);
@@ -1013,9 +1013,11 @@ function newSessionOn(deckId,preset){
 }
 function renderDeckSection(box,deck,q){
   const list=deck.sessions.filter(s=>matchesSessionQuery(s,q));
-  if(q&&!list.length)return;
+  const projects=ctlRows(deck.id,q);
+  if(q&&!list.length&&!projects.length)return;
   box.append(deckHeader({...deck,count:list.length},false));
   if(deckOpen[deck.id||"local"]===false)return;
+  box.append(...projects);
   // A computer with no sessions still needs a way to start one without selecting it first.
   if(!deck.sessions.length&&!deck.error){
     const start=el("button","empty-new deck-new",svgIcon("plus"),el("span","",tr("Новая сессия")));start.type="button";
@@ -1213,15 +1215,23 @@ function pickRepo(r){
 $("n_name").addEventListener("input",e=>{delete e.target.dataset.auto;renderNewRuntime()});
 
 let newAgent="claude";
+// A controller's project asks for its name only; the rest of the dialog is about a terminal.
+function renderNewKind(){
+  const lead=newAgent===CONTROLLER,where=deckDirectory.decks.length?" · "+currentDeckName():"";
+  $("dlg").classList.toggle("lead",lead);
+  $("dlg_title").textContent=tr(lead?"Новый проект":"Новая сессия")+where;
+  $("n_name_label").textContent=tr(lead?"Название проекта":"Имя сессии");
+  $("n_name").placeholder=lead?tr("Сайт клуба"):"myapp-auth";
+}
 function pickAgent(a){
-  newAgent=a;renderAgentPicker();for(const b of $("agsel").children)b.classList.toggle("on",b.dataset.a===a);
+  newAgent=a;renderAgentPicker();renderNewKind();for(const b of $("agsel").children)b.classList.toggle("on",b.dataset.a===a);
   $("n_skip_row").style.display=["shell","pi"].includes(a)?"none":"";
-  if(!["shell","pi"].includes(a))$("n_skip_flag").textContent=AGENTS[a].skip;renderSources();renderNewContainers();renderNewRuntime();
+  if(!["shell","pi",CONTROLLER].includes(a))$("n_skip_flag").textContent=AGENTS[a].skip;renderSources();renderNewContainers();renderNewRuntime();
 }
 // preset: {path, project} from a project heading; the folder is used as is while its name stays in the field.
 let newPreset=null;
 async function openNew(preset){
-  returnToNew=false;if($("settings_dlg").open)$("settings_dlg").close();drawer(false);renderAgentPicker();
+  returnToNew=false;if($("settings_dlg").open)$("settings_dlg").close();drawer(false);renderAgentPicker();renderNewKind();
   newPreset=typeof preset?.path==="string"?preset:null;
   if(newPreset){
     const winPreset=mntToWindowsPath(newPreset.path);
@@ -1239,6 +1249,7 @@ async function openNew(preset){
 }
 async function createSession(){
   if($("n_go").disabled)return;
+  if(newAgent===CONTROLLER)return ctlCreate();
   const form=newContainers,epoch=deckEpoch,name=$("n_name").value.trim();
   form.submitting=true;$("n_go").disabled=true;$("n_go").textContent=tr("Создаю…");
   const rawProj=$("n_proj").value.trim();
@@ -1404,8 +1415,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden){loadInbox
 // Last: everything above is declared. What this browser showed before is on screen before the first answer.
 applyTheme();showRemembered();showRememberedDecks();renderTabs();show();renderInteg();
 if(boardStored("on",false)===true)setBoard(true);
-const lastController=boardStored("controller",null);
-loadControllers().then(()=>{if(!board.on&&ctl.projects.some(p=>p.id===lastController))openController(lastController)});
+ctl.back=String(boardStored("controller",null)??"");loadControllers();  // 3.1 kept a number.
 setInterval(()=>{if(!document.hidden)loadControllers()},15000);
 addEventListener("pagehide",keepScreens);watchRichPaste();watchScreenCopy();watchQuotes();watchVoice();
 // A row that appears above or below the screen (summary, context, a question) makes it shorter: text that

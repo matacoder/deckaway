@@ -1,4 +1,4 @@
-const {ctlSteps,ctlPhases,ctlRounds,ctlSplit}=require('../../frontend/controller.js');
+const {ctlSteps,ctlPhases,ctlRounds,ctlSplit,ctlChoices}=require('../../frontend/controller.js');
 const run=(stage,state,round=1)=>({stage,state,round,agent:'claude',report:{}});
 const states=task=>Object.fromEntries(ctlSteps(task).map(step=>[step.stage,step.state]));
 
@@ -37,4 +37,9 @@ test('the owner sees five phases, and work sent back is building again',()=>{
   expect(phases({state:'asks',stage:'architecture',runs:runs.slice(0,2)})).toMatchObject({plan:'asks',build:'ahead'});
   expect(phases({state:'queued',stage:'journey',runs:[]})).toMatchObject({plan:'ahead'});
   expect(phases({state:'done',stage:'commit',size:'S',ui:false,ships:true,runs:[run('build','ok'),run('commit','ok')]})).not.toHaveProperty('design');
+});
+
+test('a repository already on the computer is not offered again from GitHub',()=>{
+  const here=[{name:'tool',path:'/p/tool',github:'me/tool',changed:1}],github=[{full_name:'Me/Tool'},{full_name:'me/site',private:true}];
+  expect(ctlChoices(here,github).map(repo=>[repo.path||repo.git,Boolean(repo.lock)])).toEqual([['/p/tool',false],['me/site',true]]);
 });

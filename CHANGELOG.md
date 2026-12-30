@@ -2,6 +2,14 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.2.0
+
+- **A project begins with its name.** The "+" of a computer offers the controller beside the agents: choose it, give the project a name, and it is created on that computer. No folder is asked for.
+- **Repositories are added inside the project,** as many as it needs. The page lists those already in the computer's projects folder first, then the rest of your GitHub; one tap shows the commands of a repository, the next adds and prepares it. Each repository has its own check command.
+- **Projects stand under their computer,** above its sessions, for every connected computer, and open from any of them. The separate section and its second "+" are gone. A project that waits for you counts in the badge.
+- The newest result of a project stands open while nothing else is going on.
+- While a repository is being prepared, only its own tasks wait; the rest of the project goes on.
+
 ## 3.1.0
 
 - **A project from GitHub with one button.** New project lists the repositories of your GitHub account. Pick one: the panel downloads it (or finds the copy already in the projects folder), prepares it and tries its checks on a clean copy, then says that it is ready or what failed, with "Try again". What you ask for meanwhile waits until then.

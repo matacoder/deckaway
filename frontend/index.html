@@ -69,7 +69,6 @@ __PANEL_STYLE__</style></head><body>
     <div class="side-top" id="side_find" hidden>
       <input id="q" class="search" placeholder="Поиск…" aria-label="Поиск…" title="Быстрый переход: ⌥K, Ctrl+K или ⌘K" autocomplete="off" autocapitalize="off" spellcheck="false">
     </div>
-    <div id="controllers"></div>
     <div id="tabs"></div>
     <div class="side-foot"><div id="server_metrics" class="server-metrics" role="img" aria-label="CPU: нет данных; RAM: нет данных" title="CPU: нет данных; RAM: нет данных"><span class="server-metric" aria-hidden="true"><svg class="ui-icon"><use href="#i-cpu"/></svg><span id="metric_cpu"><span class="sk-line sk-metric"></span></span></span><span class="server-metric" aria-hidden="true"><svg class="ui-icon"><use href="#i-ram"/></svg><span id="metric_ram"><span class="sk-line sk-metric"></span></span></span></div><span id="ver"></span><button id="b_drafts" onclick="showClosedDrafts()" style="display:none"><svg class="ui-icon"><use href="#i-file"/></svg><span>Черновики закрытых сессий</span></button></div>
   </aside>
@@ -146,7 +145,7 @@ __PANEL_STYLE__</style></head><body>
         <div id="ctl_tabs" class="ctl-tabs"><button type="button" data-tab="work" onclick="ctlTab('work')">Работа</button><button type="button" data-tab="talk" onclick="ctlTab('talk')">Разговор</button></div>
         <div class="ctl-work"><div id="ctl_now"></div><div id="ctl_queue"></div><div id="ctl_past"></div></div>
         <div class="ctl-side"><div id="ctl_talk" class="ctl-talk" tabindex="0" role="log" aria-label="Разговор"></div>
-          <form class="ctl-reply" onsubmit="event.preventDefault();ctlSay()"><textarea id="ctl_say" rows="2" placeholder="Что должно измениться?" aria-label="Что должно измениться?" oninput="ctl.answers['say'+ctl.id]=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&!isTouch()){event.preventDefault();ctlSay()}"></textarea><button class="ctl-send" aria-label="Отправить"><svg class="ui-icon"><use href="#i-arrow-up"/></svg></button></form></div>
+          <form class="ctl-reply" onsubmit="event.preventDefault();ctlSay()"><textarea id="ctl_say" rows="2" placeholder="Что должно измениться?" aria-label="Что должно измениться?" oninput="ctl.answers['say'+ctl.key]=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&!isTouch()){event.preventDefault();ctlSay()}"></textarea><button class="ctl-send" aria-label="Отправить"><svg class="ui-icon"><use href="#i-arrow-up"/></svg></button></form></div>
       </div>
     </section>
     <section id="board" class="board" aria-label="Пульт">
@@ -256,15 +255,16 @@ __PANEL_STYLE__</style></head><body>
 <dialog id="draft_dlg"><div class="dlg"><div class="dlg-body"><h3>Черновики закрытых сессий</h3><div id="closed_drafts"></div></div><div class="acts"><button type="button" onclick="$('draft_dlg').close()">Закрыть</button></div></div></dialog>
 
 <dialog id="dlg"><form class="dlg" method="dialog" onsubmit="event.preventDefault();createSession()">
-  <div class="hub-heading"><h3 tabindex="-1" autofocus>Новая сессия</h3><button type="button" onclick="$('dlg').close()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div>
+  <div class="hub-heading"><h3 id="dlg_title" tabindex="-1" autofocus>Новая сессия</h3><button type="button" onclick="$('dlg').close()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div>
   <div class="dlg-body">
     <div class="agsel" id="agsel" role="group" aria-label="Агент"></div>
+    <p id="n_lead_hint" class="hint">Опишите, что нужно: контроллер поведёт работу, раздаст её агентам и покажет результат. Репозитории добавите следующим шагом.</p>
     <div id="n_readiness" role="status"><span id="n_agent_status"></span> <button type="button" id="n_agent_step"></button></div>
     <div id="source_row"><label for="n_source">Источник модели</label><select id="n_source" onchange="renderNewAgentReadiness()"></select><button type="button" onclick="configureSource()">Настроить модели</button></div>
     <div id="n_runtime_row" hidden><label id="n_runtime_label">Где работает агент</label><div class="agsel runtime-pick" id="n_runtime" role="group" aria-label="Где работает агент"><button type="button" data-runtime="wsl" onclick="pickRuntime('wsl')" aria-pressed="true"><svg class="ui-icon"><use href="#i-terminal"/></svg><span>Linux (WSL)</span></button><button type="button" data-runtime="windows" onclick="pickRuntime('windows')" aria-pressed="false"><svg class="ui-icon"><use href="#i-monitor"/></svg><span>Windows</span></button></div>
       <div id="n_win_row"><label for="n_winpath">Папка в Windows</label><input type="text" id="n_winpath" autocapitalize="off" autocorrect="off" spellcheck="false" oninput="renderProjectFolders()"><p class="hint" id="n_win_hint"></p></div></div>
     <div class="two">
-      <div><label for="n_name">Имя сессии</label><input type="text" id="n_name" autocomplete="off" placeholder="myapp-auth" autocapitalize="off" autocorrect="off" spellcheck="false" required></div>
+      <div><label for="n_name" id="n_name_label">Имя сессии</label><input type="text" id="n_name" autocomplete="off" placeholder="myapp-auth" autocapitalize="off" autocorrect="off" spellcheck="false" required></div>
       <div id="n_proj_box"><label for="n_proj">Папка проекта</label><input type="text" id="n_proj" list="projlist" placeholder="имя или /полный/путь" autocapitalize="off" autocorrect="off" spellcheck="false" oninput="renderProjectFolders()"><datalist id="projlist"></datalist></div>
     </div>
     <div id="n_containers_row" hidden><label for="n_containers">Контейнеры</label><select id="n_containers" aria-describedby="n_containers_hint" onchange="this.dataset.touched='1';renderNewContainers()"></select><p class="hint warn" id="n_containers_hint" role="status" hidden>Выбранный компьютер для Docker недоступен. Выберите «На этом компьютере» или другой доступный компьютер.</p></div>

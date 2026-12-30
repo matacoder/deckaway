@@ -1382,15 +1382,16 @@ body.ctl-on .ctl-page{display:flex;flex-direction:column;flex:1;min-height:0;gap
 body.ctl-on .board-title{display:block;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--fg2)}
 body.ctl-on #stage,body.ctl-on #session_hint,body.ctl-on #session_meta,body.ctl-on #terminal_keys,
 body.ctl-on #title,body.ctl-on #bar_tools,body.ctl-on #b_actions,body.ctl-on #b_project{display:none!important}
-#controllers{flex:none;padding:0 6px}
 body.ctl-on .tab.on{background:none}body.ctl-on .tab.on::before{display:none}
-.ctl-head>.row-add{opacity:1;margin-top:8px}
-.ctl-row,.ctl-fold{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:4px 8px;border-radius:var(--r-sm);text-align:left}
+.ctl-row{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:4px 8px;border-radius:var(--r-sm);text-align:left}
 .ctl-row.on{background:var(--sel)}
-.ctl-row>.ui-icon{color:var(--mut)}
+.ctl-row>.ag{color:var(--mut)}.ctl-row .ui-icon{width:16px;height:16px}
 .ctl-row-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg2)}
 .ctl-row-state{flex:none;font-size:12px;color:var(--mut)}.ctl-row-state.busy{color:var(--acc-text)}.ctl-row-state.asks{color:var(--warn)}
-.ctl-fold{margin-top:8px;color:var(--mut);font-size:12px}.ctl-fold .ui-icon{width:14px;height:14px}
+.dlg #n_lead_hint{display:none}
+dialog.lead .dlg-body>:not(.agsel):not(.two):not(#n_lead_hint),dialog.lead #n_proj_box{display:none!important}
+#agsel>[data-a=controller]{grid-column:1/-1;flex-direction:row;gap:8px;min-height:44px;font-size:14px}#agsel>[data-a=controller] .ui-icon{width:18px;height:18px}
+dialog.lead #n_lead_hint{display:block}dialog.lead .two{grid-template-columns:1fr}
 .ctl-dim{color:var(--mut);font-size:12px}
 .ctl-tools{display:flex;align-items:center;gap:12px;justify-content:space-between}
 .ctl-limits{display:flex;flex-wrap:wrap;gap:4px 20px}
@@ -1463,7 +1464,7 @@ body.ctl-on .tab.on{background:none}body.ctl-on .tab.on::before{display:none}
 .ctl-send{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:var(--r-sm);color:var(--on-acc);background:var(--acc-strong)}
 .ctl-form{display:flex;flex-direction:column;gap:16px;width:100%;max-width:560px;flex:1;min-height:0;overflow:auto;padding:4px 2px 16px}
 .ctl-field{display:flex;flex-direction:column;gap:4px;min-width:0;color:var(--fg2)}
-.ctl-pick{height:220px;overflow-y:auto;border:1px solid var(--bd);border-radius:var(--r-sm);padding:4px}.ctl-pick p{margin:8px}.ctl-pick svg{width:12px;height:12px;flex:none;color:var(--dim)}
+.ctl-pick{height:min(420px,50vh);overflow-y:auto;border:1px solid var(--bd);border-radius:var(--r-sm);padding:4px}.ctl-pick p{margin:8px}.ctl-pick svg{width:12px;height:12px;flex:none;color:var(--dim)}
 .ctl-offer{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px;border-radius:var(--r-sm);background:var(--side);overflow-wrap:anywhere}.ctl-offer p{margin:0}
 .ctl-offer-do{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:4px}.ctl-commands{margin:4px 0;width:100%}.ctl-commands dt{margin-top:6px}.ctl-commands dd{margin:0;font:12px/1.5 var(--mono);overflow-wrap:anywhere}
 .ctl-tail{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow-y:auto}
@@ -1471,7 +1472,7 @@ body.ctl-on .tab.on{background:none}body.ctl-on .tab.on::before{display:none}
 .ctl-check{display:flex;align-items:center;gap:8px}
 .ctl-repo{padding:0 12px;border:1px solid var(--bd);border-radius:var(--r-sm)}.ctl-repo[open]{padding-bottom:12px}.ctl-repo .ctl-field+.ctl-field{margin-top:12px}
 .ctl-repo summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:var(--tap);cursor:pointer;overflow-wrap:anywhere}
-@media (hover:hover){.ctl-row:hover,.ctl-fold:hover,.ctl-btn:not(.pri):hover{background:var(--side2)}.ctl-past-head:hover b,.ctl-run-head:hover b{color:var(--acc-text)}}
+@media (hover:hover){.ctl-row:hover,.ctl-btn:not(.pri):hover{background:var(--side2)}.ctl-past-head:hover b,.ctl-run-head:hover b{color:var(--acc-text)}}
 @media (max-width:1000px),(pointer:coarse) and (max-height:500px){
   .ctl-body{display:flex;flex-direction:column}
   .ctl-tabs{display:flex;flex:none;border-bottom:1px solid var(--bd)}
@@ -1483,7 +1484,7 @@ body.ctl-on .tab.on{background:none}body.ctl-on .tab.on::before{display:none}
 @media (max-width:760px),(pointer:coarse) and (max-height:500px){
   .ctl-page{font-size:15px}
   .ctl-dim,.ctl-verdict,.ctl-limit{font-size:13px}
-  .ctl-row,.ctl-fold{min-height:var(--tap);font-size:16px}.ctl-row-state,.ctl-fold{font-size:14px}
+  .ctl-row{min-height:var(--tap);font-size:16px}.ctl-row-state{font-size:14px}
   .ctl-btn,.ctl-link,.ctl-report summary{min-height:var(--tap)}
   .ctl-report summary{display:flex;align-items:center}
   .ctl-send{width:var(--tap);height:var(--tap)}

@@ -70,7 +70,7 @@ const test = base.extend({
       localInventory:{supported:false,reason:'nvidia_unavailable',gpus:[],candidates:[]},localActions:[],
       lmstudio:{available:true,profiles:[],discovery:{phase:"idle",results:[]}},lmActions:[],newSessions:[],updates: [], updateError: null, kimiConfig: {configured: false, model: "k3"}, kimiSaves: [],
       telegramConfig:{available:true,configured:false,paired:false,enabled:true},telegramSaves:[],
-      controllers: [], controllerActions: [],
+      controllers: [], controllerActions: [], controllerRepos: [],
       board: {}, boardRequests: [], quiets: [],
       sessionRequests: [], screenStream: null, streamRequests: [], sessionGate: null, sessionCaptured: false, authExpired: false,
       async open({ active = 'tmux', mode = 'screen', width, height } = {}) {
@@ -241,6 +241,7 @@ const test = base.extend({
         case '/api/controllers': return json({ projects: app.controllers.map(c => ({ id: c.id, name: c.name, counts: c.tasks.reduce((n, t) => ({ ...n, [t.state]: (n[t.state] || 0) + 1 }), {}) })) });
         case '/api/controller': return json(app.controllers.find(c => String(c.id) === url.searchParams.get('id')) || { error: 'Запись не найдена' }, app.controllers.length ? 200 : 400);
         case '/api/github/repos': return json({ repos: [{ full_name: 'me/site', private: true, pushed_at: '2026-12-01T00:00:00Z', description: 'Site' }] });
+        case '/api/controller_repos': return json({ repos: app.controllerRepos });
         case '/api/controller_offer': return json(app.controllerOffer);
         case '/api/controller_log': return json({ id: 1, steps: ['Read: app.js', 'node test.js'], brief: 'You are the engineer.', errors: '' });
         case '/api/controller_shot': return route.fulfill({ contentType: 'image/png', body: PNG });

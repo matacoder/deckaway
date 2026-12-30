@@ -234,7 +234,8 @@ class PrepareTest(ControllerCase):
         self.addCleanup(rewrite.stop)
 
     def ready(self, **more):
-        made = self.control.prepare({'git': 'me/Site', 'name': 'Site', 'settings': {'checks': more.pop('checks', 'test -e made')}, 'repo': {'base': 'origin/main', 'setup': 'touch made', **more}}, self.home)
+        made = self.control.save_project({'name': 'Site'})
+        self.control.prepare({'project': made['id'], 'git': 'me/Site', 'memory': 'Ask first', 'repo': {'base': 'origin/main', 'setup': 'touch made', 'checks': 'test -e made', **more}}, self.home)
         return made['id'], self.control.store.rows('SELECT * FROM tasks WHERE project=?', made['id'])[0]['id']
 
     def test_a_repository_is_cloned_prepared_and_checked_on_a_clean_copy(self):
@@ -242,7 +243,6 @@ class PrepareTest(ControllerCase):
         self.git('add', '-A')
         self.git('commit', '-q', '-m', 'ignore')
         project, task = self.ready(ship='true')
-        self.assertEqual(self.control.payload(project)['waits'], 'prepare')
         self.turn(10)
         self.assertEqual((self.state(task)['state'], self.names()), ('done', ['clone', 'setup', 'trial']))
         self.assertTrue((self.home / 'Site/a.txt').is_file())
@@ -253,14 +253,17 @@ class PrepareTest(ControllerCase):
         self.assertEqual((shown['prepare'], shown['ships'], shown['branch']), (True, False, ''))
         with self.assertRaises(ValueError):
             self.control.act({'id': task, 'do': 'ship'})
-        self.assertIn('Проект готов', self.told()[-1])
+        self.assertIn('Репозиторий Site готов', self.told()[-1])
+        self.assertEqual(self.control.payload(project)['settings']['memory'], 'Ask first')
+        with self.assertRaises(ValueError):  # The same repository twice.
+            self.control.prepare({'project': project, 'git': 'me/Site', 'repo': {}}, self.home)
 
     def test_failed_checks_ask_the_owner_and_try_again_with_the_preparation(self):
         _, task = self.ready(checks='echo "no node here"; exit 1')
         self.turn(10)
         self.assertEqual((self.state(task)['state'], self.state(task)['stage']), ('asks', 'setup'))
         self.assertIn('no node here', self.state(task)['data']['question'])
-        self.control.save_project({'id': self.state(task)['project'], 'settings': {'checks': 'true'}})
+        self.control.add_repo({'id': self.state(task)['repo'], 'settings': {'checks': 'true'}})
         self.control.act({'id': task, 'do': 'answer', 'text': 'again'})
         self.turn(10)
         self.assertEqual(self.names(), ['clone', 'setup', 'trial', 'setup', 'trial'])
@@ -277,12 +280,35 @@ class PrepareTest(ControllerCase):
         self.turn(10)
         self.assertTrue((self.home / 'Site/a.txt').is_file())
 
-    def test_nothing_else_begins_before_the_project_is_ready(self):
+    def test_nothing_else_begins_in_a_repository_before_it_is_ready(self):
         project, task = self.ready(checks='exit 1')
         repo = self.control.store.rows('SELECT id FROM repos WHERE project=?', project)[0]['id']
         wish = self.control.add_task(project, repo, 'Now', now=True)
         self.turn(10)
         self.assertEqual(self.state(wish)['state'], 'queued')
+        self.assertTrue(next(row for row in self.control.payload(project)['tasks'] if row['id'] == wish)['held'])
+
+    def test_a_repository_beside_an_unready_one_goes_on(self):
+        project, _ = self.ready(checks='exit 1')
+        other = self.control.add_repo({'project': project, 'path': str(self.repo)})['id']
+        wish = self.control.add_task(project, other, 'Now', now=True)
+        self.turn(10)
+        self.assertNotEqual(self.state(wish)['state'], 'queued')
+
+    def test_repositories_of_the_projects_folder_are_found_and_added_where_they_are(self):
+        self.git('clone', '-q', 'https://github.com/me/Site.git', str(self.home / 'here'), at=self.root)
+        (self.home / 'plain').mkdir()
+        self.assertEqual([(row['name'], row['path'], row['github']) for row in prepare.found(self.home)], [('here', str(self.home / 'here'), 'me/site')])
+        self.assertEqual(prepare.found(self.home / 'nowhere'), [])
+        shown = prepare.offer(None, self.home, '', str(self.home / 'here'))
+        self.assertEqual((shown['path'], shown['there'], shown['settings']['base']), (str(self.home / 'here'), True, 'origin/' + self.git('branch', '--show-current').strip()))
+        project = self.control.save_project({'name': 'Two'})['id']
+        self.control.prepare({'project': project, 'path': shown['path'], 'repo': {**shown['settings'], 'checks': 'test -e a.txt'}}, self.home)
+        self.turn(10)
+        self.assertEqual([row['state'] for row in self.control.payload(project)['tasks']], ['done'])
+        for foreign in (str(self.root), '/etc', str(self.home / 'plain')):
+            with self.assertRaises(ValueError):
+                prepare.offer(None, self.home, '', foreign)
 
     def test_a_clone_already_here_is_found_and_a_foreign_folder_is_left_alone(self):
         for name, url in (('other-name', 'git@github.com:Me/Site.git'), ('Tool', 'https://github.com/someone/Tool')):
@@ -299,7 +325,7 @@ class PrepareTest(ControllerCase):
         def gh(*arguments):
             return subprocess.CompletedProcess(arguments, 0, 'main\n' if '--jq' in arguments else json.dumps(said), '')
         shown = prepare.offer(gh, self.home, 'me/Site')
-        self.assertEqual((shown['checks'], shown['memory'], shown['there'], shown['described']), ('npm test', '', False, True))
+        self.assertEqual((shown['settings']['checks'], shown['memory'], shown['there'], shown['described']), ('npm test', '', False, True))
         self.assertEqual((shown['settings']['base'], shown['settings']['show'], shown['settings']['ship']), ('origin/main', 'just shots', ''))
         none = prepare.offer(lambda *a: subprocess.CompletedProcess(a, 0, 'dev\n', '') if '--jq' in a else subprocess.CompletedProcess(a, 1, '', 'HTTP 404'), self.home, 'me/Site')
         self.assertEqual((none['described'], none['name'], none['settings']['base']), (False, 'Site', 'origin/dev'))
@@ -309,9 +335,9 @@ class PrepareTest(ControllerCase):
 
     def test_deckaway_describes_itself(self):
         texts, settings = prepare.described((Path(__file__).resolve().parents[2] / '.deckaway/project.json').read_text())
-        self.assertEqual({name for name, value in settings.items() if value}, {'setup', 'show', 'ship'})  # The words about it are no command.
+        self.assertEqual({name for name, value in settings.items() if value}, {'setup', 'show', 'ship', 'checks'})  # The words about it are no command.
         self.assertTrue(texts['about'])
-        for command in (texts['checks'], settings['setup'], settings['show'], settings['ship']):
+        for command in (settings['checks'], settings['setup'], settings['show'], settings['ship']):
             self.assertTrue((Path(__file__).resolve().parents[2] / command.split()[1]).is_file())
 
 

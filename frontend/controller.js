@@ -10,7 +10,7 @@ const CTL_PREPARE={clone:"Скачать",setup:"Подготовить",trial:"
 const CTL_RUN={running:"идёт",ok:"принято",changes:"вернул на доработку",failed:"не справился",stopped:"остановлено",skipped:"пропущено"};
 const CTL_ENDED={done:"готово, в ветке",cancelled:"отменено",failed:"не вышло"};
 const CTL_LIMIT={plenty:"запас",on_pace:"по плану",over_pace:"быстрее плана",tight:"почти всё",blocked:"исчерпан",unknown:"нет данных"};
-const ctl={on:false,id:null,projects:[],data:null,error:"",timer:null,tab:"work",form:false,open:new Set(),logs:new Map(),answers:{},signs:new Map(),busy:false};
+const ctl={on:false,back:"",deck:"",id:null,key:null,projects:[],asked:new Map(),data:null,error:"",timer:null,tab:"work",form:"",open:new Set(),logs:new Map(),answers:{},signs:new Map(),busy:""};
 
 /* ---------- pure: tests require these ---------- */
 // Stages of a task as steps: the latest run of each decides its look; a stage the task skips is not shown.
@@ -46,53 +46,74 @@ function ctlSplit(tasks){
 }
 
 /* ---------- data ---------- */
+// A project lives on one computer and works there; the page reaches it through the gateway like that computer's sessions.
+function ctlKey(deck,id){return deck?deck+"/"+id:String(id)}
+function ctlApi(path,body=null,options={}){
+  return api(instancePath(ctl.deck,path),body,true,options.timeout||!ctl.deck?options:{timeout:API_READ_TIMEOUT*2});
+}
 async function loadControllers(){
-  try{ctl.projects=(await api("/api/controllers",null,true)).projects||[]}catch(e){if(e.offline)return;ctl.projects=[]}
-  renderControllers();
+  const decks=["",...deckDirectory.decks.map(d=>d.id)];
+  ctl.projects=ctl.projects.filter(p=>decks.includes(p.deck));
+  // Each computer answers for itself: one that is off keeps what it last said and holds nobody up.
+  await Promise.all(decks.map(async deck=>{
+    const asked=ctl.asked.get(deck);
+    if(asked&&(asked.pending||Date.now()<asked.retry))return;
+    const request={pending:true,retry:0};ctl.asked.set(deck,request);
+    let found=[];
+    try{found=(await api(instancePath(deck,"/api/controllers"),null,true)).projects||[]}
+    catch(e){if(deck)request.retry=Date.now()+30000;if(e.offline)return}
+    finally{request.pending=false}
+    ctl.projects=[...ctl.projects.filter(p=>p.deck!==deck),...found.map(p=>({...p,deck,key:ctlKey(deck,p.id)}))];
+    // The project open before a reload, once its computer has answered and nothing else was chosen meanwhile.
+    const back=ctl.back;
+    if(back&&!board.on&&ctl.projects.some(p=>p.key===back))openController(back);else renderTabs();
+  }));
 }
 async function loadController(){
-  if(!ctl.on||!ctl.id||document.hidden||ctl.busy)return;
-  const id=ctl.id;ctl.busy=true;
-  try{const data=await api("/api/controller?id="+id,null,true);if(ctl.id!==id)return;ctl.data=data;ctl.error=""}
-  catch(e){if(ctl.id===id)ctl.error=e.message}finally{ctl.busy=false}
+  if(!ctl.on||!ctl.id||document.hidden||ctl.busy===ctl.key)return;
+  const key=ctl.key;ctl.busy=key;
+  try{const data=await ctlApi("/api/controller?id="+ctl.id);if(ctl.key!==key)return;const first=!ctl.data;ctl.data=data;ctl.error="";if(first&&ctl.form)ctlForm()}
+  catch(e){if(ctl.key===key)ctl.error=e.message}finally{if(ctl.busy===key)ctl.busy=""}
   renderController();
 }
 async function ctlSend(action,body,failed){
-  try{const result=await api("/api/"+action,body,true);await loadController();loadControllers();return result}
+  try{const result=await ctlApi("/api/"+action,body);await loadController();loadControllers();return result}
   catch(e){toast(tr(failed)+": "+e.message);return null}
 }
 
-/* ---------- sidebar ---------- */
-function renderControllers(){
-  const box=$("controllers");
-  const rows=ctl.projects.map(p=>{
+/* ---------- sidebar: a computer's projects stand above its sessions ---------- */
+function ctlRows(deck,q=""){
+  return ctl.projects.filter(p=>p.deck===deck&&p.name.toLowerCase().includes(q)).map(p=>{
     const n=p.counts,words=n.asks?tr("ждёт вас"):n.running?tr("работает"):n.queued?tr("в очереди: {0}",[n.queued]):"";
-    const row=el("button","ctl-row"+(ctl.on&&ctl.id===p.id?" on":""),svgIcon("layers"),el("span","ctl-row-name",p.name),el("span","ctl-row-state"+(n.asks?" asks":n.running?" busy":""),words));
-    row.type="button";row.onclick=()=>openController(p.id);return row;
+    const row=el("button","ctl-row"+(ctl.on&&ctl.key===p.key?" on":""),el("span","ag",svgIcon("layers")),el("span","ctl-row-name",p.name),el("span","ctl-row-state"+(n.asks?" asks":n.running?" busy":""),words));
+    row.type="button";row.dataset.project=p.key;row.onclick=()=>openController(p.key);return row;
   });
-  const folded=boardStored("nosessions",false)===true&&rows.length>0;
-  const fold=el("button","ctl-fold",svgIcon(folded?"chevron-right":"chevron-down"),el("span","",tr("Сессии")));
-  fold.type="button";fold.setAttribute("aria-expanded",String(!folded));fold.onclick=()=>{boardStore("nosessions",!folded);renderControllers()};
-  box.replaceChildren(el("div","head-row ctl-head",el("div","grp",tr("Проекты")),addButton(tr("Новый проект"),()=>openController(null))),...rows,...(rows.length?[fold]:[]));
-  $("tabs").hidden=folded;
 }
-function openController(id){
+function ctlAsking(){return ctl.projects.filter(p=>p.counts.asks).length}
+// `key` names the computer and the project; `form` opens its settings or the choice of repositories.
+function openController(key,form=""){
   if(board.on)setBoard(false);
-  if(ctl.id!==id){ctl.data=null;ctl.signs.clear();$("ctl_say").value=ctl.answers["say"+id]||""}
-  ctl.id=id;ctl.on=true;ctl.form=!id;ctl.error="";
-  document.body.classList.add("ctl-on");boardStore("controller",id);drawer(false);
-  $("board_title").textContent=ctl.projects.find(p=>p.id===id)?.name||tr("Новый проект");
+  const [deck,id]=key.includes("/")?key.split("/"):["",key];
+  // Tasks of two computers have the same numbers: nothing opened or read for one is kept for the other.
+  if(ctl.key!==key){
+    ctl.data=null;ctl.signs.clear();for(const part of ["ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
+    ctl.open.clear();ctl.logs.clear();$("ctl_say").value=ctl.answers["say"+key]||"";
+  }
+  ctl.deck=deck;ctl.id=Number(id);ctl.key=key;ctl.back="";ctl.on=true;ctl.form=form;ctl.error="";
+  document.body.classList.add("ctl-on");boardStore("controller",key);drawer(false);
+  $("board_title").textContent=ctl.projects.find(p=>p.key===key)?.name||tr("Проект");
   clearInterval(ctl.timer);ctl.timer=setInterval(loadController,CTL_POLL);
   if(ctl.form)ctlForm();
-  renderControllers();renderController();loadController();
+  renderTabs();renderController();loadController();
 }
 function closeController(){
+  ctl.back="";
   if(!ctl.on)return;
   ctl.on=false;clearInterval(ctl.timer);document.body.classList.remove("ctl-on");boardStore("controller",null);
-  $("board_title").textContent=tr("Пульт");renderControllers();
+  $("board_title").textContent=tr("Пульт");renderTabs();
 }
 function ctlTab(tab){ctl.tab=tab;renderController()}
-function toggleCtlForm(){ctl.form=!ctl.form;if(ctl.form)ctlForm();renderController()}
+function toggleCtlForm(){ctl.form=ctl.form?"":"settings";if(ctl.form)ctlForm();renderController()}
 
 /* ---------- view ---------- */
 // A part is drawn again only when what it shows changed, and never under a field someone types in.
@@ -104,16 +125,16 @@ function ctlDraw(id,shown,build){
 function renderController(){
   if(!ctl.on)return;
   const data=ctl.data,view=$("controller");
-  view.dataset.tab=ctl.tab;$("ctl_form").hidden=!ctl.form;$("ctl_body").hidden=ctl.form;$("ctl_gear").hidden=!ctl.id;
-  $("ctl_gear").setAttribute("aria-pressed",String(ctl.form));
+  view.dataset.tab=ctl.tab;$("ctl_form").hidden=!ctl.form;$("ctl_body").hidden=Boolean(ctl.form);
+  $("ctl_gear").setAttribute("aria-pressed",String(Boolean(ctl.form)));
   for(const button of $("ctl_tabs").children)button.setAttribute("aria-pressed",String(button.dataset.tab===ctl.tab));
   $("ctl_error").hidden=!ctl.error;$("ctl_error").textContent=ctl.error;
   if(!data)return;
   const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open];
   ctlDraw("ctl_limits",[data.standing,data.usage,data.workers],()=>ctlLimits(data));
   ctlDraw("ctl_now",[parts.now,minute,opened,[...ctl.logs.keys()]],()=>parts.now.map(ctlCurrent));
-  ctlDraw("ctl_queue",[parts.queue,data.waits,data.settings,parts.now.length,Math.floor(now()/10)],()=>ctlQueue(parts,data));
-  ctlDraw("ctl_past",[parts.past,opened,[...ctl.logs.keys()],minute],()=>parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map(ctlPast)]:[]);
+  ctlDraw("ctl_queue",[parts.queue,data.waits,data.settings,data.repos.length,parts.now.length,Math.floor(now()/10)],()=>ctlQueue(parts,data));
+  ctlDraw("ctl_past",[parts.past,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[]);
   const talk=$("ctl_talk"),low=talk.scrollHeight-talk.scrollTop-talk.clientHeight<60;
   ctlDraw("ctl_talk",[data.messages,data.thinking],()=>ctlTalk(data));
   if(low)talk.scrollTop=talk.scrollHeight;
@@ -160,21 +181,23 @@ async function ctlStop(task){
   ctlSend("controller_act",{id:task.id,do:"stop"},"Не отменено");
 }
 function ctlQueue({queue,now:current},data){
-  const [from,to]=data.settings.hours,why={paused:tr("Проект на паузе"),hours:tr("Новые задачи начинаются с {0}:00 до {1}:00",[from,to]),pace:tr("Темп: задач в час — {0}",[data.settings.per_hour]),trees:tr("Все рабочие деревья заняты"),prepare:tr("Начну, когда проект будет готов")}[data.waits];
+  const [from,to]=data.settings.hours,why={paused:tr("Проект на паузе"),hours:tr("Новые задачи начинаются с {0}:00 до {1}:00",[from,to]),pace:tr("Темп: задач в час — {0}",[data.settings.per_hour]),trees:tr("Все рабочие деревья заняты")}[data.waits];
+  if(!data.repos.length)return [el("div","ctl-empty",el("b","",tr("Добавьте репозитории")),el("p","",tr("Контроллер покажет те, что уже есть на этом компьютере, и те, что есть в GitHub.")),ctlButton(tr("Добавить репозиторий"),ctlAdd,"ctl-btn pri"))];
   if(!queue.length)return current.length?[]:[el("div","ctl-empty",el("b","",tr("Сейчас задач нет")),el("p","",tr("Напишите контроллеру, что должно измениться: он сам заведёт задачу и начнёт.")))];
   const rows=queue.map((task,i)=>{
     const wait=Math.round(task.start_after-now());
-    const when=data.waits==="prepare"?why:i||current.length?tr("после текущей"):wait>0?tr("начну через {0} с",[wait]):why||tr("начинаю");
+    const when=task.held?tr("Начну, когда репозиторий будет готов"):i||current.length?tr("после текущей"):wait>0?tr("начну через {0} с",[wait]):why||tr("начинаю");
     return el("div","ctl-task",el("div","ctl-task-text",el("b","",task.title),el("span","ctl-dim",when)),ctlButton(tr("Начать сейчас"),()=>ctlSend("controller_act",{id:task.id,do:"go"},"Не начато")),ctlButton(tr("Не брать"),()=>ctlStop(task)));
   });
   return [ctlHeading(tr("Очередь"),queue.length),...rows];
 }
-function ctlPast(task){
+// The newest result stands open while nothing else is going on: what was done is seen without looking for it.
+function ctlPast(task,newest){
   const rounds=ctlRounds(task),minutes=task.started&&task.finished?Math.max(1,Math.round((task.finished-task.started)/60)):0;
   const facts=[tr(task.shipped?"выкачено":task.prepare&&task.state==="done"?"готово":CTL_ENDED[task.state]),task.finished?relativeTime(task.finished):"",minutes?tr("{0} мин",[minutes]):"",rounds>1?tr("переделок: {0}",[rounds-1]):task.state==="done"&&!task.prepare?tr("с первого раза"):""];
-  const key="t"+task.id,head=el("button","ctl-past-head",el("span","ctl-dot "+(task.state==="done"?"ok":"stopped"),svgIcon(task.state==="done"?"check":"x")),el("span","ctl-task-text",el("b","",task.title),el("span","ctl-dim",facts.filter(Boolean).join(" · "))),svgIcon(ctl.open.has(key)?"chevron-down":"chevron-right"));
-  head.type="button";head.setAttribute("aria-expanded",String(ctl.open.has(key)));head.onclick=()=>ctlToggle(key);
-  return el("div","ctl-past",head,...(ctl.open.has(key)?[ctlPipeline(task),ctlResult(task),ctlRuns(task)]:[]),
+  const key="t"+task.id,open=ctl.open.has(key)!==newest,head=el("button","ctl-past-head",el("span","ctl-dot "+(task.state==="done"?"ok":"stopped"),svgIcon(task.state==="done"?"check":"x")),el("span","ctl-task-text",el("b","",task.title),el("span","ctl-dim",facts.filter(Boolean).join(" · "))),svgIcon(open?"chevron-down":"chevron-right"));
+  head.type="button";head.setAttribute("aria-expanded",String(open));head.onclick=()=>ctlToggle(key);
+  return el("div","ctl-past",head,...(open?[ctlPipeline(task),ctlResult(task),ctlRuns(task)]:[]),
     ...(task.prepare&&task.state==="cancelled"?[ctlButton(tr("Подготовить ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"again"},"Не начато"))]:[]),
     ...(task.state==="done"&&task.ships&&!task.shipped?[ctlButton(tr("Выкатить"),()=>ctlShip(task),"ctl-btn pri")]:[]));
 }
@@ -203,7 +226,7 @@ function ctlShots(task){
     const row=el("div","ctl-shot-row");
     task.shots.forEach((shot,n)=>{
       if(shot.kind!==kind)return;
-      const link=el("a"),image=el("img");link.href=image.src="/api/controller_shot?id="+task.id+"&n="+n+"&v="+kind+task.round;
+      const link=el("a"),image=el("img");link.href=image.src=instancePath(ctl.deck,"/api/controller_shot?id="+task.id+"&n="+n+"&v="+kind+task.round);
       link.target="_blank";link.rel="noopener";image.alt=tr(title)+": "+shot.name;image.loading="lazy";link.append(image);row.append(link);
     });
     if(row.children.length)groups.append(el("figure","ctl-shot-group",el("figcaption","ctl-dim",tr(title)),row));
@@ -239,7 +262,7 @@ function ctlReport(run){
 }
 async function ctlLog(run){
   if(ctl.logs.has(run.id)&&run.state!=="running")return;
-  try{ctl.logs.set(run.id,await api("/api/controller_log?id="+run.id,null,true));ctl.signs.delete("ctl_past");ctl.signs.delete("ctl_now");renderController()}catch(e){toast(e.message)}
+  try{ctl.logs.set(run.id,await ctlApi("/api/controller_log?id="+run.id));ctl.signs.delete("ctl_past");ctl.signs.delete("ctl_now");renderController()}catch(e){toast(e.message)}
 }
 function ctlTalk(data){
   const rows=data.messages.map(m=>el("div","ctl-msg "+m.who,el("p","",m.text),el("span","ctl-dim",relativeTime(m.at))));
@@ -249,16 +272,16 @@ function ctlTalk(data){
 async function ctlSay(){
   const input=$("ctl_say"),text=input.value.trim();
   if(!text)return input.focus();
-  input.value="";
-  if(await ctlSend("controller_say",{project:ctl.id,text},"Не отправлено"))delete ctl.answers["say"+ctl.id];else input.value=text;
+  const key=ctl.key;input.value="";
+  if(await ctlSend("controller_say",{project:ctl.id,text},"Не отправлено"))delete ctl.answers["say"+key];else if(ctl.key===key)input.value=text;else ctl.answers["say"+key]=text;
 }
 
 /* ---------- a project's settings ---------- */
-const CTL_REPO={base:["От какой ветки начинать","origin/main"],setup:["Команда подготовки","npm ci"],show:["Команда снимков","just shots"],card:["Команда: открыть карточку в трекере",""],note:["Команда: отметить результат в трекере",""],commit:["Команда коммита","git add -A && git commit -q -F -"],ship:["Команда выката",""]};
+const CTL_REPO={checks:["Команда проверки","npm test"],base:["От какой ветки начинать","origin/main"],setup:["Команда подготовки","npm ci"],show:["Команда снимков","just shots"],card:["Команда: открыть карточку в трекере",""],note:["Команда: отметить результат в трекере",""],commit:["Команда коммита","git add -A && git commit -q -F -"],ship:["Команда выката",""]};
 function ctlRepo(repo){
   const trees=ctlInput("textarea",repo.settings.trees.join("\n"),".claude/worktrees/w1");trees.rows=3;
   const fields=Object.fromEntries(Object.entries(CTL_REPO).map(([name,[,example]])=>[name,ctlInput("text",repo.settings[name]||"",example)]));
-  const hints={setup:tr("Запускается один раз, когда проект подготавливается к работе."),ship:tr("Запускается только кнопкой «Выкатить», в рабочей копии с веткой задачи."),show:tr("Снимает страницы из DECKAWAY_PAGES и складывает PNG в DECKAWAY_SHOTS: до работы и после неё."),card:tr("Название и текст задачи приходят в DECKAWAY_TITLE и DECKAWAY_BODY, номер карточки — в DECKAWAY_CARD.")};
+  const hints={checks:tr("Запускается после каждой правки кода, до ревью."),setup:tr("Запускается один раз, когда репозиторий подготавливается к работе."),ship:tr("Запускается только кнопкой «Выкатить», в рабочей копии с веткой задачи."),show:tr("Снимает страницы из DECKAWAY_PAGES и складывает PNG в DECKAWAY_SHOTS: до работы и после неё."),card:tr("Название и текст задачи приходят в DECKAWAY_TITLE и DECKAWAY_BODY, номер карточки — в DECKAWAY_CARD.")};
   const box=el("details","ctl-repo",el("summary","",svgIcon("folder"),el("b","",repo.name),el("span","ctl-dim",repo.path)),
     ctlField(tr("Постоянные рабочие деревья, по одному в строке"),trees,tr("Пусто: для каждой задачи своя рабочая копия.")),
     ...Object.entries(CTL_REPO).map(([name,[title]])=>ctlField(tr(title),fields[name],hints[name])));
@@ -266,68 +289,94 @@ function ctlRepo(repo){
 }
 function ctlField(label,input,hint){return el("label","ctl-field",el("span","",label),input,...(hint?[el("small","ctl-dim",hint)]:[]))}
 function ctlInput(type,value,placeholder=""){const input=el(type==="textarea"?"textarea":"input");if(type!=="textarea")input.type=type;input.value=value;input.placeholder=placeholder;return input}
-// A repository out of the owner's GitHub: what it offers about itself is shown first, and nothing runs before the button.
-let ctlRepos=null;
+function ctlForm(){
+  $("ctl_form").oninput=null;
+  $("ctl_form").replaceChildren(...(ctl.form==="repos"?[ctlPick()]:ctlSettings()));
+}
+// From the "+" of a computer: a name is all a new project needs, its repositories come next.
+async function ctlCreate(){
+  const name=$("n_name").value.trim(),deck=selectedDeck;
+  if(!name)return;
+  $("n_go").disabled=true;
+  try{
+    const made=await api(instancePath(deck,"/api/controller_project"),{name},true);
+    $("dlg").close();$("n_name").value="";newAgent="claude";
+    ctl.asked.delete(deck);await loadControllers();openController(ctlKey(deck,made.id),"repos");
+  }catch(e){toast(tr("Проект не создан")+": "+e.message)}finally{$("n_go").disabled=false}
+}
+function ctlAdd(){ctl.form="repos";ctlForm();renderController()}
+// Repositories already on the project's computer first, then the rest of the owner's GitHub.
+function ctlChoices(here,github){
+  const known=new Set(here.map(repo=>repo.github).filter(Boolean));
+  return [...here.map(repo=>({name:repo.name,path:repo.path,note:repo.github,at:repo.changed*1000})),
+    ...github.filter(repo=>!known.has(repo.full_name.toLowerCase())).map(repo=>({name:repo.full_name,git:repo.full_name,note:repo.description||"",lock:repo.private,at:Date.parse(repo.pushed_at)||0}))];
+}
 function ctlPick(){
-  const find=ctlInput("text","",tr("Найти репозиторий")),list=el("div","ctl-pick");find.setAttribute("aria-label",tr("Найти репозиторий"));
+  const find=ctlInput("text","",tr("Найти репозиторий")),list=el("div","ctl-pick"),note=el("div","ctl-pick-note"),key=ctl.key,got={here:null,github:null};
+  find.setAttribute("aria-label",tr("Найти репозиторий"));
   const draw=()=>{
-    const words=find.value.trim().toLowerCase(),found=(ctlRepos||[]).filter(repo=>(repo.full_name+" "+repo.description).toLowerCase().includes(words)).slice(0,50);
-    list.replaceChildren(...found.map(repo=>{
-      const row=el("button","repo",el("span","rn",repo.full_name),...(repo.private?[svgIcon("lock")]:[]),el("span","rm",(repo.pushed_at||"").slice(0,10)));
-      row.type="button";row.title=repo.description||"";row.onclick=()=>ctlOffer(repo.full_name,list);return row;
-    }));
-    if(!found.length)list.append(el("p","ctl-dim",tr("Ничего не найдено")));
+    const words=find.value.trim().toLowerCase(),added=new Set((ctl.data?.repos||[]).map(repo=>repo.path));
+    const found=ctlChoices(got.here||[],got.github||[]).filter(repo=>(repo.name+" "+repo.note).toLowerCase().includes(words)).slice(0,80);
+    const part=(title,rows)=>rows.length?[el("p","ctl-dim",title),...rows.map(repo=>{
+      const row=el("button","repo",el("span","rn",repo.name),...(repo.lock?[svgIcon("lock")]:[]),el("span","rm",added.has(repo.path)?tr("добавлен"):repo.at?relativeTime(repo.at/1000):""));
+      row.type="button";row.title=repo.note;row.disabled=added.has(repo.path);row.onclick=()=>ctlOffer(repo,list);return row;
+    })]:[];
+    list.replaceChildren(...part(tr("На этом компьютере"),found.filter(repo=>repo.path)),...part("GitHub",found.filter(repo=>repo.git)));
+    if(!got.here||!got.github)list.append(el("p","ctl-dim",tr("Загружаю…")));else if(!found.length)list.append(el("p","ctl-dim",tr("Ничего не найдено")));
   };
-  find.oninput=()=>{if(ctlRepos)draw()};
-  if(ctlRepos)draw();else{
-    list.append(el("p","ctl-dim",tr("Загружаю…")));
-    api("/api/github/repos",null,true,{timeout:90000}).then(data=>{ctlRepos=data.repos;draw()},e=>{
-      list.replaceChildren(el("p","ctl-dim",e.message),ctlButton(tr("Подключить GitHub"),()=>{closeController();ghConnect()}));
-    });
-  }
-  return el("div","ctl-field",el("span","",tr("Репозиторий GitHub")),find,list,el("small","ctl-dim",tr("Панель сама скачает его на этот компьютер или найдёт уже скачанный.")));
+  const load=(name,path,pick,failed)=>ctlApi(path,null,{timeout:90000}).then(data=>{got[name]=pick(data)},e=>{got[name]=[];if(ctl.key===key)failed(e)}).then(()=>{if(ctl.key===key&&list.isConnected)draw()});
+  find.oninput=draw;draw();
+  load("here","/api/controller_repos",data=>data.repos,e=>note.append(el("p","ctl-dim",e.message)));
+  load("github","/api/github/repos",data=>data.repos,e=>note.append(el("p","ctl-dim","GitHub: "+e.message),ctlButton(tr("Подключить GitHub"),ctlGithub,"ctl-link")));
+  const path=ctlInput("text","","~/projects/site"),byPath=async()=>{if(path.value.trim()&&await ctlSend("controller_repo",{project:ctl.id,path:path.value},"Репозиторий не добавлен"))ctlForm()};
+  return el("div","ctl-field",el("b","",tr("Добавьте репозитории")),el("span","ctl-dim",tr("Нажмите на нужный. Их может быть несколько.")),find,list,note,
+    el("details","ctl-repo",el("summary","",tr("Репозитория нет в списке")),ctlField(tr("Папка на этом компьютере"),path),ctlButton(tr("Добавить"),byPath)),
+    el("div","ctl-offer-do",ctlButton(tr("Готово"),()=>openController(ctl.key),"ctl-btn")));
 }
-async function ctlOffer(name,list){
+function ctlGithub(){
+  const deck=ctl.deck;
+  if(deck!==selectedDeck)switchDeck(deck);
+  if(selectedDeck===deck){closeController();ghConnect()}
+}
+// What the repository offers about itself is shown first, and nothing runs before the button.
+async function ctlOffer(repo,list){
+  const key=ctl.key,here=()=>ctl.key===key&&ctl.form==="repos"&&list.isConnected;
   list.replaceChildren(el("p","ctl-dim",tr("Загружаю…")));
-  try{const offer=await api("/api/controller_offer?repo="+encodeURIComponent(name),null,true,{timeout:60000});if(ctl.form&&!ctl.id)ctlForm(offer)}
-  catch(e){toast(e.message);if(ctl.form&&!ctl.id)ctlForm()}
+  try{const offer=await ctlApi("/api/controller_offer?"+new URLSearchParams(repo.path?{path:repo.path}:{repo:repo.git}),null,{timeout:60000});if(here())ctlOffered(offer)}
+  catch(e){toast(e.message);if(here())ctlForm()}
 }
-function ctlOffered(offer,commands,run){
-  const text=offer.described?tr("Команды взяты из файла .deckaway/project.json этого репозитория. Они будут выполняться на этом компьютере: посмотрите их перед началом."):tr("В репозитории нет файла .deckaway/project.json: задайте хотя бы команду проверки.");
-  return el("div","ctl-offer",el("b","",offer.repo),el("span","ctl-dim",tr(offer.there?"Уже скачан: {0}":"Скачаю в {0}",[offer.folder])),el("p","",text),commands,
-    el("div","ctl-offer-do",ctlButton(tr("Скачать и подготовить"),run,"ctl-btn pri"),ctlButton(tr("Выбрать другой"),()=>ctlForm(),"ctl-link")));
-}
-function ctlForm(offer){
-  const s=ctl.id&&ctl.data?.settings||{hours:[10,23],per_hour:1,checks:offer?.checks||"",memory:offer?.memory||"",paused:false},fresh=!ctl.id;
-  const name=ctlInput("text",offer?.name||""),path=ctlInput("text","","~/projects/site"),from=ctlInput("number",s.hours[0]),to=ctlInput("number",s.hours[1]),pace=ctlInput("number",s.per_hour);
-  const checks=ctlInput("text",s.checks,"npm test"),memory=ctlInput("textarea",s.memory),paused=ctlInput("checkbox","");paused.checked=s.paused;memory.rows=3;
-  const places=(offer?[{id:null,name:offer.repo,path:offer.folder,settings:offer.settings}]:ctl.data?.repos||[]).map(ctlRepo);
-  const settings=()=>({hours:[Number(from.value),Number(to.value)],per_hour:Number(pace.value),checks:checks.value,memory:memory.value,paused:paused.checked});
-  const opened=async id=>{if(fresh)await loadControllers();ctl.data=null;ctl.id=null;openController(id)};
-  const prepare=async()=>{
-    const made=await ctlSend("controller_prepare",{git:offer.repo,name:name.value,about:offer.about,settings:settings(),repo:places[0].settings()},"Проект не создан");
-    if(made)opened(made.id);
-  };
-  const save=async()=>{
-    const saved=await ctlSend("controller_project",{id:ctl.id,name:name.value,settings:settings()},"Не сохранено");
-    if(!saved)return;
-    for(const place of places)if(!await ctlSend("controller_repo",{id:place.id,settings:place.settings()},"Не сохранено"))return;
-    if(path.value.trim()&&!await ctlSend("controller_repo",{project:saved.id,path:path.value},"Репозиторий не добавлен")&&!fresh)return;
-    opened(saved.id);
-  };
-  // The commands as they are in the fields below: what is read here is what will run.
+function ctlOffered(offer){
+  const place=ctlRepo({id:null,name:offer.repo||offer.name,path:offer.folder,settings:{...offer.settings,checks:offer.checks||offer.settings.checks}});
   const commands=el("dl","ctl-commands"),list=()=>{
-    const own=places[0].settings(),rows=[["Команда проверки",checks.value],...Object.entries(CTL_REPO).filter(([key])=>key!=="base").map(([key,[title]])=>[title,own[key]])];
-    commands.replaceChildren(...rows.filter(([,command])=>command.trim()).flatMap(([title,command])=>[el("dt","ctl-dim",tr(title)),el("dd","",command)]));
+    const own=place.settings();
+    commands.replaceChildren(...Object.entries(CTL_REPO).filter(([key])=>key!=="base"&&own[key].trim()).flatMap(([key,[title]])=>[el("dt","ctl-dim",tr(title)),el("dd","",own[key])]));
   };
-  if(offer)list();
-  $("ctl_form").oninput=offer?list:null;
-  const folder=ctlField(fresh?tr("Или папка на этом компьютере"):tr("Добавить репозиторий"),path,tr("Папка на этом компьютере. Репозиториев у проекта может быть несколько."));
-  $("ctl_form").replaceChildren(...(offer?[ctlOffered(offer,commands,prepare)]:fresh?[ctlPick()]:[]),...(fresh?[ctlField(tr("Название"),name)]:[]),...(offer?[]:places.map(place=>place.box)),
-    ...(offer?[]:[folder]),
-    ctlField(tr("Команда проверки"),checks,tr("Запускается после каждой правки кода, до ревью.")),...(offer?[places[0].box]:[]),ctlField(tr("Что помнить о проекте"),memory),
-    el("div","ctl-fields",ctlField(tr("Начинать с, час"),from),ctlField(tr("и до, час"),to),ctlField(tr("Задач в час"),pace)),
-    ...(fresh?[]:[el("label","ctl-check",paused,el("span","",tr("Пауза: новые задачи не начинать")))]),
-    ...(offer?[]:[ctlButton(fresh?tr("Создать проект"):tr("Сохранить"),save,"ctl-btn pri")]));
+  const add=async()=>{
+    const from=offer.path?{path:offer.path}:{git:offer.repo};
+    if(await ctlSend("controller_prepare",{project:ctl.id,...from,about:offer.about,memory:offer.memory,repo:place.settings()},"Репозиторий не добавлен")&&ctl.form==="repos")ctlForm();
+  };
+  const text=offer.described?tr("Команды взяты из файла .deckaway/project.json этого репозитория. Они будут выполняться на этом компьютере: посмотрите их перед началом."):tr("В репозитории нет файла .deckaway/project.json: задайте хотя бы команду проверки.");
+  // The commands as they are in the fields below: what is read here is what will run.
+  list();place.box.open=!offer.described;$("ctl_form").oninput=list;
+  $("ctl_form").replaceChildren(el("div","ctl-offer",el("b","",offer.repo||offer.name),el("span","ctl-dim",tr(offer.there?"Уже скачан: {0}":"Скачаю в {0}",[offer.folder])),el("p","",text),commands,
+    el("div","ctl-offer-do",ctlButton(tr("Добавить и подготовить"),add,"ctl-btn pri"),ctlButton(tr("Выбрать другой"),ctlForm,"ctl-link"))),place.box);
 }
-if(typeof module!=="undefined")module.exports={ctlSteps,ctlPhases,ctlRounds,ctlSplit};
+function ctlSettings(){
+  const s=ctl.data?.settings;
+  if(!s)return [el("p","ctl-dim",tr("Загружаю…"))];
+  const from=ctlInput("number",s.hours[0]),to=ctlInput("number",s.hours[1]),pace=ctlInput("number",s.per_hour);
+  const checks=ctlInput("text",s.checks,"npm test"),memory=ctlInput("textarea",s.memory),paused=ctlInput("checkbox","");paused.checked=s.paused;memory.rows=3;
+  const places=ctl.data.repos.map(ctlRepo),key=ctl.key;
+  const save=async()=>{
+    const settings={hours:[Number(from.value),Number(to.value)],per_hour:Number(pace.value),checks:checks.value,memory:memory.value,paused:paused.checked};
+    if(!await ctlSend("controller_project",{id:ctl.id,settings},"Не сохранено"))return;
+    for(const place of places)if(ctl.key!==key||!await ctlSend("controller_repo",{id:place.id,settings:place.settings()},"Не сохранено"))return;
+    openController(key);
+  };
+  return [...places.map(place=>place.box),ctlButton(tr("Добавить репозиторий"),ctlAdd),
+    // A project from before 3.2 has one command for all of its repositories.
+    ...(s.checks?[ctlField(tr("Команда проверки"),checks,tr("Для репозиториев, у которых нет своей."))]:[]),ctlField(tr("Что помнить о проекте"),memory),
+    el("div","ctl-fields",ctlField(tr("Начинать с, час"),from),ctlField(tr("и до, час"),to),ctlField(tr("Задач в час"),pace)),
+    el("label","ctl-check",paused,el("span","",tr("Пауза: новые задачи не начинать"))),ctlButton(tr("Сохранить"),save,"ctl-btn pri")];
+}
+if(typeof module!=="undefined")module.exports={ctlSteps,ctlPhases,ctlRounds,ctlSplit,ctlChoices};

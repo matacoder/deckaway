@@ -1,4 +1,4 @@
-"""A project out of a GitHub repository in one tap: found or cloned, prepared, and its checks tried on a clean copy.
+"""A repository joins a project in one tap: found here or cloned, prepared, and its checks tried on a clean copy.
 
 What a repository says about itself is `.deckaway/project.json` (name, about, checks, memory and the settings of
 `controller_places.EMPTY`). Its commands are only shown until the owner presses the button, and what was shown is
@@ -11,10 +11,11 @@ import re
 import subprocess
 
 from . import controller_places as places
-from .controller_rules import branch, checked, clean
+from .controller_rules import branch
 
 STEPS = ('clone', 'setup', 'trial')
-TEXTS = {'name': 60, 'about': 300, 'checks': 500, 'memory': 12000}
+TEXTS = {'name': 60, 'about': 300, 'memory': 12000}
+MEMORY = 12288
 CLONE = 'test -e "$DECKAWAY_FOLDER/.git" || GIT_TERMINAL_PROMPT=0 git clone -q -- "$DECKAWAY_GIT" "$DECKAWAY_FOLDER"'
 
 
@@ -34,6 +35,32 @@ def origin(folder):
     return found[1].lower() if found else ''
 
 
+def found(root):
+    """Repositories lying in the projects folder, the last worked in first."""
+    rows = []
+    try:
+        folders = [path for path in Path(root).iterdir() if not path.name.startswith('.') and (path / '.git').is_dir()]
+    except OSError:
+        return []
+    for path in folders:
+        index = path / '.git/index'
+        rows.append({'name': path.name, 'path': str(path), 'github': origin(path), 'changed': int((index if index.exists() else path).stat().st_mtime)})
+    return sorted(rows, key=lambda row: -row['changed'])
+
+
+def start(folder):
+    """The branch work starts from: what the clone's remote calls its main one, '' without a remote."""
+    head = places.git(folder, 'symbolic-ref', '--short', '-q', 'refs/remotes/origin/HEAD', check=False).strip()
+    known = places.git(folder, 'for-each-ref', '--format=%(refname:short)', 'refs/remotes/origin', check=False).split()
+    return head or next((name for name in ('origin/main', 'origin/master') if name in known), '')
+
+
+def local(root, path):
+    if not any(row['path'] == path for row in found(root)):
+        raise ValueError('Папка не найдена')
+    return Path(path)
+
+
 def place(root, name):
     """(folder, whether the clone is there already). A folder of another project is never touched."""
     root = Path(root)
@@ -41,8 +68,8 @@ def place(root, name):
         beside = sorted(path for path in root.iterdir() if path.is_dir())
     except OSError:
         beside = []
-    if found := next((path for path in beside if origin(path) == name.lower()), None):
-        return found, True
+    if here := next((path for path in beside if origin(path) == name.lower()), None):
+        return here, True
     for folder in (root / name.partition('/')[2], root / name.replace('/', '-')):
         if not folder.exists():
             return folder, False
@@ -60,38 +87,53 @@ def described(text):
     return texts, places.checked({name: data[name] for name in places.EMPTY if name in data})
 
 
-def offer(gh, root, name):
-    """What the page shows before anything is downloaded."""
+def offer(gh, root, name, path=''):
+    """What the page shows before anything is downloaded or run."""
+    if path:
+        folder = local(root, path)
+        file = folder / '.deckaway/project.json'
+        texts, settings = described(file.read_text(errors='replace') if file.is_file() else '')
+        settings['base'] = settings['base'] or start(folder)
+        return {'repo': '', 'path': path, 'folder': path, 'there': True, 'described': file.is_file(), **texts, 'name': texts['name'] or folder.name, 'settings': settings}
     name = slug(name)
-    found = gh('api', f'repos/{name}', '--jq', '.default_branch')
-    if found.returncode:
+    main = gh('api', f'repos/{name}', '--jq', '.default_branch')
+    if main.returncode:
         raise ValueError('GitHub не открыл этот репозиторий')
     file = gh('api', '-H', 'Accept: application/vnd.github.raw', f'repos/{name}/contents/.deckaway/project.json')
     if file.returncode and '404' not in file.stderr:
         raise ValueError('GitHub не ответил, попробуйте ещё раз')
     texts, settings = described('' if file.returncode else file.stdout)
     folder, there = place(root, name)
-    settings['base'] = settings['base'] or 'origin/' + found.stdout.strip()
-    return {'repo': name, 'folder': str(folder), 'there': there, 'described': not file.returncode, **texts, 'name': texts['name'] or name.partition('/')[2], 'settings': settings}
+    settings['base'] = settings['base'] or 'origin/' + main.stdout.strip()
+    return {'repo': name, 'path': '', 'folder': str(folder), 'there': there, 'described': not file.returncode, **texts, 'name': texts['name'] or name.partition('/')[2], 'settings': settings}
 
 
 class Prepare:
     """The part of the controller that makes a project ready for its first task."""
 
     def prepare(self, d, root):
-        name, title = slug(d.get('git')), clean(d.get('name'), 60, 'Название проекта')
-        settings, own = checked(d.get('settings') if isinstance(d.get('settings'), dict) else {}), places.checked(d.get('repo') if isinstance(d.get('repo'), dict) else {})
+        """Adds the repository to its project and begins with it; the rest of the project goes on."""
+        path, own = d.get('path'), places.checked(d.get('repo') if isinstance(d.get('repo'), dict) else {})
+        name = '' if path else slug(d.get('git'))
         with self.lock:
-            folder, _ = place(root, name)
-            if any(row['path'] == str(folder) and not row['deck'] for row in self.store.rows('SELECT path, deck FROM repos')):
+            project = self.store.one('projects', d.get('project'))
+            folder = local(root, path) if path else place(root, name)[0]
+            if self.store.rows("SELECT id FROM repos WHERE project=? AND deck='' AND path=?", project['id'], str(folder)):
                 raise ValueError('Этот репозиторий уже в проекте')
             Path(root).mkdir(parents=True, exist_ok=True)
-            project = self.save_project({'name': title, 'settings': settings})['id']
-            repo = self.store.add('repos', project=project, name=folder.name, deck='', path=str(folder), note=str(d.get('about') or '')[:300], settings=own)
+            self.remember(project, d.get('memory'))
+            repo = self.store.add('repos', project=project['id'], name=folder.name, deck='', path=str(folder), note=str(d.get('about') or '')[:300], settings=own)
             # `base` is there from the start: an answer then goes on with the step instead of queueing the task.
-            self.store.add('tasks', project=project, repo=repo, title=self.tr('Подготовка проекта'), body='', state='running', stage='clone', start_after=self.clock(),
-                           created=self.clock(), started=self.clock(), data={'prepare': True, 'base': 'HEAD', 'git': f'https://github.com/{name}.git'})
-        return {'id': project}
+            self.store.add('tasks', project=project['id'], repo=repo, title=self.tr('Подготовка: {0}').replace('{0}', folder.name), body='', state='running', stage='clone', start_after=self.clock(),
+                           created=self.clock(), started=self.clock(), data={'prepare': True, 'base': 'HEAD', 'git': f'https://github.com/{name}.git' if name else str(folder)})
+        return {'id': project['id']}
+
+    def remember(self, project, text):
+        """What the repository wants kept in mind joins the project's own memory, once and while there is room."""
+        settings, text = self.store.settings(project), text.strip() if isinstance(text, str) else ''
+        joined = '\n'.join(part for part in (settings['memory'], text) if part)
+        if text and text not in settings['memory'] and len(joined.encode()) <= MEMORY:
+            self.store.update('projects', project['id'], settings={**settings, 'memory': joined})
 
     def prepare_again(self, task):
         if not task['data'].get('prepare') or not self.store.move(task['id'], ('cancelled',), 'running', stage='clone', finished=None):
@@ -99,8 +141,9 @@ class Prepare:
         self.store.update('tasks', task['id'], data={name: task['data'][name] for name in ('prepare', 'git')} | {'base': 'HEAD'})
 
     def preparing(self, project):
-        """Nothing else begins in a project that is not ready yet."""
-        return any(row['data'].get('prepare') for row in self.store.rows("SELECT data FROM tasks WHERE project=? AND state IN ('running', 'asks')", project['id']))
+        """Repositories that are not ready yet: nothing else begins in them."""
+        rows = self.store.rows("SELECT repo, data FROM tasks WHERE project=? AND state IN ('running', 'asks')", project['id'])
+        return {row['repo'] for row in rows if row['data'].get('prepare')}
 
     def prepare_step(self, project, task):
         """The command of a step, or '' when the project has none for it."""
@@ -114,7 +157,11 @@ class Prepare:
                 raise ValueError('Все рабочие деревья заняты')
             data.update(tree=str(found[0]), base=found[1])
             self.store.update('tasks', task['id'], data=data)
-        return repo['settings']['setup'] if task['stage'] == 'setup' else self.store.settings(project)['checks'], data['tree']
+        return repo['settings']['setup'] if task['stage'] == 'setup' else self.checks(project, repo), data['tree']
+
+    def checks(self, project, repo):
+        """Each repository has its own; a project from before 3.2 has one for all."""
+        return repo['settings'].get('checks') or self.store.settings(project)['checks']
 
     def prepared(self, project, task, run, code, output):
         stage, data = run['stage'], {**task['data'], 'run': None}
@@ -139,5 +186,5 @@ class Prepare:
         except (OSError, subprocess.SubprocessError):
             pass
         if self.store.move(task['id'], ('running',), 'done', finished=self.clock()):
-            checks = self.store.settings(project)['checks']
-            self.tell(task, self.tr('Проект готов: проверки проходят на чистой копии. Напишите, что должно измениться.' if checks else 'Проект скачан, но команды проверки нет: задайте её в настройках проекта.'))
+            words = 'Репозиторий {0} готов: проверки проходят на чистой копии. Напишите, что должно измениться.' if self.checks(project, repo) else 'Репозиторий {0} добавлен, но команды проверки нет: задайте её в настройках проекта.'
+            self.tell(task, self.tr(words).replace('{0}', repo['name']))

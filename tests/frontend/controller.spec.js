@@ -61,32 +61,77 @@ test('a question waits for an answer, and the page returns to the project after 
   await expect(page.locator('#controller')).toBeVisible();
   await page.locator('.tab', { hasText: 'other' }).click();
   await expect(page.locator('#controller')).toBeHidden();
-  await page.locator('.ctl-fold').click();
-  await expect(page.locator('#tabs')).toBeHidden();
 });
 
-test('a new project asks for a name and a folder', async ({ app, page }) => {
-  await app.open({ width: 1280, height: 860 });
-  await page.locator('#controllers .row-add').click();
-  await page.locator('#ctl_form').getByLabel('Название').fill('Падел');
-  await page.locator('#ctl_form').getByLabel('Или папка на этом компьютере').fill('~/projects/club-site');
-  await page.locator('#ctl_form .pri').click();
-  await expect.poll(() => app.controllerActions.map(([action]) => action)).toEqual(['project', 'repo']);
-});
-
-test('a repository from GitHub shows its commands and is prepared with one button', async ({ app, page }) => {
-  app.controllerOffer = { repo: 'me/site', folder: '/home/test/projects/site', there: false, described: true, name: 'Сайт', about: 'Сайт клуба', checks: 'npm test', memory: '', settings: { trees: [], base: 'origin/main', show: '', card: '', note: '', commit: '', ship: 'just ship', setup: 'npm ci' } };
+test('the controller is chosen beside the agents and asks for a name only', async ({ app, page }) => {
   await app.open({ width: 390, height: 844 });
-  await page.evaluate(() => openController(null));
-  await page.locator('.ctl-pick .repo').first().click();
+  await page.evaluate(() => openNew());
+  await expect(page.locator('#dlg_title')).toContainText('Новая сессия');
+  await page.locator('#agsel [data-a="controller"]').click();
+  await expect(page.locator('#dlg_title')).toContainText('Новый проект');
+  await expect(page.locator('#dlg input:visible')).toHaveCount(1);
+  await expect(page.locator('#dlg select:visible, #gh:visible, #n_skip:visible')).toHaveCount(0);
+  await page.locator('#dlg').getByLabel('Название проекта').fill('Падел');
+  app.controllers = [{ ...project(), name: 'Падел', repos: [], tasks: [], messages: [] }];
+  await page.locator('#n_go').click();
+  await expect.poll(() => app.controllerActions).toEqual([['project', { name: 'Падел' }]]);
+  await expect(page.locator('#board_title')).toHaveText('Падел');
+  await expect(page.locator('.ctl-pick')).toBeVisible();
+  await page.locator('.ctl-offer-do .ctl-btn', { hasText: 'Готово' }).click();
+  await expect(page.locator('.ctl-empty')).toContainText('Добавьте репозитории');
+  await page.evaluate(() => openNew());
+  await expect(page.locator('#dlg_title')).toContainText('Новая сессия');
+  await expect(page.locator('#n_proj')).toBeVisible();
+});
+
+test('repositories of the computer and of GitHub are added with the commands in sight', async ({ app, page }) => {
+  const settings = { trees: [], base: 'origin/main', show: '', card: '', note: '', commit: '', ship: 'just ship', setup: 'npm ci', checks: 'npm test' };
+  app.controllers = [project()];
+  app.controllerRepos = [{ name: 'club-site', path: '/home/test/projects/club-site', github: '', changed: at }, { name: 'tool', path: '/home/test/projects/tool', github: 'me/tool', changed: at }];
+  app.controllerOffer = { repo: 'me/site', path: '', folder: '/home/test/projects/site', there: false, described: true, name: 'Сайт', about: 'Сайт клуба', memory: 'Не спешить', settings };
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1', 'repos'));
+  await expect(page.locator('.ctl-pick .repo')).toHaveText([/club-site.*добавлен/, /tool/, /me\/site/]);
+  await expect(page.locator('.ctl-pick .repo').first()).toBeDisabled();
+  await page.locator('.ctl-pick .repo', { hasText: 'me/site' }).click();
   await expect(page.locator('.ctl-offer')).toContainText('/home/test/projects/site');
   await expect(page.locator('.ctl-commands')).toContainText('just ship');
-  await page.locator('#ctl_form').getByLabel('Команда проверки').fill('npm run check');
+  await page.locator('.ctl-repo summary').click();
+  await page.locator('.ctl-repo').getByLabel('Команда проверки').fill('npm run check');
   await expect(page.locator('.ctl-commands')).toContainText('npm run check');
   expect(app.controllerActions).toEqual([]);
   await page.locator('.ctl-offer .pri').click();
-  await expect.poll(() => app.controllerActions[0]).toEqual(['prepare', expect.objectContaining({ git: 'me/site', name: 'Сайт', about: 'Сайт клуба', settings: expect.objectContaining({ checks: 'npm run check' }), repo: expect.objectContaining({ setup: 'npm ci', ship: 'just ship' }) })]);
+  await expect.poll(() => app.controllerActions).toEqual([['prepare', { project: 1, git: 'me/site', about: 'Сайт клуба', memory: 'Не спешить', repo: { ...settings, checks: 'npm run check' } }]]);
+  await expect(page.locator('.ctl-pick')).toBeVisible();
+  app.controllerOffer = { ...app.controllerOffer, repo: '', path: '/home/test/projects/tool', there: true };
+  await page.locator('.ctl-pick .repo', { hasText: 'tool' }).click();
+  await page.locator('.ctl-offer .pri').click();
+  await expect.poll(() => app.controllerActions.at(-1)[1].path).toBe('/home/test/projects/tool');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test('a project of another computer stands under it and is asked there', async ({ app, page }) => {
+  const deck = 'a'.repeat(24), asked = [];
+  await page.route('**/api/decks', route => route.fulfill({ json: { decks: [{ id: deck, name: 'Mac M5' }] } }));
+  await page.route(`**/deck/${deck}/**`, route => {
+    const url = new URL(route.request().url());asked.push(url.pathname.split('/').at(-1));
+    if (url.pathname.endsWith('/controllers')) return route.fulfill({ json: { projects: [{ id: 1, name: 'DeckAway', counts: { asks: 1 } }] } });
+    if (url.pathname.endsWith('/controller')) return route.fulfill({ json: { ...project(), name: 'DeckAway' } });
+    if (url.pathname.endsWith('/sessions')) return route.fulfill({ json: { sessions: [] } });
+    return route.fulfill({ json: { ok: true } });
+  });
+  app.controllers = [project()];
+  await app.open({ width: 1280, height: 860 });
+  await expect(page.locator('.ctl-row')).toHaveCount(2);
+  const mac = page.locator('.ctl-row', { hasText: 'DeckAway' });
+  await expect(mac).toContainText('ждёт вас');
+  await mac.click();
+  await page.locator('#ctl_say').fill('Сделай иконку');
+  await page.locator('.ctl-send').click();
+  await expect.poll(() => asked).toContain('controller_say');
+  // Nothing of one project stays on the page of another, also before its computer has answered.
+  expect(await page.evaluate(() => { openController('1');return document.querySelectorAll('.ctl-card, .ctl-task, .ctl-past').length; })).toBe(0);
+  expect(app.controllerActions).toEqual([]);
 });
 
 test('a repository keeps its fixed trees and its own commands', async ({ app, page }) => {
@@ -99,5 +144,5 @@ test('a repository keeps its fixed trees and its own commands', async ({ app, pa
   await page.locator('.ctl-repo textarea').fill('.claude/worktrees/w1\n.claude/worktrees/w2\n');
   await page.locator('.ctl-repo').getByLabel('Команда снимков').fill('just shots');
   await page.locator('#ctl_form > .pri').click();
-  await expect.poll(() => app.controllerActions.find(([action]) => action === 'repo')).toEqual(['repo', { id: 1, settings: { trees: ['.claude/worktrees/w1', '.claude/worktrees/w2'], base: 'origin/main', show: 'just shots', card: '', note: '', commit: '', ship: '', setup: '' } }]);
+  await expect.poll(() => app.controllerActions.find(([action]) => action === 'repo')).toEqual(['repo', { id: 1, settings: { trees: ['.claude/worktrees/w1', '.claude/worktrees/w2'], base: 'origin/main', show: 'just shots', card: '', note: '', commit: '', ship: '', setup: '', checks: '' } }]);
 });

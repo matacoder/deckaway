@@ -32,14 +32,18 @@ function agentCommands(agent){
 function pickableAgents(status){
   return AGENT_LIST.filter(a=>!a.hidden&&(!a.cli||a.main||status?.[a.id]?.installed));
 }
+const CONTROLLER="controller";
 function renderAgentPicker(){
   // The agent chosen on another computer may not be installed on this one: nothing would be highlighted.
-  if(!pickableAgents(lastAg).some(a=>a.id===newAgent)){pickAgent("claude");return}
-  const buttons=pickableAgents(lastAg).map(a=>{
-    const button=el("button","",agentIcon({agent:a.id}),el("span","",a.short||AGENTS[a.id].label));button.title=AGENTS[a.id].label;
-    button.type="button";button.dataset.a=a.id;button.onclick=()=>pickAgent(a.id);button.classList.toggle("on",a.id===newAgent);
+  if(newAgent!==CONTROLLER&&!pickableAgents(lastAg).some(a=>a.id===newAgent)){pickAgent("claude");return}
+  const tile=(id,icon,label,title)=>{
+    const button=el("button","",icon,el("span","",label));button.title=title;
+    button.type="button";button.dataset.a=id;button.onclick=()=>pickAgent(id);button.classList.toggle("on",id===newAgent);
     return button;
-  });
+  };
+  // Beside the agents, though it is none: it leads a project and gives the work to them.
+  const buttons=[tile(CONTROLLER,el("span","ag",svgIcon("layers")),tr("Контроллер"),tr("Контроллер")),
+    ...pickableAgents(lastAg).map(a=>tile(a.id,agentIcon({agent:a.id}),a.short||AGENTS[a.id].label,AGENTS[a.id].label))];
   if(buttons.map(b=>b.dataset.a).join()!==[...$("agsel").children].map(b=>b.dataset.a).join())$("agsel").replaceChildren(...buttons);
 }
 // A terminal-only agent in Settings: install, sign in, update, and one line on where its key lives.

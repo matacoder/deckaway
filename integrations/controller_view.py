@@ -18,10 +18,12 @@ class View:
         tasks = self.store.rows('SELECT * FROM tasks WHERE project=? ORDER BY id DESC LIMIT 100', project['id'])
         runs = self.store.rows('SELECT * FROM runs WHERE task IN (SELECT id FROM tasks WHERE project=? ORDER BY id DESC LIMIT 100) ORDER BY id', project['id'])
         repos = self.store.rows('SELECT * FROM repos WHERE project=? ORDER BY id', project['id'])
+        unready = self.preparing(project)
         ships = {repo['id'] for repo in repos if repo['settings'].get('ship')}
         for task in tasks:
             data = task.pop('data')
             task['ships'], task['prepare'] = task['repo'] in ships and not data.get('prepare'), data.get('prepare') is True
+            task['held'] = task['state'] == 'queued' and task['repo'] in unready
             task.update({name: data.get(name) for name in ('size', 'ui', 'stand', 'shipped', 'round', 'question', 'size_of_change')}, number=data.get('number') or card_number(data), branch=branch(task['id']) if data.get('base') and not data.get('prepare') else '',
                         shots=[{'kind': kind, 'name': Path(path).stem} for kind, path in pictures_of(data)], runs=[run for run in runs if run['task'] == task['id']])
         return {'id': project['id'], 'name': project['name'], 'settings': settings, 'tasks': tasks, 'usage': usage,

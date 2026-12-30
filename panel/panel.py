@@ -4808,7 +4808,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"names": vault_service().names()})
             except (ValueError, OSError):
                 return self.send_json(400, {"error": "Не удалось прочитать секреты"})
-        if parsed.path in ("/api/controllers", "/api/controller", "/api/controller_offer", "/api/controller_log", "/api/controller_shot"):
+        if parsed.path in ("/api/controllers", "/api/controller", "/api/controller_offer", "/api/controller_repos", "/api/controller_log", "/api/controller_shot"):
             return self.controller_request(parsed.path, parse_qs(parsed.query))
         if parsed.path == "/api/decisions":
             try:
@@ -5114,7 +5114,7 @@ class Handler(BaseHTTPRequestHandler):
             # Remote HTML/JS under /api/* would run with the gateway origin; only JSON, and raster
             # images from the screenshot endpoint, are passed through.
             base = ctype.split(';',1)[0].strip().lower()
-            if urlsplit(path).path in ('/api/image', '/api/gallery_image') and status == 200 and base in IMAGE_TYPES:
+            if urlsplit(path).path in ('/api/image', '/api/gallery_image', '/api/controller_shot') and status == 200 and base in IMAGE_TYPES:
                 return self.send_image(payload, base)
             if urlsplit(path).path == '/api/download' and status == 200 and base == 'application/octet-stream':
                 # The name comes from the request, not from the remote's headers.
@@ -5182,7 +5182,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, service.overview())
             if route == "/api/controller_offer":
                 from integrations import controller_prepare
-                return self.send_json(200, controller_prepare.offer(gh, project_directory.get(), query.get("repo", [""])[0]))
+                return self.send_json(200, controller_prepare.offer(gh, project_directory.get(), query.get("repo", [""])[0], query.get("path", [""])[0]))
+            if route == "/api/controller_repos":
+                from integrations import controller_prepare
+                return self.send_json(200, {"repos": controller_prepare.found(project_directory.get())})
             identity = int(query.get("id", [""])[0])
             if route == "/api/controller":
                 return self.send_json(200, service.payload(identity))

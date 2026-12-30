@@ -68,18 +68,15 @@ class Controller(View, Prepare):
 
     # When a task starts.
     def due(self, project):
-        if self.preparing(project):
-            return None
-        settings, now = self.store.settings(project), self.clock()
+        settings, now, unready = self.store.settings(project), self.clock(), self.preparing(project)
         queue = self.store.rows("SELECT * FROM tasks WHERE project=? AND state='queued' AND start_after<=? ORDER BY id", project['id'], now)
+        queue = [task for task in queue if task['repo'] not in unready]
         forced = next((task for task in queue if task['data'].get('force')), None)
         return forced or (queue[0] if queue and not self.waits(project, settings, now) else None)
 
     def waits(self, project, settings, now):
         """Why nothing new starts now, '' when it may."""
         start, end = settings['hours']
-        if self.preparing(project):
-            return 'prepare'
         if settings['paused']:
             return 'paused'
         if not start <= time.localtime(now).tm_hour < end:
@@ -114,7 +111,7 @@ class Controller(View, Prepare):
                 return self.next_step(project, task)
             agent, chosen, argv, text = 'code', '', ['sh', '-c', line], ''
         elif stage in COMMANDS:
-            line = {'checks': settings['checks'], 'before': repo['settings']['show'], 'commit': repo['settings']['commit'] or places.COMMIT}.get(stage) or repo['settings'].get(stage)
+            line = {'checks': self.checks(project, repo), 'before': repo['settings']['show'], 'commit': repo['settings']['commit'] or places.COMMIT}.get(stage) or repo['settings'].get(stage)
             if not line:
                 return self.skip(project, task)
             agent, chosen, argv, text = 'code', '', ['sh', '-c', line], commit_message(task) if stage == 'commit' else ''
@@ -356,6 +353,8 @@ class Controller(View, Prepare):
                 project = self.store.one('projects', d['id'])
                 self.store.update('projects', project['id'], settings=checked({**self.store.settings(project), **settings}))
                 return {'id': project['id']}
+            if os.name == 'nt':
+                raise ValueError('Контроллер пока не работает в Windows без WSL')
             name = clean(d.get('name'), 60, 'Название проекта')
             if self.store.rows('SELECT id FROM projects WHERE name=?', name):
                 raise ValueError('Проект с таким названием уже есть')

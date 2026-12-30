@@ -9,7 +9,7 @@ import subprocess
 
 from .controller_runs import git
 
-EMPTY = {'trees': [], 'base': '', 'show': '', 'card': '', 'note': '', 'commit': '', 'ship': '', 'setup': ''}
+EMPTY = {'trees': [], 'base': '', 'show': '', 'card': '', 'note': '', 'commit': '', 'ship': '', 'setup': '', 'checks': ''}
 COMMIT = 'git add -A && git commit -q -F -'
 
 
