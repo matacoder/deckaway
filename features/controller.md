@@ -1,0 +1,129 @@
+# Controller: one conversation per project, every agent behind it
+
+The owner wants to steer ideas, not terminals: talk to one controller of a folder, which splits the work, gives
+each task to Claude, Codex or Gemini by what their limits allow, checks the result and keeps the duty.
+
+Researched independently by Fable 5.2, GPT-6.3 Astra and Gemini Neon, merged here. All three arrived at the same
+core. It replaces phases 3-6 of `harness-of-harnesses.md`, where the orchestrator was a skill inside one agent's
+session. The owner's decisions of 2026-12-30 are in the next section and win over the rest. It becomes 3.0.
+
+## The owner's decisions (2026-12-30)
+- A project, not a folder: several repositories, also on other computers , which the controller may
+  find and add itself; several working groups (Telegram chats where people write what they want).
+- Work starts without asking. A notice "taking this" with "Wait, don't take it" replaces approval; it is held two
+  minutes, then goes. A question only when the answer changes the result for people, money or data.
+- Every task: journey, architecture, architecture review, build, the project's checks, code review, design review
+  (when something visible changes), journey review. Design and the journey are where the work is weakest today.
+- One task an hour, in working hours. "С 23" was unclear: 10:00-23:00 is assumed, a setting per project.
+- Duty may spend 10% of a day's share; it settles what needs no code and files the rest in the project's own tracker.
+- History of every run: agent, task, each review, how often redone, log, result. Never the model's thoughts.
+- The sidebar is grouped by project; sessions can be folded away.
+- One entry point, a project manager: the owner says what is wanted and gets it back finished. A wish starts at once,
+  beside a running task if need be; only what "can wait" goes to the queue with its hours and pace.
+- Every task shows five phases: planning, design, building, review, rollout.
+- DeckAway is its own first project: the controller is improved by tasks given to that controller.
+- Pilot of another project, afterwards.
+- Mockups as pictures before the work, and pictures of the result, for every task with a screen.
+
+## 1. A program with a replaceable brain
+- `integrations/controller.py` + `controllers.sqlite3` (0600). Clocks, limits, queue, locks, permissions, checks
+  and duty are code. A model is asked only for judgment: understand the owner, split an idea, write a brief,
+  weigh a result. It returns JSON by schema; the program acts.
+- The conversation, tasks and decisions belong to DeckAway. Any model can continue them; a restart, an update or
+  a spent limit loses nothing.
+- Rejected: a model with tools as the orchestrator. Its memory, timers and limit are one vendor's.
+
+## 2. Which model is the brain
+- A light, quick model of the vendor with the most spare, among those the owner allows. It stays: a switch only
+  when its limit is nearly gone, or it is over pace while another has plenty, and then at most once in 30 minutes,
+  between turns. The owner can pin one. Every switch is a line in the conversation with its reason.
+- A new brain gets the folder's memory, open ideas and tasks, and the last turns as text: about 4-6 thousand
+  tokens. The same vendor resumes its own conversation.
+- Rejected: another vendor every turn (cold cache each time, plans that change style).
+
+## 3. Speed
+Measured 2026-12-30 on the server, one-word answers, one run each: time to the first text.
+
+| | cold | first turn of a new process | next turns |
+|---|---|---|---|
+| Claude, stream-json (Haiku / Opus low) | - | 2.8 / 2.9 s | 0.6-0.7 / 0.8-1.0 s |
+| Codex Sol low, app-server | 6.3 s (`exec`) | 3.6 s | 1.3-1.6 s |
+| Gemini Helium low, stream-json | 5.0 s (`-p`) | 2.6 s | 1.3-1.4 s |
+
+- One warm brain process per controller in use, started when its page opens, closed after 10 idle minutes.
+- No model at all for: limits, what runs, stop, pause, duty on and off, proof, approve. Drawn from kept state.
+- Codex app-server is marked experimental: `codex exec` stays as the fallback.
+
+## 4. Delegation
+- A run is the agent's headless command inside its own tmux session, hidden from the session list, events in a
+  file. It survives a panel restart, `leftovers.py` sees it, and one tap shows it or takes it over.
+  (Fable: ordinary interactive sessions, hard to know when done. Astra: plain headless children, lost on update.)
+- A run that writes gets its own git worktree; reading runs share the folder. Runs never push, deploy or delegate.
+- Who gets it: first who is fit for this kind of task and allowed by the project, then who has the most spare.
+  Not equal shares: those give hard work to the wrong model.
+- Before a start the expected cost (S/M/L, learned from real runs) is reserved in each window, so parallel runs
+  do not spend the same remainder. 10% of each window stays for the owner.
+- A limit in the middle: a reset within 15 minutes is waited for; otherwise another vendor continues in the same
+  worktree from the brief, the diff and what was left.
+
+## 5. Checking
+- First the project's own checks, run by the program. Then, for anything not small or risky, a reviewer of
+  another vendor who sees the goal and the diff. Then the brain compares with what was asked.
+- Three rounds or the same failure twice: stop and ask the owner.
+- The owner sees a proof: was -> now, checks, size of the change, screenshots, the reviewer's verdict.
+
+## 6. Shared memory
+- Per folder, at most 12 KB: owner's decisions, facts about the project, current dangers, latest results. Each
+  with date and source; a fact about a changed file is marked stale. Private in the panel, editable by the owner.
+- A brief gets only the relevant part. Never: secrets, clients' data, raw transcripts. Text from chats is quoted
+  as data and never becomes memory by itself; permissions are enforced by code.
+
+## 7. Duty
+- A switch of the controller, every 1-5 minutes. The round is code: chats, tracker, monitoring, errors, logs.
+  Nothing new costs nothing. A model wakes only for something new, within a daily budget.
+- One duty per project, quiet hours, one catch-up after sleep. A source that fails twice turns the duty red; it
+  is never read as "nothing new".
+
+## 8. The screen
+- Idea -> tasks -> proof. A terminal is a detail of a task.
+- First: limits, what waits for the owner, ideas in work, the field to say something. The plan of an idea shows
+  who does each step. Desktop adds folders on the left and the chosen task with its proof on the right.
+- Limits: per vendor the week and the 5 hours, what is reserved, and which one is the brain.
+- Beside today's sessions, which stay. Questions are the same as in the Questions tab and Telegram.
+- Not built: agent graphs, a kanban, live terminals in cards, streams of tool calls, a model picker per task.
+
+## 9. To fix first
+- Claude's 5-hour window was removed from the limits on 2026-10-02 (c5c42f3); the controller needs it.
+- `limits_plan.verdict` joins Antigravity's two separate groups: one spent group blocks the other.
+
+## 10. Rules of the subscriptions
+Only the vendors' own unmodified programs under the owner's sign-in, never their tokens, no rotation of accounts.
+Anthropic counts `claude -p` in the subscription now; that has been under change. Unattended work for third
+parties' messages is the grey part with every vendor, one more reason for a duty that is code. Paid overage
+off where the vendor lets it be.
+
+## Phases
+1. Built: project with repositories of this computer, conversation, agent by limits, the pipeline with all reviews,
+   notices with cancel, pace and hours, history. The result waits in the branch `deckaway/task-N`: nothing merges it.
+2. Built: a repository's own settings (fixed trees, base branch, commands for screenshots, tracker and commit), a mockup
+   before the code and pictures before and after. The rollout is the repository's own command on a tap.
+3. Duty as code, working groups.
+4. Repositories on other computers; finding them; several tasks at once with reserved limits.
+
+Learned from the first live run: Codex cannot work in a tree where Linux forbids its sandbox (Ubuntu 24.04 without
+an AppArmor permission), so it is left out there and the page says so; an agent without a browser takes no screenshots,
+and the design review then judges by code only.
+
+Learned from fitting the pilot:
+- A stand's data is either empty (a test client) or real people. Neither may go to a model or to Telegram, so an agent
+  writes invented server answers once and all pictures of the task use them. They prove the look, not the server.
+- The project's own command decides how a screen is taken (stand up, pictures,
+  stand down; every request that is not a read is refused).
+- Clean main can fail its checks on a computer the project is not developed on (CPU limits, fonts). That must never
+  reach the builder as its own mistake, nor be solved by skipping the project's hooks: exit code 78 asks the owner.
+
+Unknown until tried: how well a task's cost is predicted; how often a second vendor redoes half-done work
+instead of finishing it; warm processes on macOS and Windows.
+
+## For the owner to decide
+- Push, merge, deploy and replies to people: proposed with approval, unless the project's profile says otherwise.

@@ -1,0 +1,481 @@
+"""The controller of a project: takes the owner's wishes and leads each through one pipeline of stages.
+
+(card) -> journey -> architecture -> (architecture review) -> (sample data -> the screen as it is -> mockup) -> build -> checks ->
+code review -> (screenshots of the result -> design review) -> journey review -> commit on the task's own branch.
+This is a program: clocks, limits, order, permissions and retries are here, and a model is asked only for judgment
+(`controller_briefs.py`), so any vendor can take the next stage. Nothing is pushed or deployed. `features/controller.md`.
+"""
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import threading
+import time
+
+from . import controller_agents as agents, controller_briefs as briefs, controller_places as places, controller_shots as shots
+from .controller_rules import branch, checked, clean, commit_message, following, given, notes_of, pages_of
+from .controller_runs import Runs, git
+from .controller_store import Store
+from .controller_view import View
+
+EVERY, ROUNDS, PLAN_ROUNDS, FAILS, LONGEST = 3, 3, 2, 3, 3600
+REVIEWS = ('code_review', 'design_review', 'journey_review')
+SEEING = ('samples', 'mockup', 'build', 'design_review', 'journey_review')  # Stages that are given the pictures.
+COMMANDS = ('card', 'before', 'checks', 'show', 'commit', 'ship')
+AT_ONCE = 2  # What the owner asks for does not wait for a task already running.
+OWNER = 78  # EX_CONFIG from a project's own command: the computer is at fault, not the work; the owner decides.
+CROWDED = 60  # Seconds before a busy pool of trees is looked at again.
+OPEN = ('queued', 'running', 'asks')
+
+
+class Controller(View):
+    def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time):
+        self.store, self.runs = Store(Path(directory) / 'controllers.sqlite3', clock), Runs(Path(directory) / 'controller', tmux)
+        self.usage, self.language, self.tr, self.clock = usage, language, tr, clock
+        self.notify = notify or (lambda text, task, can_stop, pictures: None)
+        self.lock, self.thread, self.thinking, self.crowded = threading.RLock(), None, set(), {}
+
+    def start(self):
+        if self.thread is None:
+            self.thread = threading.Thread(target=self.loop, name='deckaway-controller', daemon=True)
+            self.thread.start()
+
+    def loop(self):
+        while True:
+            try:
+                self.tick()
+            except Exception as error:  # The next round tries again; the panel goes on.
+                print(f'Controller: {type(error).__name__}', flush=True)
+            time.sleep(EVERY)
+
+    def tick(self):
+        with self.lock:
+            for project in self.store.rows('SELECT * FROM projects'):
+                running = self.store.rows("SELECT * FROM tasks WHERE project=? AND state='running'", project['id'])
+                for task in running:
+                    self.guard(task, self.follow, project, task)
+                task = self.due(project) if len(running) < AT_ONCE else None
+                if task and (not running or task['data'].get('force')):
+                    self.guard(task, self.begin, project, task)
+
+    def guard(self, task, step, *arguments):
+        try:
+            step(*arguments)
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+            self.ask(task, self.tr('Не могу продолжить: {0}. Продолжить ещё раз?').replace('{0}', str(error)[:300] if isinstance(error, ValueError) else type(error).__name__))
+
+    # When a task starts.
+    def due(self, project):
+        settings, now = self.store.settings(project), self.clock()
+        queue = self.store.rows("SELECT * FROM tasks WHERE project=? AND state='queued' AND start_after<=? ORDER BY id", project['id'], now)
+        forced = next((task for task in queue if task['data'].get('force')), None)
+        return forced or (queue[0] if queue and not self.waits(project, settings, now) else None)
+
+    def waits(self, project, settings, now):
+        """Why nothing new starts now, '' when it may."""
+        start, end = settings['hours']
+        if settings['paused']:
+            return 'paused'
+        if not start <= time.localtime(now).tm_hour < end:
+            return 'hours'
+        recent = self.store.rows('SELECT id FROM tasks WHERE project=? AND started>?', project['id'], now - 3600)
+        if len(recent) >= settings['per_hour']:
+            return 'pace'
+        return 'trees' if self.crowded.get(project['id'], 0) > now - CROWDED else ''
+
+    def begin(self, project, task):
+        repo = self.store.one('repos', task['repo'])
+        place = places.take(repo, self.runs.tree(task['id']), branch(task['id']), self.held(), self.runs.terminals())
+        if place is None:  # Every fixed tree is busy.
+            self.crowded[project['id']] = self.clock()
+            return
+        self.crowded.pop(project['id'], None)
+        stage = 'card' if repo['settings']['card'] else 'journey'
+        if self.store.move(task['id'], ('queued',), 'running', started=self.clock(), stage=stage):
+            self.store.update('tasks', task['id'], data={**task['data'], 'tree': str(place[0]), 'base': place[1], 'stand': bool(repo['settings']['show'])})
+            self.launch(project, self.store.one('tasks', task['id']))
+
+    def held(self):
+        return {row['data'].get('tree') for row in self.store.rows("SELECT data FROM tasks WHERE state IN ('running', 'asks')")}
+
+    # One stage.
+    def launch(self, project, task):
+        stage, data = task['stage'], task['data']
+        settings, repo = self.store.settings(project), self.store.one('repos', task['repo'])
+        if stage in COMMANDS:
+            line = {'checks': settings['checks'], 'before': repo['settings']['show'], 'commit': repo['settings']['commit'] or places.COMMIT}.get(stage) or repo['settings'].get(stage)
+            if not line:
+                return self.skip(project, task)
+            agent, chosen, argv, text = 'code', '', ['sh', '-c', line], commit_message(task) if stage == 'commit' else ''
+        else:
+            agent = self.choose(stage, data)
+            if agent is None:
+                return self.ask(task, self.tr('Ни один агент сейчас не может взять этот шаг: лимиты исчерпаны или агенты не отвечают. Попробовать ещё раз?'))
+            chosen, pictures = agents.model(agent, stage), self.runs.shots(task['id'], 'x').parent
+            pictures = pictures if stage in SEEING and pictures.is_dir() else None
+            argv, text = agents.command(agent, stage, chosen, data['tree'], pictures), agents.stdin_text(agent, self.brief(stage, task, repo, settings))
+        run = self.store.add('runs', task=task['id'], stage=stage, round=data.get('round', 1), agent=agent, model=chosen, state='running',
+                             started=self.clock(), report={})
+        self.store.update('tasks', task['id'], data={**data, 'run': run})
+        self.runs.start(run, argv, data['tree'], text, agents.FOLDERS, {**given(task), **({} if agent == 'code' else agents.NO_PUSH)})
+
+    def skip(self, project, task):
+        """A step the project has no command for: the history says so where its absence matters."""
+        why = {'checks': 'У проекта не указана команда проверки', 'show': 'У репозитория не указана команда снимков'}.get(task['stage'])
+        if why:
+            self.store.add('runs', task=task['id'], stage=task['stage'], round=task['data'].get('round', 1), agent='code', model='', state='skipped',
+                           started=self.clock(), finished=self.clock(), report={'summary': self.tr(why)})
+        return self.enter(project, task, following(task['stage'], task['data']))
+
+    def choose(self, stage, data):
+        author = data.get('author', {}).get('architecture' if stage == 'arch_review' else 'build')
+        return agents.pick(stage, agents.standing(self.usage(), self.clock()), agents.workers(),
+                           avoid=(author,) if stage == 'arch_review' or stage in REVIEWS else (), tried=data.get('tried', ()))
+
+    def brief(self, stage, task, repo, settings):
+        data = task['data']
+        diff = places.change(data['tree'], data['base'])[0] if stage in REVIEWS else ''
+        reports = {name: value for name, value in data.get('reports', {}).items() if name != stage and name not in REVIEWS}
+        return briefs.brief(stage, task, repo, settings['memory'], self.language, reports,
+                            notes=data.get('notes', ()) if stage in ('architecture', 'samples', 'build') else (), diff=diff,
+                            shots=data.get('shots', {}) if stage in SEEING else {}, answers=data.get('answers', ()), card=data.get('card', ''))
+
+    def follow(self, project, task):
+        run = task['data'].get('run')
+        if not run:
+            return self.launch(project, task)
+        code = self.runs.code(run)
+        began = self.store.one('runs', run)['started']
+        if code is None and self.runs.alive(run) and self.clock() - began < LONGEST:
+            return None
+        if code is None:
+            code = self.runs.code(run)  # It may have ended between the two looks.
+        self.runs.stop(run)
+        return self.finish(project, task, self.store.one('runs', run), code)
+
+    def finish(self, project, task, run, code):
+        stage, output = run['stage'], self.runs.text(run['id'], 'out')
+        if code == OWNER and stage in ('checks', 'show', 'commit'):
+            words = (output + self.runs.text(run['id'], 'err')).strip()[-1000:]
+            self.store.update('runs', run['id'], state='failed', finished=self.clock(), report={'summary': (words.splitlines() or [''])[-1][:300]})
+            return self.ask(task, words or self.tr('Команда проекта не может работать на этом компьютере'))
+        if stage == 'ship':
+            return self.shipped(task, run, code, output)
+        if stage in ('card', 'before', 'show'):
+            return self.shown(project, task, run, code, output)
+        if stage in COMMANDS:
+            tail = (output + '\n' + self.runs.text(run['id'], 'err')).strip()[-3000:]
+            report = {'verdict': 'ok' if code == 0 else 'changes', 'notes': [] if code == 0 else [tail or f'exit {code}'],
+                      'summary': (tail.splitlines() or [''])[-1][:300]}
+        else:
+            report = agents.report(agents.answer(run['agent'], output))
+        if code is None or not isinstance(report, dict) or not isinstance(report.get('summary'), str):
+            return self.failed(project, task, run, code, output)
+        if stage in ('samples', 'mockup') and not self.drawn(task, stage):
+            return self.failed(project, task, run, code, output, 'Агент не подготовил файл')
+        state = 'changes' if report.get('verdict') == 'changes' else 'ok'
+        self.store.update('runs', run['id'], state=state, finished=self.clock(), report=report)
+        data = {**task['data'], 'run': None, 'tried': [], 'fails': 0}
+        if stage not in COMMANDS:
+            data['reports'] = {**data.get('reports', {}), stage: report}
+            data['author'] = {**data.get('author', {}), stage: run['agent']}
+        self.store.update('tasks', task['id'], data=data)
+        return self.after(project, {**task, 'data': data}, stage, report, state)
+
+    def shown(self, project, task, run, code, output):
+        """The project's own commands around the work. Only missing pictures of the result can hold a task."""
+        stage, data = run['stage'], {**task['data'], 'run': None}
+        tail = (output + '\n' + self.runs.text(run['id'], 'err')).strip()[-3000:]
+        if stage == 'card':
+            data['card'] = output.strip()[:8000] if code == 0 else ''
+        else:
+            kind = 'before' if stage == 'before' else 'after'
+            found = shots.take_shots(data['tree'], self.runs.shots(task['id'], kind))
+            data['shots'] = {**data.get('shots', {}), kind: found}
+            if stage == 'show' and not found:
+                return self.failed(project, task, run, code, output, 'Команда не сделала ни одного снимка', tail)
+        state = 'ok' if code == 0 else 'changes' if stage == 'show' else 'failed'
+        report = {'verdict': state, 'summary': (tail.splitlines() or [''])[0 if stage == 'card' else -1][:300], 'notes': [tail or f'exit {code}'] if code else []}
+        self.store.update('runs', run['id'], state=state, finished=self.clock(), report=report)
+        self.store.update('tasks', task['id'], data={**data, 'fails': 0})
+        return self.after(project, {**task, 'data': {**data, 'fails': 0}}, stage, report, state)
+
+    def drawn(self, task, stage):
+        """The mockup or the sample data leave the tree; anything else their maker touched is undone."""
+        data = task['data']
+        if stage == 'samples':
+            found = shots.take_samples(data['tree'], self.runs.shots(task['id'], 'samples.json'))
+            made = {'samples': [found] if found else []}
+        else:
+            data['notes'] = []
+            pages, pictures = shots.take_mockups(data['tree'], self.runs.shots(task['id'], 'mockup'))
+            made = {'mockup': pictures, 'pages': pages}
+        places.undo(data['tree'], data['base'])
+        data['shots'] = {**data.get('shots', {}), **made}
+        return bool(made.get('pages') or made.get('samples'))
+
+    def failed(self, project, task, run, code, output, why='', tail=''):
+        """No usable answer: another vendor takes the same stage."""
+        spent = agents.LIMIT.search(self.runs.text(run['id'], 'err')[-4000:] + output[-4000:])
+        why = self.tr('Прервано' if code is None else 'Лимит исчерпан' if spent else why or 'Агент не дал ответа в нужном виде')
+        self.store.update('runs', run['id'], state='failed', finished=self.clock(), report={'summary': why, 'notes': [tail] if tail else []})
+        data = {**task['data'], 'run': None, 'fails': task['data'].get('fails', 0) + 1}
+        if code is not None:
+            data['tried'] = [*data.get('tried', []), run['agent']]
+            if set(agents.FIT.get(run['stage'], ())) & set(agents.workers()) <= set(data['tried']):
+                data['tried'] = []  # Nobody else can do it here: the same ones again, and a spent one is held by its limit.
+        self.store.update('tasks', task['id'], data=data)
+        if data['fails'] >= FAILS:
+            return self.ask({**task, 'data': data}, self.tr('Три попытки подряд не дали результата. Попробовать ещё раз?') + f' ({why})')
+        return self.launch(project, {**task, 'data': data})
+
+    # What comes after a stage.
+    def after(self, project, task, stage, report, state):
+        data = task['data']
+        if stage == 'architecture':
+            data.update(size=report.get('size') if report.get('size') in ('S', 'M', 'L') else 'M', ui=report.get('ui') is True, notes=[], pages=pages_of(report))
+            question = report.get('question')
+            if isinstance(question, str) and question.strip():
+                return self.ask(task, question.strip()[:1000])
+        if stage == 'before' and state != 'ok' and not data.get('again'):  # Errors on the page: the invented data did not fit it.
+            data.update(again=True, notes=notes_of(report))
+            return self.enter(project, task, 'samples')
+        if stage == 'arch_review' and state == 'changes' and data.get('plans', 1) < PLAN_ROUNDS:
+            data.update(plans=data.get('plans', 1) + 1, notes=notes_of(report))
+            return self.enter(project, task, 'architecture')
+        if stage == 'mockup':
+            self.tell(task, self.tr('Так будет выглядеть: {0}').replace('{0}', task['title']) + f"\n{report['summary']}", can_stop=True, pictures=data['shots']['mockup'])
+        if stage == 'build':
+            return self.built(project, task)
+        if stage == 'checks' and not self.store.one('repos', task['repo'])['settings']['show']:
+            self.own_shots(task)  # The project's checks may have made screenshots.
+        if state == 'changes' and stage in ('checks', 'show', 'commit', *REVIEWS):
+            return self.back(project, task, report)
+        return self.enter(project, task, following(stage, data)) if stage != 'commit' else self.done(task)
+
+    def own_shots(self, task):
+        data = task['data']
+        if found := shots.take_shots(data['tree'], self.runs.shots(task['id'], 'after')):
+            data['shots'] = {**data.get('shots', {}), 'after': found}
+
+    def built(self, project, task):
+        data = task['data']
+        self.own_shots(task)
+        data['notes'] = []
+        _, data['size_of_change'], exact = places.change(data['tree'], data['base'])
+        if not data['size_of_change']:
+            return self.ask(task, self.tr('Агент ничего не изменил. Попробовать ещё раз?'))
+        # Only the commit message was wrong: the reviews have seen this very content.
+        return self.enter(project, task, 'commit' if exact == data.get('reviewed') else 'checks')
+
+    def back(self, project, task, report):
+        data = task['data']
+        data['notes'] = notes_of(report)
+        data['reviewed'] = places.change(data['tree'], data['base'])[2] if task['stage'] == 'commit' else ''
+        if data.get('round', 1) >= ROUNDS:
+            task['stage'] = 'build'
+            return self.ask(task, self.tr('Переделывали {0} раза, замечания остались. Продолжить?').replace('{0}', str(ROUNDS)))
+        data['round'] = data.get('round', 1) + 1
+        return self.enter(project, task, 'build')
+
+    def enter(self, project, task, stage):
+        self.store.update('tasks', task['id'], stage=stage, data=task['data'])
+        return self.launch(project, {**task, 'stage': stage})
+
+    def done(self, task):
+        repo, data = self.store.one('repos', task['repo']), task['data']
+        places.give_back(repo, data['tree'], data['base'], branch(task['id']))
+        if self.store.move(task['id'], ('running',), 'done', finished=self.clock()):
+            built, pictures = data.get('reports', {}).get('build', {}), data.get('shots', {})
+            lines = [self.tr('Готово, ждёт в ветке {1}: {0}').replace('{0}', task['title']).replace('{1}', branch(task['id'])), built.get('summary') or '']
+            if data.get('ui') and not pictures.get('after'):
+                lines.append(self.tr('Снимков результата нет'))
+            self.tell(task, '\n'.join(line for line in lines if line), pictures=[*pictures.get('before', []), *pictures.get('after', [])])
+            if repo['settings']['note']:
+                threading.Thread(target=self.note, args=(repo, task), daemon=True).start()
+
+    def ship(self, task):
+        """The rollout: only on the owner's word, by the project's own command, from the task's branch."""
+        repo = self.store.one('repos', task['repo'])
+        if not repo['settings'].get('ship') or task['data'].get('shipped'):
+            raise ValueError('Состояние задачи уже изменилось')
+        place = places.reopen(repo, self.runs.tree(task['id']), branch(task['id']), self.held(), self.runs.terminals())
+        if place is None:
+            raise ValueError('Все рабочие деревья заняты')
+        if self.store.move(task['id'], ('done',), 'running', stage='ship'):
+            self.store.update('tasks', task['id'], data={**task['data'], 'tree': str(place[0]), 'base': place[1], 'run': None, 'fails': 0})
+
+    def shipped(self, task, run, code, output):
+        tail = (output + '\n' + self.runs.text(run['id'], 'err')).strip()[-3000:]
+        self.store.update('runs', run['id'], state='ok' if code == 0 else 'failed', finished=self.clock(),
+                          report={'summary': (tail.splitlines() or [''])[-1][:300], 'notes': [tail] if code else []})
+        if code != 0:
+            return self.ask(task, self.tr('Выкат не прошёл. Попробовать ещё раз?') + f'\n{tail[-600:]}')
+        repo, data = self.store.one('repos', task['repo']), {**task['data'], 'run': None, 'shipped': True}
+        places.give_back(repo, data['tree'], data['base'], branch(task['id']))
+        self.store.update('tasks', task['id'], data=data)
+        if self.store.move(task['id'], ('running',), 'done', finished=self.clock()):
+            self.tell(task, self.tr('Выкачено: {0}').replace('{0}', task['title']), pictures=data.get('shots', {}).get('after', []))
+
+    def note(self, repo, task):
+        """The project's own tracker hears of the result; its trouble does not undo the work."""
+        try:
+            subprocess.run(['sh', '-c', repo['settings']['note']], input='', capture_output=True, text=True, timeout=120, cwd=repo['path'],
+                           env={**os.environ, **given(task)}, check=True)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f'Controller tracker: {type(error).__name__}', flush=True)
+            self.store.say(task['project'], 'event', self.tr('Не получилось отметить результат в трекере проекта'), task['id'])
+
+    def ask(self, task, question):
+        self.store.update('tasks', task['id'], stage=task['stage'], data={**task['data'], 'question': question, 'run': None})
+        if self.store.move(task['id'], ('queued', 'running'), 'asks'):
+            self.tell(task, f"{task['title']}\n{question}")
+
+    def tell(self, task, text, can_stop=False, pictures=()):
+        self.store.say(task['project'], 'event', text, task['id'])
+        threading.Thread(target=self.notify, args=(text, task['id'], can_stop, list(pictures)), daemon=True).start()
+
+    # What the owner does.
+    def save_project(self, d):
+        settings = d.get('settings') if isinstance(d.get('settings'), dict) else {}
+        with self.lock:
+            if d.get('id'):
+                project = self.store.one('projects', d['id'])
+                self.store.update('projects', project['id'], settings=checked({**self.store.settings(project), **settings}))
+                return {'id': project['id']}
+            name = clean(d.get('name'), 60, 'Название проекта')
+            if self.store.rows('SELECT id FROM projects WHERE name=?', name):
+                raise ValueError('Проект с таким названием уже есть')
+            return {'id': self.store.add('projects', name=name, settings=checked(settings), created=self.clock())}
+
+    def add_repo(self, d):
+        if d.get('id'):
+            repo = self.store.one('repos', d['id'])
+            self.store.update('repos', repo['id'], settings=places.checked({**repo['settings'], **(d.get('settings') or {})}))
+            return {'id': repo['id']}
+        project, deck, path = self.store.one('projects', d.get('project')), str(d.get('deck') or ''), clean(d.get('path'), 1000, 'Папка')
+        if not deck and os.name == 'nt':
+            raise ValueError('Контроллер пока не работает в Windows без WSL')
+        if not deck:
+            path = git(Path(path).expanduser(), 'rev-parse', '--show-toplevel').strip()
+        if self.store.rows('SELECT id FROM repos WHERE project=? AND deck=? AND path=?', project['id'], deck, path):
+            raise ValueError('Этот репозиторий уже в проекте')
+        return {'id': self.store.add('repos', project=project['id'], name=Path(path).name, deck=deck, path=path, note=str(d.get('note') or '')[:300], settings=places.checked(d.get('settings') or {}))}
+
+    def add_task(self, project, repo, title, body='', card='', now=False):
+        """The owner hears of it and can say no. `now`: the owner's own wish, begun at once whatever the hour and the pace;
+        anything else waits `hold` seconds and its turn."""
+        repo = self.store.one('repos', repo)
+        if repo['project'] != project or repo['deck']:
+            raise ValueError('Задачи пока выполняются только на этом компьютере')
+        hold = 0 if now else self.store.settings(self.store.one('projects', project))['hold']
+        task = self.store.add('tasks', project=project, repo=repo['id'], title=clean(title, 200, 'Задача'), body=str(body)[:8000], state='queued',
+                              stage='journey', start_after=self.clock() + hold, created=self.clock(), data={**({'number': card} if card else {}), **({'force': True} if now else {})})
+        self.tell(self.store.one('tasks', task), self.tr('Беру в работу: {0}' if now else 'В очереди: {0}').replace('{0}', title), can_stop=True)
+        return task
+
+    def act(self, d):
+        """stop: also in the middle of a run; go: now, whatever the hour and the pace; answer: to the task's question."""
+        with self.lock:
+            task, what = self.store.one('tasks', d.get('id')), d.get('do')
+            if what == 'stop' and task['stage'] == 'ship' and task['state'] == 'running':
+                raise ValueError('Выкат уже идёт, его нельзя прервать')
+            if what == 'stop' and self.store.move(task['id'], OPEN, 'cancelled', finished=self.clock()):
+                if run := task['data'].get('run'):
+                    self.runs.stop(run)
+                    self.store.update('runs', run, state='stopped', finished=self.clock())
+                if task['data'].get('tree'):
+                    places.park(self.store.one('repos', task['repo']), task['data']['tree'], task['data']['base'], task['id'])
+                self.store.say(task['project'], 'event', self.tr('Отменено: {0}').replace('{0}', task['title']), task['id'])
+            elif what == 'go' and task['state'] == 'queued':
+                self.store.update('tasks', task['id'], start_after=self.clock(), data={**task['data'], 'force': True})
+            elif what == 'ship' and task['state'] == 'done':
+                self.ship(task)
+            elif what == 'answer' and task['state'] == 'asks':
+                self.answered(task, clean(d.get('text'), 4000, 'Ответ'))
+            else:
+                raise ValueError('Состояние задачи уже изменилось')
+        return {'ok': True}
+
+    def refuse(self, task, message):
+        """The button under a Telegram notice; only the message that carries this very task counts."""
+        found = self.store.one('tasks', task)
+        if message not in found['notices']:
+            raise ValueError('Эта кнопка недоступна')
+        self.act({'id': task, 'do': 'stop'})
+
+    def noticed(self, task, message):
+        with self.lock:
+            self.store.update('tasks', task, notices=[*self.store.one('tasks', task)['notices'], message][-10:])
+
+    def answered(self, task, text):
+        data = {**task['data'], 'answers': [*task['data'].get('answers', []), {'question': task['data'].get('question', ''), 'answer': text}],
+                'question': '', 'tried': [], 'fails': 0, 'run': None}
+        if data.get('round', 1) >= ROUNDS:
+            data['round'] = data['round'] + 1 - ROUNDS  # Another set of rounds; the history keeps every run.
+        self.store.say(task['project'], 'owner', text, task['id'])
+        self.store.update('tasks', task['id'], data=data)
+        # Never begun: it goes back to the queue, where its tree is made.
+        self.store.move(task['id'], ('asks',), 'running' if data.get('base') else 'queued')
+
+    def say(self, d):
+        project, text = self.store.one('projects', d.get('project')), clean(d.get('text'), 8000, 'Сообщение')
+        if not any(not repo['deck'] for repo in self.store.rows('SELECT deck FROM repos WHERE project=?', project['id'])):
+            raise ValueError('Сначала добавьте репозиторий в проект')
+        self.store.say(project['id'], 'owner', text)
+        with self.lock:
+            busy = project['id'] in self.thinking
+            self.thinking.add(project['id'])
+        if not busy:
+            threading.Thread(target=self.think, args=(project,), name='deckaway-controller-talk', daemon=True).start()
+        return {'ok': True}
+
+    def think(self, project):
+        try:
+            while True:
+                messages = self.store.rows('SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 20', project['id'])[::-1]
+                self.reply(project, messages)
+                with self.lock:  # Something said meanwhile is answered too.
+                    if not self.store.rows("SELECT id FROM messages WHERE project=? AND who='owner' AND task IS NULL AND id>?", project['id'], messages[-1]['id']):
+                        self.thinking.discard(project['id'])
+                        return
+        except Exception as error:
+            print(f'Controller talk: {type(error).__name__}', flush=True)
+            self.store.say(project['id'], 'controller', self.tr('Не получилось ответить. Напишите ещё раз.'))
+            with self.lock:
+                self.thinking.discard(project['id'])
+
+    def reply(self, project, messages):
+        repos = self.store.rows('SELECT * FROM repos WHERE project=? ORDER BY id', project['id'])
+        tasks = self.store.rows('SELECT * FROM tasks WHERE project=? ORDER BY id DESC LIMIT 30', project['id'])
+        states = agents.standing(self.usage(), self.clock())
+        prompt = briefs.talk(project, repos, tasks, messages, self.store.settings(project)['memory'], self.language, states)
+        report = self.quick(prompt, states)
+        here = {repo['name']: repo['id'] for repo in repos if not repo['deck']}
+        if isinstance(report.get('reply'), str) and report['reply'].strip():
+            self.store.say(project['id'], 'controller', report['reply'].strip()[:4000])
+        for item in (report.get('tasks') or [])[:10]:
+            if isinstance(item, dict) and str(item.get('title') or '').strip():
+                repo = here.get(item.get('repo')) or (next(iter(here.values())) if len(here) == 1 else None)
+                if repo is None:
+                    self.store.say(project['id'], 'controller', self.tr('Не понял, в каком репозитории делать: {0}').replace('{0}', str(item['title'])[:200]))
+                    continue
+                self.add_task(project['id'], repo, str(item['title'])[:200], item.get('body') or '', ''.join(re.findall(r'\d', str(item.get('card') or '')))[:12],
+                              now=item.get('queue') is not True)
+
+    def quick(self, prompt, states):
+        """A light model without tools, in an empty folder; the next vendor when one does not answer."""
+        tried = []
+        available = [agent for agent in agents.PROGRAMS if agents.program(agent)]
+        while agent := agents.pick('talk', states, available, tried=tried):
+            tried.append(agent)
+            with tempfile.TemporaryDirectory(prefix='deckaway-talk-') as empty:
+                try:
+                    result = subprocess.run(agents.command(agent, 'talk', agents.model(agent, 'talk'), empty), input=agents.stdin_text(agent, prompt),
+                                            capture_output=True, text=True, errors='replace', timeout=120, cwd=empty)
+                except (OSError, subprocess.SubprocessError):
+                    continue
+            if report := agents.report(agents.answer(agent, result.stdout)):
+                return report
+        raise RuntimeError('no agent answered')

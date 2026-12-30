@@ -34,7 +34,11 @@ def claude(credentials, http_json):
         if w and w.get("utilization") is not None:
             windows.append({"label": label, "percent": w["utilization"], "resets_at": epoch(w.get("resets_at")),
                             "secs": secs})
-    return {"plan": o.get("subscriptionType"), "windows": windows}
+    # The page shows the weekly limits only; a controller must also know that the five hours are used up.
+    short, current = [], d.get("five_hour")
+    if current and current.get("utilization") is not None:
+        short.append({"label": "5 ч", "percent": current["utilization"], "resets_at": epoch(current.get("resets_at")), "secs": 5 * 3600})
+    return {"plan": o.get("subscriptionType"), "windows": windows, "short": short}
 
 
 def codex(http_json, auth_path):

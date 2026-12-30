@@ -69,6 +69,7 @@ __PANEL_STYLE__</style></head><body>
     <div class="side-top" id="side_find" hidden>
       <input id="q" class="search" placeholder="Поиск…" aria-label="Поиск…" title="Быстрый переход: ⌥K, Ctrl+K или ⌘K" autocomplete="off" autocapitalize="off" spellcheck="false">
     </div>
+    <div id="controllers"></div>
     <div id="tabs"></div>
     <div class="side-foot"><div id="server_metrics" class="server-metrics" role="img" aria-label="CPU: нет данных; RAM: нет данных" title="CPU: нет данных; RAM: нет данных"><span class="server-metric" aria-hidden="true"><svg class="ui-icon"><use href="#i-cpu"/></svg><span id="metric_cpu"><span class="sk-line sk-metric"></span></span></span><span class="server-metric" aria-hidden="true"><svg class="ui-icon"><use href="#i-ram"/></svg><span id="metric_ram"><span class="sk-line sk-metric"></span></span></span></div><span id="ver"></span><button id="b_drafts" onclick="showClosedDrafts()" style="display:none"><svg class="ui-icon"><use href="#i-file"/></svg><span>Черновики закрытых сессий</span></button></div>
   </aside>
@@ -137,6 +138,17 @@ __PANEL_STYLE__</style></head><body>
         </div>
       </div>
     </div>
+    <section id="controller" class="ctl-page" aria-label="Проект">
+      <div class="ctl-tools"><div id="ctl_limits" class="ctl-limits"></div><button type="button" id="ctl_gear" class="iconbtn" onclick="toggleCtlForm()" aria-pressed="false" aria-label="Настройки проекта" title="Настройки проекта"><svg class="ui-icon"><use href="#i-pencil"/></svg></button></div>
+      <p id="ctl_error" class="ctl-error" role="alert" hidden></p>
+      <div id="ctl_form" class="ctl-form" hidden></div>
+      <div id="ctl_body" class="ctl-body">
+        <div id="ctl_tabs" class="ctl-tabs"><button type="button" data-tab="work" onclick="ctlTab('work')">Работа</button><button type="button" data-tab="talk" onclick="ctlTab('talk')">Разговор</button></div>
+        <div class="ctl-work"><div id="ctl_now"></div><div id="ctl_queue"></div><div id="ctl_past"></div></div>
+        <div class="ctl-side"><div id="ctl_talk" class="ctl-talk" tabindex="0" role="log" aria-label="Разговор"></div>
+          <form class="ctl-reply" onsubmit="event.preventDefault();ctlSay()"><textarea id="ctl_say" rows="2" placeholder="Что должно измениться?" aria-label="Что должно измениться?" oninput="ctl.answers['say'+ctl.id]=this.value" onkeydown="if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&!isTouch()){event.preventDefault();ctlSay()}"></textarea><button class="ctl-send" aria-label="Отправить"><svg class="ui-icon"><use href="#i-arrow-up"/></svg></button></form></div>
+      </div>
+    </section>
     <section id="board" class="board" aria-label="Пульт">
       <div class="board-tools"><span id="board_summary" class="board-summary" role="status"></span><label class="board-group-pick"><span>Группировать</span><select id="board_group" onchange="setBoardGroup(this.value)"><option value="project">по проектам</option><option value="computer">по компьютерам</option><option value="none">без групп</option></select></label></div>
       <div id="board_grid"></div>

@@ -1,0 +1,34 @@
+const {ctlSteps,ctlPhases,ctlRounds,ctlSplit}=require('../../frontend/controller.js');
+const run=(stage,state,round=1)=>({stage,state,round,agent:'claude',report:{}});
+const states=task=>Object.fromEntries(ctlSteps(task).map(step=>[step.stage,step.state]));
+
+test('steps show what is done, what runs and what is ahead',()=>{
+  const task={state:'running',stage:'build',size:'M',ui:true,runs:[run('journey','ok'),run('architecture','ok'),run('arch_review','ok'),run('build','running')]};
+  expect(states(task)).toEqual({journey:'ok',architecture:'ok',arch_review:'ok',mockup:'ahead',build:'running',checks:'ahead',code_review:'ahead',show:'ahead',design_review:'ahead',journey_review:'ahead',commit:'ahead'});
+});
+test('work sent back: the reviews after the builder are ahead again',()=>{
+  const task={state:'running',stage:'build',size:'M',ui:true,runs:[run('build','ok'),run('code_review','changes'),run('build','running',2)]};
+  expect(states(task)).toMatchObject({build:'running',code_review:'ahead'});
+  expect(ctlRounds(task)).toBe(2);
+});
+test('a small task without a screen has no plan and design reviews',()=>{
+  const steps=ctlSteps({state:'done',stage:'commit',size:'S',ui:false,runs:[run('build','ok'),run('commit','ok')]}).map(step=>step.stage);
+  expect(steps).not.toContain('arch_review');for(const stage of ['design_review','mockup','show','before'])expect(steps).not.toContain(stage);
+});
+test('questions to the owner come before running work',()=>{
+  const {now,queue,past}=ctlSplit([{id:1,state:'running'},{id:2,state:'asks'},{id:3,state:'queued'},{id:4,state:'done'}]);
+  expect([now,queue,past].map(list=>list.map(t=>t.id))).toEqual([[2,1],[3],[4]]);
+});
+test('sample data and the screen as it is belong only to a repository that can take pictures',()=>{
+  const stages=stand=>ctlSteps({state:'running',stage:'mockup',size:'M',ui:true,stand,runs:[]}).map(step=>step.stage);
+  expect(stages(true)).toEqual(expect.arrayContaining(['samples','before']));
+  expect(stages(false)).not.toContain('before');
+});
+test('the owner sees five phases, and work sent back is building again',()=>{
+  const phases=task=>Object.fromEntries(ctlPhases(task).map(phase=>[phase.phase,phase.state]));
+  const runs=[run('journey','ok'),run('architecture','ok'),run('arch_review','ok'),run('mockup','ok'),run('build','ok'),run('checks','ok'),run('code_review','changes'),run('build','running',2)];
+  expect(phases({state:'running',stage:'build',size:'M',ui:true,runs})).toEqual({plan:'ok',design:'ok',build:'running',review:'ahead',ship:'ahead'});
+  expect(phases({state:'asks',stage:'architecture',runs:runs.slice(0,2)})).toMatchObject({plan:'asks',build:'ahead'});
+  expect(phases({state:'queued',stage:'journey',runs:[]})).toMatchObject({plan:'ahead'});
+  expect(phases({state:'done',stage:'commit',size:'S',ui:false,ships:true,runs:[run('build','ok'),run('commit','ok')]})).not.toHaveProperty('design');
+});

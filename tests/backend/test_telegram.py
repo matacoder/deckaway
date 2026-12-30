@@ -581,6 +581,43 @@ class TelegramTests(unittest.TestCase):
         self.assertEqual(self.answer.call_args.args[1], 1)
         self.assertEqual(self.service.database().get(row['id'])['status'], 'answered')
 
+    def test_a_controller_s_notice_carries_a_button_that_only_its_owner_can_press(self):
+        self.service.refuse = Mock()
+        self.assertIsNone(self.service.controller('Taking on: x', 7, True))
+        self.pair()
+        message = self.service.controller('Taking on: x', 7, True)
+        sent = [data for method, data in self.api.calls if method == 'sendMessage'][-1]
+        self.assertEqual(sent['reply_markup']['inline_keyboard'][0][0]['callback_data'], 'c:7')
+        tap = {'callback_query': {'id': 'callback', 'from': {'id': 100}, 'data': 'c:7',
+                                  'message': {'message_id': message, 'chat': {'id': 100, 'type': 'private'}}}}
+        self.service.handle({'callback_query': {**tap['callback_query'], 'from': {'id': 999}}})
+        self.service.refuse.assert_not_called()
+        self.service.handle(tap)
+        self.service.refuse.assert_called_once_with(7, message)
+
+    def test_a_refused_picture_does_not_hold_the_notice_and_its_button(self):
+        self.pair()
+        self.api.photos = Mock(side_effect=TelegramError('too long'))
+        self.service.controller('It will look so', 7, True, ['/a.png'] * 12)
+        self.assertEqual(len(self.api.photos.call_args.args[2]), 10)
+        self.assertIn('reply_markup', [data for method, data in self.api.calls if method == 'sendMessage'][-1])
+
+    def test_pictures_travel_as_one_album_with_their_bytes(self):
+        with tempfile.TemporaryDirectory() as folder:
+            paths = [Path(folder) / name for name in ('phone.png', 'desktop.png')]
+            for path in paths:
+                path.write_bytes(path.stem.encode() * 3)
+            answer = Mock(__enter__=lambda _: io.BytesIO(b'{"ok": true, "result": []}'), __exit__=lambda *_: None)
+            with patch('urllib.request.urlopen', return_value=answer) as opened:
+                API().photos('token', 5, paths)
+                album = opened.call_args.args[0]
+                API().photos('token', 5, paths[:1])
+                single = opened.call_args.args[0]
+        self.assertTrue(album.full_url.endswith('/sendMediaGroup') and single.full_url.endswith('/sendPhoto'))
+        for part in (b'attach://p1', b'name="p0"', b'phonephonephone', b'desktopdesktopdesktop'):
+            self.assertIn(part, album.data)
+        self.assertIn(b'name="photo"', single.data)
+
     def test_stale_question_fails_closed_and_does_not_retry(self):
         self.pair(); self.service.deliver()
         row = self.service.database().pending()[0]

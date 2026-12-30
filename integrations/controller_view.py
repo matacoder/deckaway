@@ -1,0 +1,44 @@
+"""What the page shows of a controller: projects, the tasks of one with every run, pictures and logs. Only reads."""
+from pathlib import Path
+
+from . import controller_agents as agents
+from .controller_rules import branch, card_number, pictures_of
+
+
+class View:
+    def overview(self):
+        counts = {}
+        for row in self.store.rows('SELECT project, state, COUNT(*) AS n FROM tasks GROUP BY project, state'):
+            counts.setdefault(row['project'], {})[row['state']] = row['n']
+        return {'projects': [{'id': p['id'], 'name': p['name'], 'counts': counts.get(p['id'], {})} for p in self.store.rows('SELECT * FROM projects ORDER BY name')]}
+
+    def payload(self, identity):
+        project = self.store.one('projects', identity)
+        settings, usage = self.store.settings(project), self.usage()
+        tasks = self.store.rows('SELECT * FROM tasks WHERE project=? ORDER BY id DESC LIMIT 100', project['id'])
+        runs = self.store.rows('SELECT * FROM runs WHERE task IN (SELECT id FROM tasks WHERE project=? ORDER BY id DESC LIMIT 100) ORDER BY id', project['id'])
+        repos = self.store.rows('SELECT * FROM repos WHERE project=? ORDER BY id', project['id'])
+        ships = {repo['id'] for repo in repos if repo['settings'].get('ship')}
+        for task in tasks:
+            data = task.pop('data')
+            task['ships'] = task['repo'] in ships
+            task.update({name: data.get(name) for name in ('size', 'ui', 'stand', 'shipped', 'round', 'question', 'size_of_change')}, number=data.get('number') or card_number(data), branch=branch(task['id']) if data.get('base') else '',
+                        shots=[{'kind': kind, 'name': Path(path).stem} for kind, path in pictures_of(data)], runs=[run for run in runs if run['task'] == task['id']])
+        return {'id': project['id'], 'name': project['name'], 'settings': settings, 'tasks': tasks, 'usage': usage,
+                'standing': agents.standing(usage, self.clock()), 'workers': agents.workers(), 'waits': self.waits(project, settings, self.clock()),
+                'repos': repos,
+                'messages': self.store.rows('SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 60', project['id'])[::-1],
+                'thinking': project['id'] in self.thinking}
+
+    def shot(self, task, number):
+        pictures = pictures_of(self.store.one('tasks', task)['data'])
+        if not 0 <= number < len(pictures):
+            raise ValueError('Запись не найдена')
+        return Path(pictures[number][1]).read_bytes()
+
+    def log(self, identity):
+        run = self.store.one('runs', identity)
+        output, errors = self.runs.text(run['id'], 'out'), self.runs.text(run['id'], 'err')
+        steps = (output + errors).splitlines()[-200:] if run['agent'] == 'code' else agents.steps(run['agent'], output)
+        return {'id': run['id'], 'steps': steps, 'brief': '' if run['agent'] == 'code' else self.runs.text(run['id'], 'in')[:20000],
+                'errors': errors[-2000:] if run['state'] == 'failed' else ''}

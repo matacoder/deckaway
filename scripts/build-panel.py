@@ -42,6 +42,7 @@ SCRIPTS = (
     "markdown.js",
     "search.js",
     "board.js",
+    "controller.js",
     "hub.js",
     "hub-cards.js",
     "hub-models.js",

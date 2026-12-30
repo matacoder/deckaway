@@ -485,6 +485,7 @@ function activate(name){
   if(!previewCache.has(name))p.replaceChildren(screenSkeleton());
 }
 function select(name){
+  closeController();
   if(!sessions.some(s=>s.name===name))return;
   if(name===active){drawer(false);return}
   activate(name);
@@ -1403,6 +1404,9 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden){loadInbox
 // Last: everything above is declared. What this browser showed before is on screen before the first answer.
 applyTheme();showRemembered();showRememberedDecks();renderTabs();show();renderInteg();
 if(boardStored("on",false)===true)setBoard(true);
+const lastController=boardStored("controller",null);
+loadControllers().then(()=>{if(!board.on&&ctl.projects.some(p=>p.id===lastController))openController(lastController)});
+setInterval(()=>{if(!document.hidden)loadControllers()},15000);
 addEventListener("pagehide",keepScreens);watchRichPaste();watchScreenCopy();watchQuotes();watchVoice();
 // A row that appears above or below the screen (summary, context, a question) makes it shorter: text that
 // was being followed stays followed instead of losing its last lines.

@@ -39,8 +39,24 @@ class API:
     def call(self, token, method, **data):
         request = urllib.request.Request(f'https://api.telegram.org/bot{token}/{method}',
             json.dumps(data).encode(), {'Content-Type': 'application/json'})
+        return self.send(request, data.get('timeout', 0) + 10)
+
+    def photos(self, token, chat, paths):
+        """Two to ten pictures as one album, or a single one."""
+        mark = secrets.token_hex(16)
+        one = len(paths) == 1
+        fields = {'chat_id': str(chat)} if one else {'chat_id': str(chat), 'media': json.dumps([{'type': 'photo', 'media': f'attach://p{n}'} for n in range(len(paths))])}
+        parts = [f'--{mark}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode() for name, value in fields.items()]
+        for n, path in enumerate(paths):
+            name = 'photo' if one else f'p{n}'
+            parts += [f'--{mark}\r\nContent-Disposition: form-data; name="{name}"; filename="{n}.png"\r\nContent-Type: image/png\r\n\r\n'.encode(), Path(path).read_bytes(), b'\r\n']
+        request = urllib.request.Request(f"https://api.telegram.org/bot{token}/{'sendPhoto' if one else 'sendMediaGroup'}",
+            b''.join([*parts, f'--{mark}--\r\n'.encode()]), {'Content-Type': f'multipart/form-data; boundary={mark}'})
+        return self.send(request, 60)
+
+    def send(self, request, timeout):
         try:
-            with urllib.request.urlopen(request, timeout=data.get('timeout', 0) + 10) as response:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
                 payload = json.loads(response.read(1024 * 1024))
         except urllib.error.HTTPError as error:
             try:
@@ -101,6 +117,7 @@ class Telegram:
         self.seen = {}
         self.sent = {}  # (computer, session) -> (when, options) of the last question sent from it
         self.decisions = None  # DecisionRelay: the decisions agents filed, set by the panel.
+        self.refuse = None  # refuse(task, message id): "do not take it" under a controller\'s notice.
 
     def language(self):
         language = self.config.get('language', os.environ.get('PANEL_LANGUAGE', 'en'))
@@ -330,6 +347,20 @@ class Telegram:
             with self.lock:  # Shown in Settings; the next finished session tries again.
                 self.error = str(error) if isinstance(error, TelegramError) else 'Telegram: не удалось обработать обновление'
 
+    def controller(self, text, task, can_stop, pictures=()):
+        """A controller's notice, its pictures first -> its message id, or None when Telegram is not connected."""
+        with self.lock:
+            c = self.config.copy()
+        if not self.eligible(c):
+            return None
+        if pictures:
+            try:  # Telegram refuses a very long screenshot; the words and the button still go.
+                self.api.photos(c['token'], c['chat_id'], pictures[:10])
+            except (OSError, RuntimeError) as error:
+                print(f'Telegram pictures: {type(error).__name__}', flush=True)
+        button = {'reply_markup': {'inline_keyboard': [[{'text': self.translate('Подожди, не бери'), 'callback_data': f'c:{task}'}]]}} if can_stop else {}
+        return self.api.call(c['token'], 'sendMessage', chat_id=c['chat_id'], text=text[:4000], **button)['message_id']
+
     def handle(self, update):
         message = update.get('message', {})
         chat = message.get('chat', {})
@@ -375,6 +406,14 @@ class Telegram:
         if decided is not None:
             return self.notify(c['token'], 'answerCallbackQuery', callback_query_id=callback['id'],
                                text=self.translate(decided or 'Ответ передан агенту')[:180], show_alert=bool(decided))
+        if trusted and self.refuse and (task := re.fullmatch(r'c:(\d{1,12})', callback.get('data', ''))):
+            try:
+                self.refuse(int(task[1]), msg.get('message_id'))
+                said, problem = 'Задача отменена', self.retire(c, msg['message_id'])
+            except ValueError as error:
+                said = str(error)
+            return self.notify(c['token'], 'answerCallbackQuery', callback_query_id=callback['id'], text=self.translate(said)[:180],
+                               show_alert=said != 'Задача отменена') or problem
         match = re.fullmatch(r'q:([a-f0-9]{24}):([0-8])', callback.get('data', ''))
         if trusted and match:
             row = self.database().get(match[1])

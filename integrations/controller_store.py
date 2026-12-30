@@ -1,0 +1,94 @@
+"""What controllers keep: projects with their repositories, tasks, every run of every stage, and the conversation.
+
+Everything a restart, an update or a change of model must not lose is here (`controllers.sqlite3`, 0600). The
+history is the product: which agent did which stage of a task, what it said, how many times it was sent back.
+"""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import sqlite3
+import time
+
+SCHEMA = '''
+CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, settings TEXT NOT NULL, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS repos (id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects(id), name TEXT NOT NULL,
+    deck TEXT NOT NULL, path TEXT NOT NULL, note TEXT NOT NULL, settings TEXT NOT NULL, UNIQUE(project, deck, path));
+CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects(id),
+    repo INTEGER NOT NULL REFERENCES repos(id), title TEXT NOT NULL, body TEXT NOT NULL, state TEXT NOT NULL
+    CHECK (state IN ('queued', 'running', 'asks', 'done', 'failed', 'cancelled')), stage TEXT NOT NULL, start_after REAL NOT NULL,
+    created REAL NOT NULL, started REAL, finished REAL, notices TEXT NOT NULL DEFAULT '[]', data TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS tasks_state ON tasks(project, state);
+CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, task INTEGER NOT NULL REFERENCES tasks(id), stage TEXT NOT NULL,
+    round INTEGER NOT NULL, agent TEXT NOT NULL, model TEXT NOT NULL, state TEXT NOT NULL
+    CHECK (state IN ('running', 'ok', 'changes', 'failed', 'stopped', 'skipped')), started REAL NOT NULL, finished REAL, report TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS runs_task ON runs(task);
+CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects(id),
+    who TEXT NOT NULL CHECK (who IN ('owner', 'controller', 'event')), text TEXT NOT NULL, task INTEGER, at REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS messages_project ON messages(project, id);
+'''
+# hours: local time, a task starts only inside them; per_hour: tasks started in any 60 minutes; hold: seconds
+# between the notice "taking this" and the start, when the owner can still say no.
+DEFAULTS = {'hours': [10, 23], 'per_hour': 1, 'hold': 120, 'checks': '', 'paused': False, 'memory': ''}
+JSON_FIELDS = ('settings', 'data', 'report', 'notices')
+
+
+class Store:
+    def __init__(self, path, clock=time.time):
+        self.path, self.clock = Path(path), clock
+        self.path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        if self.path.is_symlink():
+            raise ValueError('The controllers database must not be a symlink')
+        os.close(os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600))
+        self.path.chmod(0o600)
+        with self.connect() as db:
+            db.executescript(SCHEMA)
+
+    @contextmanager
+    def connect(self):
+        db = sqlite3.connect(self.path, timeout=5)
+        db.row_factory = sqlite3.Row
+        db.execute('PRAGMA foreign_keys=ON')
+        try:
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def rows(self, query, *values):
+        with self.connect() as db:
+            found = [dict(row) for row in db.execute(query, values)]
+        for row in found:
+            row.update({name: json.loads(row[name]) for name in JSON_FIELDS if name in row})
+        return found
+
+    def one(self, table, identity):
+        found = self.rows(f'SELECT * FROM {table} WHERE id=?', identity)
+        if not found:
+            raise ValueError('Запись не найдена')
+        return found[0]
+
+    def add(self, table, **values):
+        values = {name: json.dumps(value, ensure_ascii=False) if name in JSON_FIELDS else value for name, value in values.items()}
+        marks = ','.join('?' * len(values))
+        with self.connect() as db:
+            return db.execute(f"INSERT INTO {table} ({','.join(values)}) VALUES ({marks})", tuple(values.values())).lastrowid
+
+    def update(self, table, identity, **values):
+        values = {name: json.dumps(value, ensure_ascii=False) if name in JSON_FIELDS else value for name, value in values.items()}
+        with self.connect() as db:
+            db.execute(f"UPDATE {table} SET {','.join(f'{name}=?' for name in values)} WHERE id=?", (*values.values(), identity))
+
+    def move(self, task, states, state, **values):
+        """Changes a task's state only from one of `states`: a cancel and the engine never overwrite each other."""
+        marks = ','.join('?' * len(states))
+        names = ''.join(f', {name}=?' for name in values)
+        with self.connect() as db:
+            return db.execute(f'UPDATE tasks SET state=?{names} WHERE id=? AND state IN ({marks})',
+                              (state, *values.values(), task, *states)).rowcount == 1
+
+    def settings(self, project):
+        return {**DEFAULTS, **project['settings']}
+
+    def say(self, project, who, text, task=None):
+        return self.add('messages', project=project, who=who, text=text, task=task, at=self.clock())

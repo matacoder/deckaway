@@ -70,6 +70,7 @@ const test = base.extend({
       localInventory:{supported:false,reason:'nvidia_unavailable',gpus:[],candidates:[]},localActions:[],
       lmstudio:{available:true,profiles:[],discovery:{phase:"idle",results:[]}},lmActions:[],newSessions:[],updates: [], updateError: null, kimiConfig: {configured: false, model: "k3"}, kimiSaves: [],
       telegramConfig:{available:true,configured:false,paired:false,enabled:true},telegramSaves:[],
+      controllers: [], controllerActions: [],
       board: {}, boardRequests: [], quiets: [],
       sessionRequests: [], screenStream: null, streamRequests: [], sessionGate: null, sessionCaptured: false, authExpired: false,
       async open({ active = 'tmux', mode = 'screen', width, height } = {}) {
@@ -237,6 +238,12 @@ const test = base.extend({
           app.streamRequests.push(url.searchParams.get('name'));
           if (app.screenStream === null) return json({ error: 'session not found' }, 404);
           return route.fulfill({ contentType: 'text/event-stream', body: app.screenStream });
+        case '/api/controllers': return json({ projects: app.controllers.map(c => ({ id: c.id, name: c.name, counts: c.tasks.reduce((n, t) => ({ ...n, [t.state]: (n[t.state] || 0) + 1 }), {}) })) });
+        case '/api/controller': return json(app.controllers.find(c => String(c.id) === url.searchParams.get('id')) || { error: 'Запись не найдена' }, app.controllers.length ? 200 : 400);
+        case '/api/controller_log': return json({ id: 1, steps: ['Read: app.js', 'node test.js'], brief: 'You are the engineer.', errors: '' });
+        case '/api/controller_shot': return route.fulfill({ contentType: 'image/png', body: PNG });
+        case '/api/controller_say': case '/api/controller_act': case '/api/controller_project': case '/api/controller_repo':
+          app.controllerActions.push([url.pathname.slice(16), route.request().postDataJSON()]);return json({ ok: true, id: 1 });
         case '/api/board': app.boardRequests.push(url.search);return json({ sessions: app.sessions.map(({ preview, preview_ansi, ...s }) => ({ ...s, ...(app.board[s.name] || {}) })), digests: false });
         default: return route.fulfill({ status: 404, body: 'Not found' });
       }

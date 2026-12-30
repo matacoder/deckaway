@@ -1,0 +1,463 @@
+"""The controller's pipeline with real git and a real database; agents and tmux are scripted."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from integrations import controller_agents as agents  # noqa: E402
+from integrations import controller_places as places, controller_shots as shots  # noqa: E402
+from integrations.controller import Controller, checked  # noqa: E402
+
+NOON = time.mktime((2026, 12, 1, 12, 0, 0, 0, 0, -1))
+WEEK = 7 * 86400
+OK = {'verdict': 'ok', 'summary': 'fine', 'notes': []}
+PLAN = {'summary': 'plan', 'size': 'M', 'ui': True, 'plan': ['a'], 'acceptance': ['b'], 'question': ''}
+
+
+def said(agent, report):
+    text = 'Here it is:\n```json\n' + json.dumps(report) + '\n```'
+    return json.dumps({'claude': {'type': 'result', 'result': text},
+                       'codex': {'type': 'item.completed', 'item': {'type': 'agent_message', 'text': text}},
+                       'antigravity': {'event': 'result', 'result': {'response': text}}}[agent])
+
+
+class ControllerCase(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='agent-deck-test-', dir='/tmp')
+        self.addCleanup(temporary.cleanup)
+        self.root, self.now = Path(temporary.name).resolve(), NOON
+        self.repo = self.root / 'repo'
+        self.git('init', '-q', '-b', 'main', str(self.repo), at=self.root)
+        self.git('config', 'user.name', 'Owner')
+        self.git('config', 'user.email', 'owner@example.test')
+        (self.repo / 'a.txt').write_text('one\n')
+        self.git('add', '-A')
+        self.git('commit', '-q', '-m', 'first')
+        self.answers, self.stages, self.notices, self.killed = {}, [], [], []
+        self.usage, self.samples = {}, '{"/api/list": []}'
+        self.control = Controller(self.root / 'config', self.tmux, lambda: self.usage, 'en', clock=lambda: self.now,
+                                  notify=lambda *notice: self.notices.append(notice))
+        self.control.runs.start = self.run_stage
+        patched = patch.object(agents, 'program', side_effect=lambda agent: f'/bin/{agent}')
+        patched.start()
+        self.addCleanup(patched.stop)
+        sandbox = patch.object(agents, 'sandboxed', return_value=True)
+        self.sandbox = sandbox.start()
+        self.addCleanup(sandbox.stop)
+        def draw(page, folder, program):
+            (folder / 'list-phone.png').write_bytes(shots.PNG + b'mockup')
+            return [folder / 'list-phone.png']
+        for name, fake in (('browser', lambda: '/bin/chrome'), ('draw', draw)):
+            faked = patch.object(shots, name, fake)
+            faked.start()
+            self.addCleanup(faked.stop)
+        self.project = self.control.save_project({'name': 'Demo'})['id']
+        self.place = self.control.add_repo({'project': self.project, 'path': str(self.repo)})['id']
+
+    def git(self, *arguments, at=None):
+        return subprocess.run(['git', '-C', str(at or self.repo), *arguments], input='', capture_output=True, text=True, check=True).stdout
+
+    def tmux(self, *arguments, check=True):
+        if arguments[0] == 'kill-session':
+            self.killed.append(arguments[2])
+        return ''
+
+    def run_stage(self, run, argv, tree, text, folders, given=None):
+        """What a scripted stage leaves: `answers[stage]` is a list of reports, the last one repeats."""
+        row = self.control.store.one('runs', run)
+        folder = self.control.runs.folder(run)
+        folder.mkdir(parents=True)
+        (folder / 'in').write_text(text)
+        self.stages.append((row['stage'], row['agent']))
+        if row['agent'] == 'code':
+            result = subprocess.run(argv, input=text, cwd=tree, capture_output=True, text=True, env={**os.environ, **given})
+            (folder / 'out').write_text(result.stdout + result.stderr)
+            (folder / 'exit').write_text(str(result.returncode))
+            return
+        scripted = self.answers.get(row['stage'], [OK])
+        report = scripted.pop(0) if len(scripted) > 1 else scripted[0]
+        if row['stage'] == 'mockup' and report is not None:
+            (Path(tree) / '.deckaway-mockup').mkdir()
+            (Path(tree) / '.deckaway-mockup/list.html').write_text('<p>hello')
+            (Path(tree) / 'a.txt').write_text('the designer must not')
+        if row['stage'] == 'samples' and report is not None:
+            (Path(tree) / '.deckaway-samples.json').write_text(self.samples)
+        if row['stage'] == 'build' and report is not None:
+            (Path(tree) / 'a.txt').write_text(f'round {row["round"]}\n')
+            shots = Path(tree) / '.deckaway-shots'
+            shots.mkdir()
+            (shots / 'phone.png').write_bytes(b'\x89PNG\r\n\x1a\nx')
+        (folder / 'out').write_text(said(row['agent'], report) if report is not None else 'no answer')
+        (folder / 'exit').write_text('0')
+
+    def task(self, title='Do it'):
+        return self.control.add_task(self.project, self.place, title)
+
+    def turn(self, times=40):
+        for _ in range(times):
+            self.control.tick()
+
+    def state(self, task):
+        return self.control.store.one('tasks', task)
+
+    def names(self):
+        return [stage for stage, _ in self.stages]
+
+
+class PipelineTest(ControllerCase):
+    def test_a_task_passes_every_stage_and_ends_as_a_commit_on_its_own_branch(self):
+        self.answers['architecture'] = [PLAN]
+        self.answers['build'] = [{'summary': 'done', 'commit': 'Say it better\n\nWhy: asked'}]
+        task = self.task()
+        self.now += 121
+        self.turn()
+        self.assertEqual(self.state(task)['state'], 'done')
+        self.assertEqual(self.names(), ['journey', 'architecture', 'arch_review', 'mockup', 'build', 'code_review', 'design_review', 'journey_review', 'commit'])
+        self.assertEqual(self.git('log', '-1', '--format=%s', f'deckaway/task-{task}').strip(), 'Say it better')
+        self.assertEqual(self.git('show', f'deckaway/task-{task}:a.txt'), 'round 1\n')
+        self.assertNotIn('.deckaway-shots', self.git('ls-tree', '-r', '--name-only', f'deckaway/task-{task}'))
+        self.assertEqual((self.repo / 'a.txt').read_text(), 'one\n')
+        self.assertFalse(self.control.runs.tree(task).exists())
+        self.assertEqual([shot['kind'] for shot in self.control.payload(self.project)['tasks'][0]['shots']], ['mockup', 'after'])
+        self.assertEqual(self.control.shot(task, 0), shots.PNG + b'mockup')
+
+    def test_a_reviewer_is_never_the_author(self):
+        self.answers['architecture'] = [PLAN]
+        self.task()
+        self.now += 121
+        self.turn()
+        by = dict(self.stages)
+        self.assertNotEqual(by['architecture'], by['arch_review'])
+        for review in ('code_review', 'design_review', 'journey_review'):
+            self.assertNotEqual(by['build'], by[review])
+
+    def test_a_small_task_without_a_screen_skips_the_plan_and_design_reviews(self):
+        self.answers['architecture'] = [{**PLAN, 'size': 'S', 'ui': False}]
+        self.task()
+        self.now += 121
+        self.turn()
+        self.assertNotIn('arch_review', self.names())
+        self.assertNotIn('design_review', self.names())
+        self.assertIn('journey_review', self.names())
+
+    def test_a_review_sends_the_work_back_with_its_notes_and_after_three_rounds_asks(self):
+        self.answers['architecture'] = [PLAN]
+        self.answers['design_review'] = [{'verdict': 'changes', 'summary': 'gaps', 'notes': ['Card gap 7px, make it 12px']}]
+        task = self.task()
+        self.now += 121
+        self.turn()
+        self.assertEqual(self.names().count('build'), 3)
+        self.assertEqual(self.state(task)['state'], 'asks')
+        second = self.control.store.rows("SELECT * FROM runs WHERE stage='build' AND round=2")[0]
+        self.assertIn('Card gap 7px', self.control.log(second['id'])['brief'])
+        self.answers['design_review'] = [OK]
+        self.control.act({'id': task, 'do': 'answer', 'text': 'yes'})
+        self.turn()
+        self.assertEqual(self.state(task)['state'], 'done')
+
+    def test_failed_checks_go_back_to_the_builder(self):
+        self.answers['architecture'] = [PLAN]
+        self.control.save_project({'id': self.project, 'settings': {'checks': "mkdir -p .deckaway-shots; printf '\\211PNG\\r\\n\\032\\n' > .deckaway-shots/wide.png; grep -q 'round 2' a.txt"}})
+        task = self.task()
+        self.now += 121
+        self.turn()
+        self.assertEqual(self.state(task)['state'], 'done')
+        self.assertEqual([Path(path).name for path in self.state(task)['data']['shots']['after']], ['wide.png'])
+        self.assertEqual((self.names().count('checks'), self.names().count('build')), (2, 2))
+
+    def test_codex_is_left_out_where_its_sandbox_cannot_start(self):
+        self.sandbox.return_value = False
+        self.answers['architecture'] = [PLAN]
+        task = self.task()
+        self.now += 121
+        self.turn()
+        self.assertEqual(self.state(task)['state'], 'done')
+        self.assertNotIn('codex', dict(self.stages).values())
+        self.assertEqual(self.control.payload(self.project)['workers'], ['claude', 'antigravity'])
+
+    def test_an_agent_without_a_usable_answer_hands_the_stage_to_another_vendor(self):
+        self.answers['journey'] = [None, OK]
+        self.task()
+        self.now += 121
+        self.turn(3)
+        tried = [agent for stage, agent in self.stages if stage == 'journey']
+        self.assertEqual(len(set(tried)), 2)
+
+    def test_an_architect_s_question_waits_for_the_owner_and_the_answer_reaches_the_plan(self):
+        self.answers['architecture'] = [{**PLAN, 'question': 'Which club?'}, PLAN]
+        task = self.task()
+        self.now += 121
+        self.turn()
+        self.assertEqual((self.state(task)['state'], self.state(task)['data']['question']), ('asks', 'Which club?'))
+        self.control.act({'id': task, 'do': 'answer', 'text': 'The first one'})
+        self.turn()
+        self.assertEqual(self.state(task)['state'], 'done')
+        last = self.control.store.rows("SELECT * FROM runs WHERE stage='architecture' ORDER BY id DESC")[0]
+        self.assertIn('The first one', self.control.log(last['id'])['brief'])
+
+
+class PushTest(ControllerCase):
+    def test_git_refuses_a_push_from_an_agent_s_stage_but_not_from_the_program(self):
+        remote = self.root / 'remote.git'
+        self.git('init', '-q', '--bare', str(remote), at=self.root)
+        self.git('remote', 'add', 'origin', str(remote))
+        push = ['git', '-C', str(self.repo), 'push', '-q', 'origin', 'main']
+        self.assertNotEqual(subprocess.run(push, capture_output=True, env={**os.environ, **agents.NO_PUSH}).returncode, 0)
+        self.assertEqual(self.git('branch', at=remote), '')
+        self.assertEqual(subprocess.run(push, capture_output=True).returncode, 0)
+
+    def test_only_agents_stages_carry_the_refusal(self):
+        given = {}
+        run = self.control.runs.start
+        self.control.runs.start = lambda *arguments: (given.update({self.control.store.one('runs', arguments[0])['stage']: arguments[5]}), run(*arguments))
+        self.task()
+        self.now += 121
+        self.turn()
+        self.assertIn('GIT_CONFIG_COUNT', given['build'])
+        self.assertNotIn('GIT_CONFIG_COUNT', given['commit'])
+
+
+class PoolTest(ControllerCase):
+    """A project with fixed trees, its own screenshot command and a tracker, like the pilot."""
+    SHOW = "mkdir -p $DECKAWAY_SHOTS; printf '\\211PNG\\r\\n\\032\\n%s' \"$DECKAWAY_PAGES $(cat a.txt $DECKAWAY_SAMPLES)\" > $DECKAWAY_SHOTS/page.png"
+
+    def setUp(self):
+        super().setUp()
+        self.trees = [self.repo / '.trees' / name for name in ('w1', 'w2')]
+        (self.repo / '.git/info/exclude').write_text('.trees\n')
+        for tree in self.trees:
+            self.git('worktree', 'add', '-q', '-b', tree.name, str(tree))
+        self.git('commit', '-q', '--allow-empty', '-m', 'newer')
+        self.settle(trees=['.trees/w1', '.trees/w2'], base='main')
+        self.answers['architecture'] = [{**PLAN, 'pages': ['/list?tab=1', 'bad; rm']}]
+
+    def settle(self, **settings):
+        self.control.add_repo({'id': self.place, 'settings': settings})
+
+    def clean(self, tree):
+        return self.git('status', '--porcelain', at=tree) == '' and self.git('rev-list', '--count', 'main..HEAD', at=tree).strip() == '0'
+
+    def begin(self, **more):
+        task = self.control.add_task(self.project, self.place, 'Do "it"', **more)
+        self.now += 121
+        return task
+
+    def test_a_fixed_tree_is_brought_up_to_date_used_and_given_back(self):
+        self.settle(show=self.SHOW, card="echo \"#77 $DECKAWAY_TITLE\"; echo 'the card says'", note='echo "$DECKAWAY_CARD $DECKAWAY_BRANCH" > noted')
+        task = self.begin()
+        self.turn()
+        self.assertEqual(self.state(task)['state'], 'done')
+        self.assertEqual(self.names(), ['card', 'journey', 'architecture', 'arch_review', 'samples', 'before', 'mockup', 'build', 'code_review', 'show', 'design_review', 'journey_review', 'commit'])
+        self.assertEqual(self.state(task)['data']['tree'], str(self.trees[0]))
+        self.assertTrue(self.clean(self.trees[0]))
+        self.assertEqual(self.git('log', '--format=%s', '-2', f'deckaway/task-{task}').split('\n')[1], 'newer')
+        self.assertFalse(self.control.runs.tree(task).exists())
+        self.assertIn(b'/list?tab=1 one', self.control.shot(task, 0))
+        self.assertIn(b'/list?tab=1 round 1', self.control.shot(task, 2))
+        design = self.control.store.rows("SELECT id FROM runs WHERE stage='design_review'")[0]['id']
+        for word in ('the card says', 'sample data for the pictures', 'the screen before: ', 'the mockup, picture: ', 'the result: '):
+            self.assertIn(word, self.control.log(design)['brief'])
+        time.sleep(0.2)
+        self.assertEqual((self.repo / 'noted').read_text(), f'77 deckaway/task-{task}\n')
+
+    def test_a_tree_someone_uses_is_not_taken_and_the_task_waits(self):
+        (self.trees[0] / 'mine.txt').write_text('unsaved')
+        self.control.runs.terminals = lambda: [str(self.trees[1] / 'deep')]
+        task = self.begin()
+        self.turn(3)
+        self.assertEqual((self.state(task)['state'], self.control.payload(self.project)['waits']), ('queued', 'trees'))
+        self.control.runs.terminals = lambda: []
+        self.now += 61
+        self.turn(1)
+        self.assertEqual(self.state(task)['data']['tree'], str(self.trees[1]))
+        self.assertEqual((self.trees[0] / 'mine.txt').read_text(), 'unsaved')
+
+    def test_a_cancelled_task_leaves_the_tree_clean_and_its_work_reachable(self):
+        task = self.begin()
+        while 'code_review' not in self.names():
+            self.control.tick()
+        self.control.act({'id': task, 'do': 'stop'})
+        self.assertTrue(self.clean(self.trees[0]))
+        self.assertEqual(self.git('show', f'refs/deckaway/parked/{task}:a.txt'), 'round 1\n')
+
+    def test_a_result_without_pictures_does_not_pass_silently(self):
+        self.settle(show='echo no stand; exit 1')
+        task = self.begin()
+        self.turn()
+        self.assertEqual((self.state(task)['state'], self.names().count('show')), ('asks', 3))
+        self.assertIn('no pictures', self.state(task)['data']['question'].replace('ни одного снимка', 'no pictures'))
+
+    def test_a_refused_commit_message_goes_back_without_the_reviews_again(self):
+        self.settle(commit="git add -A; read line; case \"$line\" in ok*) git commit -q -m \"$line\";; *) echo 'no QA block'; exit 1;; esac")
+        same = {'summary': 'done', 'commit': 'wrong'}
+        self.answers['build'] = [same, {**same, 'commit': 'ok now'}]
+        with patch.object(places, 'change', side_effect=lambda tree, base: ('diff', '1 file', 'same')):
+            task = self.begin()
+            self.turn()
+        self.assertEqual(self.state(task)['state'], 'done')
+        self.assertEqual((self.names().count('build'), self.names().count('code_review'), self.names().count('commit')), (2, 1, 2))
+
+    def test_a_command_that_blames_the_computer_asks_the_owner_and_goes_on_from_there(self):
+        self.settle(commit='test -e ../ready || { echo "no database here"; exit 78; }; git add -A && git commit -q -F -')
+        task = self.begin()
+        self.turn()
+        self.assertEqual((self.state(task)['data']['question'], self.names().count('build')), ('no database here', 1))
+        (self.trees[0].parent / 'ready').write_text('')
+        self.control.act({'id': task, 'do': 'answer', 'text': 'ready'})
+        self.turn()
+        self.assertEqual((self.state(task)['state'], self.names().count('build')), ('done', 1))
+
+    def test_a_rollout_happens_only_on_the_owner_s_word_and_from_the_task_s_branch(self):
+        self.settle(ship='git log -1 --format=%s > ../shipped; test -e ../open')
+        self.answers['build'] = [{'summary': 'done', 'commit': 'The work'}]
+        task = self.begin()
+        self.turn()
+        self.assertEqual((self.state(task)['state'], 'ship' in self.names()), ('done', False))
+        self.control.act({'id': task, 'do': 'ship'})
+        self.turn(3)
+        self.assertEqual(self.state(task)['state'], 'asks')
+        self.assertEqual((self.trees[0].parent / 'shipped').read_text(), 'The work\n')
+        (self.trees[0].parent / 'open').write_text('')
+        self.control.act({'id': task, 'do': 'answer', 'text': 'again'})
+        self.turn(3)
+        self.assertEqual((self.state(task)['state'], self.state(task)['data']['shipped'], self.clean(self.trees[0])), ('done', True, True))
+        with self.assertRaises(ValueError):
+            self.control.act({'id': task, 'do': 'ship'})
+
+    def test_the_owner_s_wish_starts_beside_a_running_task_and_a_queued_one_waits(self):
+        first = self.begin()
+        self.control.tick()
+        queued = self.control.add_task(self.project, self.place, 'later')
+        wish = self.control.add_task(self.project, self.place, 'at once', now=True)
+        self.control.tick()
+        self.assertEqual([self.state(task)['state'] for task in (first, queued, wish)], ['running', 'queued', 'running'])
+        self.assertNotEqual(self.state(first)['data']['tree'], self.state(wish)['data']['tree'])
+
+    def test_the_number_the_owner_named_reaches_the_tracker_command(self):
+        self.settle(card='echo "card $DECKAWAY_CARD"')
+        task = self.begin(card='17')
+        self.turn(2)
+        self.assertEqual(self.state(task)['data']['card'], 'card 17')
+
+    def test_data_that_breaks_the_page_is_made_again_once_with_what_went_wrong(self):
+        self.settle(show=self.SHOW + '; echo "price is undefined"; exit 1')
+        self.begin()
+        self.turn(14)
+        self.assertEqual((self.names().count('samples'), self.names().count('before'), self.names().count('mockup')), (2, 2, 1))
+        again = self.control.store.rows("SELECT id FROM runs WHERE stage='samples' ORDER BY id DESC")[0]['id']
+        self.assertIn('price is undefined', self.control.log(again)['brief'])
+
+    def test_sample_data_that_is_no_json_is_asked_from_another_agent(self):
+        self.settle(show=self.SHOW)
+        self.samples = '{"api": '
+        self.begin()
+        self.turn(12)
+        tried = [agent for stage, agent in self.stages if stage == 'samples']
+        self.assertEqual(tried, ['claude', 'codex', 'claude'])
+        self.assertEqual(self.control.store.one('tasks', 1)['state'], 'asks')
+
+    def test_an_agent_that_only_reads_is_never_given_a_writing_stage(self):
+        for stage in agents.WRITES:
+            self.assertIsNone(agents.pick(stage, {}, ('antigravity',)))
+
+    def test_repository_settings_are_checked(self):
+        for wrong in ({'trees': 'w1'}, {'trees': ['']}, {'base': '--upload-pack=x'}, {'show': 1}):
+            with self.assertRaises(ValueError):
+                places.checked(wrong)
+
+
+class StartTest(ControllerCase):
+    def test_the_owner_hears_first_and_can_refuse_before_the_start(self):
+        task = self.task()
+        self.turn(2)
+        self.assertEqual(self.state(task)['state'], 'queued')
+        time.sleep(0.05)
+        self.assertEqual(self.notices[0][1:], (task, True, []))
+        self.control.act({'id': task, 'do': 'stop'})
+        self.now += 500
+        self.turn(2)
+        self.assertEqual(self.stages, [])
+
+    def test_one_task_an_hour_only_in_working_hours_unless_the_owner_says_now(self):
+        first, second = self.task('one'), self.task('two')
+        self.now += 121
+        self.turn()
+        self.assertEqual((self.state(first)['state'], self.state(second)['state']), ('done', 'queued'))
+        self.assertEqual(self.control.payload(self.project)['waits'], 'pace')
+        self.now += 11.5 * 3600
+        self.turn()
+        self.assertEqual((self.control.payload(self.project)['waits'], self.state(second)['state']), ('hours', 'queued'))
+        self.control.act({'id': second, 'do': 'go'})
+        self.turn()
+        self.assertEqual(self.state(second)['state'], 'done')
+
+    def test_a_stop_in_the_middle_ends_the_run_and_nothing_follows(self):
+        task = self.task()
+        self.now += 121
+        self.control.tick()
+        run = self.state(task)['data']['run']
+        self.control.act({'id': task, 'do': 'stop'})
+        self.turn(3)
+        self.assertIn(f'=ctl-{run}', self.killed)
+        self.assertEqual((self.state(task)['state'], self.control.store.one('runs', run)['state']), ('cancelled', 'stopped'))
+        self.assertEqual(self.names(), ['journey'])
+
+    def test_a_telegram_button_counts_only_under_its_own_message(self):
+        task = self.task()
+        self.control.noticed(task, 77)
+        self.control.noticed(task, 79)
+        with self.assertRaises(ValueError):
+            self.control.refuse(task, 78)
+        self.control.refuse(task, 77)
+        self.assertEqual(self.state(task)['state'], 'cancelled')
+
+    def test_settings_are_checked(self):
+        for wrong in ({'hours': [23, 10]}, {'per_hour': 0}, {'hold': True}, {'checks': "npm test 'x"}):
+            with self.assertRaises(ValueError):
+                checked(wrong)
+
+    def test_the_conversation_makes_tasks_and_survives_an_unknown_repository(self):
+        self.control.quick = lambda prompt, states: {'reply': 'On it', 'tasks': [{'title': 'Fix it', 'body': 'b', 'repo': 'nowhere'}]}
+        project = self.control.store.one('projects', self.project)
+        self.control.store.say(self.project, 'owner', 'fix it')
+        self.control.think(project)
+        page = self.control.payload(self.project)
+        self.assertEqual([task['title'] for task in page['tasks']], ['Fix it'])
+        self.assertEqual([m['who'] for m in page['messages']][:2], ['owner', 'controller'])
+
+
+class ChoiceTest(unittest.TestCase):
+    def window(self, label, percent, secs=WEEK, left=WEEK / 2):
+        return {'label': label, 'percent': percent, 'secs': secs, 'resets_at': NOON + left}
+
+    def test_a_spent_agent_is_not_chosen_and_five_hours_count(self):
+        usage = {'claude': {'windows': [self.window('week', 10)], 'short': [self.window('5 ч', 99, 5 * 3600, 3600)]},
+                 'codex': {'windows': [self.window('week', 95)]}}
+        states = agents.standing(usage, NOON)
+        self.assertEqual((states['claude'], states['codex']), ('blocked', 'over_pace'))
+        self.assertEqual(agents.pick('code_review', states, ('claude', 'codex')), 'codex')
+        self.assertIsNone(agents.pick('build', {'claude': 'blocked'}, ('claude',)))
+
+    def test_antigravity_s_other_models_do_not_block_gemini(self):
+        usage = {'antigravity': {'windows': [self.window('Gemini · неделя', 10), self.window('Claude и GPT · неделя', 100)]}}
+        self.assertEqual(agents.standing(usage, NOON)['antigravity'], 'plenty')
+
+    def test_only_the_builder_may_write(self):
+        with patch.object(agents, 'program', return_value='/bin/x'):
+            for agent, sign in (('claude', 'acceptEdits'), ('codex', 'workspace-write'), ('antigravity', 'accept-edits')):
+                self.assertIn(sign, agents.command(agent, 'build', 'm', '/t'))
+                self.assertNotIn(sign, agents.command(agent, 'code_review', 'm', '/t'))
+
+    def test_the_report_is_the_last_object_of_an_answer(self):
+        self.assertEqual(agents.report('see {x} {"a": 1} and\n```json\n{"b": {"c": 2}}\n```'), {'b': {'c': 2}})
+        self.assertIsNone(agents.report('nothing'))
+
+
+if __name__ == '__main__':
+    unittest.main()

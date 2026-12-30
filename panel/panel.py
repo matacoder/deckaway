@@ -1660,6 +1660,34 @@ def decisions_service():
         return _decisions
 
 
+_controller = None
+_controller_lock = threading.Lock()
+
+
+def controller_service():
+    global _controller
+    with _controller_lock:
+        if _controller is None:
+            from integrations.controller import Controller
+            _controller = Controller(os.path.expanduser('~/.config/cc-panel'), tmux, usage, DEFAULT_LANGUAGE, tr=tray_text, notify=controller_notice)
+        return _controller
+
+
+def controller_notice(text, task, can_stop, pictures=()):
+    """A controller's news: Telegram, where a task can be refused with one tap, else a notification."""
+    try:
+        message = telegram_service().controller(text, task, can_stop, pictures)
+        if message is not None:
+            return controller_service().noticed(task, message) if can_stop else None
+    except (OSError, ValueError, RuntimeError) as error:
+        print(f'Controller notice: {type(error).__name__}', flush=True)
+    title, _, body = text.partition('\n')
+    try:
+        push_service().deliver({'title': title[:200], 'body': [(body[:400],)] if body else [], 'tag': f'controller-{task}'})
+    except (OSError, ValueError, RuntimeError) as error:
+        print(f'Controller notification: {type(error).__name__}', flush=True)
+
+
 def decision_counts():
     """Waiting decisions per session name, only for the very session that filed them."""
     try:
@@ -3166,6 +3194,7 @@ def telegram_service():
             telegram_integration.decisions = DecisionRelay(telegram_integration, every_decision, answer_decision,
                                                            lambda deck: next((d.get('name', '') for d in gateway.connected()
                                                                               if d['id'] == deck), '') if deck else '')
+            telegram_integration.refuse = lambda task, message: controller_service().refuse(task, message)
         return telegram_integration
 
 
@@ -4127,6 +4156,10 @@ ACTIONS.update(file_save=action_file_save, file_mkdir=action_file_mkdir, open_fo
                decisions_dismiss=lambda d: decisions_service().dismiss(d.get('id')),
                decisions_send=send_decisions,
                vault_set=lambda d: vault_service().set(d.get('name'), d.get('value')),
+               controller_project=lambda d: controller_service().save_project(d),
+               controller_repo=lambda d: controller_service().add_repo(d),
+               controller_say=lambda d: controller_service().say(d),
+               controller_act=lambda d: controller_service().act(d),
                vault_remove=lambda d: vault_service().remove(d.get('name')),
                vault_take=vault_take, vault_fill=vault_fill, vault_grant=vault_grant, vault_copy=vault_copy,
                skill_take=skill_take, skill_put=skill_put,
@@ -4774,6 +4807,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"names": vault_service().names()})
             except (ValueError, OSError):
                 return self.send_json(400, {"error": "Не удалось прочитать секреты"})
+        if parsed.path in ("/api/controllers", "/api/controller", "/api/controller_log", "/api/controller_shot"):
+            return self.controller_request(parsed.path, parse_qs(parsed.query))
         if parsed.path == "/api/decisions":
             try:
                 return self.send_json(200, decisions_payload(parse_qs(parsed.query).get("name", [""])[0]))
@@ -5138,6 +5173,28 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError,OSError,RuntimeError) as error:
             self.close_connection = True
             return self.send_json(502, {'error':str(error) if isinstance(error,ValueError) else 'Remote DeckAway is unavailable'})
+
+    def controller_request(self, route, query):
+        service = controller_service()
+        try:
+            if route == "/api/controllers":
+                return self.send_json(200, service.overview())
+            identity = int(query.get("id", [""])[0])
+            if route == "/api/controller":
+                return self.send_json(200, service.payload(identity))
+            if route == "/api/controller_log":
+                return self.send_json(200, service.log(identity))
+            data = service.shot(identity, int(query.get("n", ["0"])[0]))
+        except ValueError as error:
+            return self.send_json(400, {"error": "Запись не найдена" if str(error).startswith("invalid literal") else str(error)})
+        except (OSError, sqlite3.Error) as error:
+            return self.send_json(500, {"error": f"Не удалось прочитать контроллер: {type(error).__name__}"})
+        self.send_response(200)
+        for name, value in (("Content-Type", "image/png"), ("Content-Length", str(len(data))), ("Cache-Control", "private, max-age=3600"),
+                            ("X-Content-Type-Options", "nosniff"), ("Content-Security-Policy", "sandbox")):
+            self.send_header(name, value)
+        self.end_headers()
+        self.wfile.write(data)
 
     def page_request(self, route, query):
         """page_link: the page asks its gateway; page_place and page_file: the gateway asks the file's computer."""
@@ -5754,6 +5811,7 @@ def main(on_ready=None):
                           ('Scheduled prompts', schedule_service),
                           ('Agent upkeep', upkeep_service),
                           ('Token count', spend_service),
+                          ('Controllers', controller_service),
                           ('Containers', containers_service)):    # Sockets and Docker contexts.
         try:
             service().start()
