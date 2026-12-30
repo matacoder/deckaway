@@ -3,6 +3,8 @@
 set -euo pipefail
 . .deckaway/python.sh
 [ -d node_modules/@playwright/test ] || npm ci --silent --no-audit --no-fund >/dev/null 2>&1 || { echo "npm ci failed"; exit 78; }
+. .deckaway/browser.sh
+ready_browser
 python3 scripts/build-panel.py >/dev/null
 page=$(mktemp)
 trap 'rm -f "$page"' EXIT

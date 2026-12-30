@@ -9,7 +9,7 @@ import subprocess
 
 from .controller_runs import git
 
-EMPTY = {'trees': [], 'base': '', 'show': '', 'card': '', 'note': '', 'commit': '', 'ship': '', 'setup': '', 'checks': ''}
+EMPTY = {'trees': [], 'base': '', 'show': '', 'card': '', 'note': '', 'commit': '', 'ship': '', 'setup': '', 'checks': '', 'auto': ''}
 COMMIT = 'git add -A && git commit -q -F -'
 
 
@@ -72,6 +72,18 @@ def reopen(repo, own, branch, taken, terminals):
     if place := take(repo, own, branch, taken, terminals):
         git(place[0], 'reset', '-q', '--hard', branch)
     return place
+
+
+def refit(repo, tree, task):
+    """The task's work laid over the branch as it is now -> (the new start, files with conflict marks). Nothing is committed."""
+    tree, base, path = Path(tree), repo['settings']['base'], repo['path']
+    if base:
+        fetch(path, base)
+    work, new = git(tree, 'rev-parse', 'HEAD').strip(), git(path, 'rev-parse', '--verify', f"{base or 'HEAD'}^{{commit}}").strip()
+    git(tree, 'update-ref', f'refs/deckaway/parked/{task}', work)
+    git(tree, 'reset', '-q', '--hard', new)
+    git(tree, 'merge', '-q', '--squash', work, check=False, timeout=300)  # Its exit code only says that there are conflicts.
+    return new, git(tree, 'diff', '--name-only', '--diff-filter=U').split('\n')[:-1]
 
 
 def give_back(repo, tree, base, branch):

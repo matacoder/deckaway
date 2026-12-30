@@ -287,6 +287,9 @@ class PrepareTest(ControllerCase):
         self.turn(10)
         self.assertEqual(self.state(wish)['state'], 'queued')
         self.assertTrue(next(row for row in self.control.payload(project)['tasks'] if row['id'] == wish)['held'])
+        listed = next(row for row in self.control.overview()['projects'] if row['id'] == project)['now']
+        self.assertEqual((listed['title'], listed['stage']), ('Подготовка: Site', 'setup'))
+        self.assertTrue(listed['question'])
 
     def test_a_repository_beside_an_unready_one_goes_on(self):
         project, _ = self.ready(checks='exit 1')
@@ -335,7 +338,7 @@ class PrepareTest(ControllerCase):
 
     def test_deckaway_describes_itself(self):
         texts, settings = prepare.described((Path(__file__).resolve().parents[2] / '.deckaway/project.json').read_text())
-        self.assertEqual({name for name, value in settings.items() if value}, {'setup', 'show', 'ship', 'checks'})  # The words about it are no command.
+        self.assertEqual({name for name, value in settings.items() if value}, {'setup', 'show', 'ship', 'checks', 'auto'})  # The words about it are no command.
         self.assertTrue(texts['about'])
         for command in (settings['checks'], settings['setup'], settings['show'], settings['ship']):
             self.assertTrue((Path(__file__).resolve().parents[2] / command.split()[1]).is_file())
@@ -425,7 +428,8 @@ class PoolTest(ControllerCase):
         self.settle(commit='test -e ../ready || { echo "no database here"; exit 78; }; git add -A && git commit -q -F -')
         task = self.begin()
         self.turn()
-        self.assertEqual((self.state(task)['data']['question'], self.names().count('build')), ('no database here', 1))
+        self.assertTrue(self.state(task)['data']['question'].endswith(':\nno database here'))
+        self.assertEqual(self.names().count('build'), 1)
         (self.trees[0].parent / 'ready').write_text('')
         self.control.act({'id': task, 'do': 'answer', 'text': 'ready'})
         self.turn()
@@ -447,6 +451,32 @@ class PoolTest(ControllerCase):
         self.assertEqual((self.state(task)['state'], self.state(task)['data']['shipped'], self.clean(self.trees[0])), ('done', True, True))
         with self.assertRaises(ValueError):
             self.control.act({'id': task, 'do': 'ship'})
+
+    def test_a_rollout_by_itself_follows_the_commit(self):
+        self.settle(ship='git log -1 --format=%s > ../shipped', auto='yes')
+        self.answers['build'] = [{'summary': 'done', 'commit': 'The work'}]
+        task = self.begin()
+        self.turn()
+        self.assertEqual((self.state(task)['state'], self.state(task)['data']['shipped'], self.names()[-2:]), ('done', True, ['commit', 'ship']))
+        self.assertEqual((self.trees[0].parent / 'shipped').read_text(), 'The work\n')
+        self.assertTrue(self.clean(self.trees[0]))
+
+    def test_work_that_no_longer_fits_the_branch_is_fitted_and_checked_again_before_the_rollout(self):
+        self.settle(ship='git merge-base --is-ancestor main HEAD || exit 75; git show HEAD:a.txt > ../shipped', auto='yes', checks='! grep "<<<<" a.txt')
+        self.answers['build'] = [{'summary': 'done', 'commit': 'The work'}]
+        task = self.begin()
+        for _ in range(40):
+            self.control.tick()
+            if self.names()[-1:] == ['commit'] and 'main two' not in (self.repo / 'a.txt').read_text():
+                (self.repo / 'a.txt').write_text('main two\n')
+                self.git('commit', '-q', '-am', 'Meanwhile')
+        self.assertEqual((self.state(task)['state'], self.state(task)['data']['refits']), ('done', 1))
+        again = self.names()[self.names().index('ship') + 1:]
+        self.assertEqual((again[:3], again[-2:]), (['build', 'checks', 'code_review'], ['commit', 'ship']))
+        builds = [row['id'] for row in self.control.store.rows("SELECT id FROM runs WHERE stage='build' ORDER BY id")]
+        self.assertIn('a.txt', self.control.runs.text(builds[-1], 'in').split('conflict marks')[-1])
+        self.assertEqual((self.trees[0].parent / 'shipped').read_text(), 'round 1\n')
+        self.assertTrue(self.git('rev-parse', f'refs/deckaway/parked/{task}').strip())
 
     def test_the_owner_s_wish_starts_beside_a_running_task_and_a_queued_one_waits(self):
         first = self.begin()

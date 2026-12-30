@@ -95,6 +95,8 @@ test('network switches stay disabled until the saved state has arrived',async({a
 
 for(const width of [320,1280])test(`folder search keeps its viewport for one, zero and all matches at ${width}px`,async({app,page})=>{
  await app.open({width});await page.evaluate(()=>openNew());await expect(page.locator('#n_folders_list .repo')).toHaveCount(3);
+ // The field may lie under the fold of a small phone: reaching it scrolls the dialog once, before the measuring.
+ await page.locator('#n_folders_q').click();await page.waitForTimeout(300);
  const before=await page.locator('#n_folders_list').boundingBox(),advanced=await page.locator('#n_adv').boundingBox();
  for(const [query,count] of [['pad',1],['no-such-folder',0],['',3]]){
   await page.locator('#n_folders_q').fill(query);await expect(page.locator('#n_folders_list .repo')).toHaveCount(count);

@@ -3,7 +3,7 @@
 (card) -> journey -> architecture -> (architecture review) -> (sample data -> the screen as it is -> mockup) -> build -> checks ->
 code review -> (screenshots of the result -> design review) -> journey review -> commit on the task's own branch.
 This is a program: clocks, limits, order, permissions and retries are here, and a model is asked only for judgment
-(`controller_briefs.py`), so any vendor can take the next stage. Nothing is pushed or deployed. `features/controller.md`.
+(`controller_briefs.py`), so any vendor can take the next stage. Only the repository's own `ship` command publishes: on the owner's word, or by itself where they set `auto`. `features/controller.md`.
 """
 import os
 from pathlib import Path
@@ -26,6 +26,8 @@ SEEING = ('samples', 'mockup', 'build', 'design_review', 'journey_review')  # St
 COMMANDS = ('card', 'before', 'checks', 'show', 'commit', 'ship')
 AT_ONCE = 2  # What the owner asks for does not wait for a task already running.
 OWNER = 78  # EX_CONFIG from a project's own command: the computer is at fault, not the work; the owner decides.
+REFIT = 75  # EX_TEMPFAIL from the rollout: the branch has moved on and the work no longer fits it.
+REFITS = 3
 CROWDED = 60  # Seconds before a busy pool of trees is looked at again.
 OPEN = ('queued', 'running', 'asks')
 
@@ -105,6 +107,8 @@ class Controller(View, Prepare):
     def launch(self, project, task):
         stage, data = task['stage'], task['data']
         settings, repo, tree = self.store.settings(project), self.store.one('repos', task['repo']), data.get('tree')
+        if stage == 'ship' and self.shipping(task):
+            return None  # One rollout of a repository at a time: the next look tries again.
         if stage in STEPS:
             line, tree = self.prepare_step(project, task)
             if not line:
@@ -168,9 +172,10 @@ class Controller(View, Prepare):
         if code == OWNER and stage in ('checks', 'show', 'commit'):
             words = (output + self.runs.text(run['id'], 'err')).strip()[-1000:]
             self.store.update('runs', run['id'], state='failed', finished=self.clock(), report={'summary': (words.splitlines() or [''])[-1][:300]})
-            return self.ask(task, words or self.tr('Команда проекта не может работать на этом компьютере'))
+            why = self.tr('Команда проекта не может работать на этом компьютере')
+            return self.ask(task, f'{why}:\n{words}' if words else why)
         if stage == 'ship':
-            return self.shipped(task, run, code, output)
+            return self.shipped(project, task, run, code, output)
         if stage in ('card', 'before', 'show'):
             return self.shown(project, task, run, code, output)
         if stage in COMMANDS:
@@ -261,7 +266,7 @@ class Controller(View, Prepare):
             self.own_shots(task)  # The project's checks may have made screenshots.
         if state == 'changes' and stage in ('checks', 'show', 'commit', *REVIEWS):
             return self.back(project, task, report)
-        return self.enter(project, task, following(stage, data)) if stage != 'commit' else self.done(task)
+        return self.enter(project, task, following(stage, data)) if stage != 'commit' else self.committed(project, task)
 
     def own_shots(self, task):
         data = task['data']
@@ -292,6 +297,17 @@ class Controller(View, Prepare):
         self.store.update('tasks', task['id'], stage=stage, data=task['data'])
         return self.launch(project, {**task, 'stage': stage})
 
+    def committed(self, project, task):
+        repo = self.store.one('repos', task['repo'])
+        if not (repo['settings'].get('auto') and repo['settings'].get('ship')):
+            return self.done(task)
+        self.hear(repo, task)
+        return self.enter(project, task, 'ship')
+
+    def hear(self, repo, task):
+        if repo['settings']['note']:
+            threading.Thread(target=self.note, args=(repo, task), daemon=True).start()
+
     def done(self, task):
         repo, data = self.store.one('repos', task['repo']), task['data']
         places.give_back(repo, data['tree'], data['base'], branch(task['id']))
@@ -301,11 +317,14 @@ class Controller(View, Prepare):
             if data.get('ui') and not pictures.get('after'):
                 lines.append(self.tr('Снимков результата нет'))
             self.tell(task, '\n'.join(line for line in lines if line), pictures=[*pictures.get('before', []), *pictures.get('after', [])])
-            if repo['settings']['note']:
-                threading.Thread(target=self.note, args=(repo, task), daemon=True).start()
+            self.hear(repo, task)
+
+    def shipping(self, task):
+        rows = self.store.rows("SELECT id, data FROM tasks WHERE repo=? AND state='running' AND stage='ship' AND id<>?", task['repo'], task['id'])
+        return any(row['data'].get('run') for row in rows)
 
     def ship(self, task):
-        """The rollout: only on the owner's word, by the project's own command, from the task's branch."""
+        """The rollout: the owner's word, the project's own command, the task's branch."""
         repo = self.store.one('repos', task['repo'])
         if not repo['settings'].get('ship') or task['data'].get('shipped') or task['data'].get('prepare'):
             raise ValueError('Состояние задачи уже изменилось')
@@ -315,17 +334,29 @@ class Controller(View, Prepare):
         if self.store.move(task['id'], ('done',), 'running', stage='ship'):
             self.store.update('tasks', task['id'], data={**task['data'], 'tree': str(place[0]), 'base': place[1], 'run': None, 'fails': 0})
 
-    def shipped(self, task, run, code, output):
+    def refit(self, project, task):
+        """Others' work reached the branch first: an agent settles the conflicts, and every check looks at it again."""
+        repo, data = self.store.one('repos', task['repo']), {**task['data'], 'run': None}
+        data['refits'] = data.get('refits', 0) + 1
+        data['base'], conflicts = places.refit(repo, data['tree'], task['id'])
+        data['notes'] = [briefs.REFIT_NOTE + '\n'.join(conflicts)] if conflicts else []
+        self.store.say(task['project'], 'event', self.tr('Основная ветка изменилась, подгоняю под неё: {0}').replace('{0}', task['title']), task['id'])
+        return self.enter(project, {**task, 'data': data}, 'build' if conflicts else 'checks')
+
+    def shipped(self, project, task, run, code, output):
         tail = (output + '\n' + self.runs.text(run['id'], 'err')).strip()[-3000:]
         self.store.update('runs', run['id'], state='ok' if code == 0 else 'failed', finished=self.clock(),
                           report={'summary': (tail.splitlines() or [''])[-1][:300], 'notes': [tail] if code else []})
+        if code == REFIT and task['data'].get('refits', 0) < REFITS:
+            return self.refit(project, task)
         if code != 0:
             return self.ask(task, self.tr('Выкат не прошёл. Попробовать ещё раз?') + f'\n{tail[-600:]}')
         repo, data = self.store.one('repos', task['repo']), {**task['data'], 'run': None, 'shipped': True}
         places.give_back(repo, data['tree'], data['base'], branch(task['id']))
         self.store.update('tasks', task['id'], data=data)
         if self.store.move(task['id'], ('running',), 'done', finished=self.clock()):
-            self.tell(task, self.tr('Выкачено: {0}').replace('{0}', task['title']), pictures=data.get('shots', {}).get('after', []))
+            built = data.get('reports', {}).get('build', {}).get('summary') or ''
+            self.tell(task, f"{self.tr('Выкачено: {0}').replace('{0}', task['title'])}\n{built}".strip(), pictures=data.get('shots', {}).get('after', []))
 
     def note(self, repo, task):
         """The project's own tracker hears of the result; its trouble does not undo the work."""

@@ -255,10 +255,14 @@ __PANEL_STYLE__</style></head><body>
 <dialog id="draft_dlg"><div class="dlg"><div class="dlg-body"><h3>Черновики закрытых сессий</h3><div id="closed_drafts"></div></div><div class="acts"><button type="button" onclick="$('draft_dlg').close()">Закрыть</button></div></div></dialog>
 
 <dialog id="dlg"><form class="dlg" method="dialog" onsubmit="event.preventDefault();createSession()">
-  <div class="hub-heading"><h3 id="dlg_title" tabindex="-1" autofocus>Новая сессия</h3><button type="button" onclick="$('dlg').close()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div>
+  <div class="hub-heading"><h3 id="dlg_title" tabindex="-1" autofocus>Создать</h3><button type="button" onclick="$('dlg').close()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div>
   <div class="dlg-body">
+    <div id="n_kind" class="kind" role="group" aria-label="Что создать">
+      <button type="button" data-kind="lead" onclick="setNewLead(true)" aria-pressed="false"><svg class="ui-icon"><use href="#i-layers"/></svg><b>Контроллер</b><span>Ведёт проект: раздаёт работу агентам и показывает результат</span></button>
+      <button type="button" data-kind="agent" onclick="setNewLead(false)" aria-pressed="true"><svg class="ui-icon"><use href="#i-terminal"/></svg><b>Один агент</b><span>Терминал, в котором вы работаете с ним сами</span></button>
+    </div>
     <div class="agsel" id="agsel" role="group" aria-label="Агент"></div>
-    <p id="n_lead_hint" class="hint">Опишите, что нужно: контроллер поведёт работу, раздаст её агентам и покажет результат. Репозитории добавите следующим шагом.</p>
+    <div id="n_lead" class="ctl-field"></div>
     <div id="n_readiness" role="status"><span id="n_agent_status"></span> <button type="button" id="n_agent_step"></button></div>
     <div id="source_row"><label for="n_source">Источник модели</label><select id="n_source" onchange="renderNewAgentReadiness()"></select><button type="button" onclick="configureSource()">Настроить модели</button></div>
     <div id="n_runtime_row" hidden><label id="n_runtime_label">Где работает агент</label><div class="agsel runtime-pick" id="n_runtime" role="group" aria-label="Где работает агент"><button type="button" data-runtime="wsl" onclick="pickRuntime('wsl')" aria-pressed="true"><svg class="ui-icon"><use href="#i-terminal"/></svg><span>Linux (WSL)</span></button><button type="button" data-runtime="windows" onclick="pickRuntime('windows')" aria-pressed="false"><svg class="ui-icon"><use href="#i-monitor"/></svg><span>Windows</span></button></div>

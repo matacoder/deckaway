@@ -1111,7 +1111,7 @@ button.skill-chip{cursor:pointer}
   .dlg-body{flex:1;padding:20px}
   .dlg input[type=url],.dlg input[type=text],.dlg input[type=password],.dlg input[type=number],.dlg select,.gh .search,.settings-hub input:not([type=hidden]):not([type=checkbox]){font-size:16px;min-height:var(--tap);border-radius:var(--r)}
   .two{grid-template-columns:1fr}
-  .agsel{gap:2px}
+  .agsel{gap:2px}#agsel{grid-template-columns:repeat(3,minmax(0,1fr))}
   .agsel button{min-height:64px;font-size:12.5px}
   .repo{padding:11px 10px}
   #gh_list,#n_folders_list{height:min(220px,38vh);max-height:38vh}
@@ -1383,15 +1383,17 @@ body.ctl-on .board-title{display:block;flex:1;min-width:0;overflow:hidden;text-o
 body.ctl-on #stage,body.ctl-on #session_hint,body.ctl-on #session_meta,body.ctl-on #terminal_keys,
 body.ctl-on #title,body.ctl-on #bar_tools,body.ctl-on #b_actions,body.ctl-on #b_project{display:none!important}
 body.ctl-on .tab.on{background:none}body.ctl-on .tab.on::before{display:none}
-.ctl-row{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:4px 8px;border-radius:var(--r-sm);text-align:left}
-.ctl-row.on{background:var(--sel)}
-.ctl-row>.ag{color:var(--mut)}.ctl-row .ui-icon{width:16px;height:16px}
-.ctl-row-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--fg2)}
-.ctl-row-state{flex:none;font-size:12px;color:var(--mut)}.ctl-row-state.busy{color:var(--acc-text)}.ctl-row-state.asks{color:var(--warn)}
-.dlg #n_lead_hint{display:none}
-dialog.lead .dlg-body>:not(.agsel):not(.two):not(#n_lead_hint),dialog.lead #n_proj_box{display:none!important}
-#agsel>[data-a=controller]{grid-column:1/-1;flex-direction:row;gap:8px;min-height:44px;font-size:14px}#agsel>[data-a=controller] .ui-icon{width:18px;height:18px}
-dialog.lead #n_lead_hint{display:block}dialog.lead .two{grid-template-columns:1fr}
+button.ctl-row{width:calc(100% - 12px);text-align:left}.ctl-row .t,.ctl-row .n,.ctl-row .s{display:block}.ctl-row .ag{color:var(--mut)}.ctl-row .ui-icon{width:16px;height:16px}
+#n_lead{display:none}
+dialog.lead .dlg-body>:not(#n_kind):not(.two):not(#n_lead),dialog.lead #n_proj_box{display:none!important}
+dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-template-columns:1fr}
+.kind{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+.kind button{display:grid;grid-template-columns:auto 1fr;align-items:center;align-content:start;gap:4px 8px;padding:12px;text-align:left;border:1px solid var(--bd-strong);border-radius:var(--r-md);background:var(--bg)}
+.kind b{color:var(--fg2)}.kind span{grid-column:1/-1;color:var(--mut);font-size:12px;line-height:1.35}.kind .ui-icon{width:18px;height:18px}
+.kind button[aria-pressed=true]{border-color:var(--acc);background:var(--sel)}.kind button[aria-pressed=true] .ui-icon{color:var(--acc-text)}
+.ctl-picked{margin:0 8px 8px;padding:8px 12px;border-left:2px solid var(--acc);display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
+.ctl-label{color:var(--fg2)}.ctl-live{margin:0;font:12px/1.5 var(--mono);color:var(--mut);overflow-wrap:anywhere}.ver-stale{color:var(--acc-text);min-height:28px}
+.ctl-row.lit{background:var(--sel)}.ctl-tile{text-align:left}.ctl-tile .state{flex:none;font-size:12px}
 .ctl-dim{color:var(--mut);font-size:12px}
 .ctl-tools{display:flex;align-items:center;gap:12px;justify-content:space-between}
 .ctl-limits{display:flex;flex-wrap:wrap;gap:4px 20px}
@@ -1464,15 +1466,14 @@ dialog.lead #n_lead_hint{display:block}dialog.lead .two{grid-template-columns:1f
 .ctl-send{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:var(--r-sm);color:var(--on-acc);background:var(--acc-strong)}
 .ctl-form{display:flex;flex-direction:column;gap:16px;width:100%;max-width:560px;flex:1;min-height:0;overflow:auto;padding:4px 2px 16px}
 .ctl-field{display:flex;flex-direction:column;gap:4px;min-width:0;color:var(--fg2)}
-.ctl-pick{height:min(420px,50vh);overflow-y:auto;border:1px solid var(--bd);border-radius:var(--r-sm);padding:4px}.ctl-pick p{margin:8px}.ctl-pick svg{width:12px;height:12px;flex:none;color:var(--dim)}
-.ctl-offer{display:flex;flex-direction:column;align-items:flex-start;gap:4px;padding:12px;border-radius:var(--r-sm);background:var(--side);overflow-wrap:anywhere}.ctl-offer p{margin:0}
+.ctl-pick{height:min(320px,38vh);overflow-y:auto;border:1px solid var(--bd);border-radius:var(--r-sm);padding:4px}.ctl-pick p{margin:8px}.ctl-pick .repo svg{width:12px;height:12px;flex:none;color:var(--dim)}
 .ctl-offer-do{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin-top:4px}.ctl-commands{margin:4px 0;width:100%}.ctl-commands dt{margin-top:6px}.ctl-commands dd{margin:0;font:12px/1.5 var(--mono);overflow-wrap:anywhere}
 .ctl-tail{white-space:pre-wrap;overflow-wrap:anywhere;max-height:240px;overflow-y:auto}
 .ctl-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
 .ctl-check{display:flex;align-items:center;gap:8px}
 .ctl-repo{padding:0 12px;border:1px solid var(--bd);border-radius:var(--r-sm)}.ctl-repo[open]{padding-bottom:12px}.ctl-repo .ctl-field+.ctl-field{margin-top:12px}
 .ctl-repo summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:var(--tap);cursor:pointer;overflow-wrap:anywhere}
-@media (hover:hover){.ctl-row:hover,.ctl-btn:not(.pri):hover{background:var(--side2)}.ctl-past-head:hover b,.ctl-run-head:hover b{color:var(--acc-text)}}
+@media (hover:hover){.ctl-btn:not(.pri):hover{background:var(--side2)}.ctl-past-head:hover b,.ctl-run-head:hover b{color:var(--acc-text)}}
 @media (max-width:1000px),(pointer:coarse) and (max-height:500px){
   .ctl-body{display:flex;flex-direction:column}
   .ctl-tabs{display:flex;flex:none;border-bottom:1px solid var(--bd)}
@@ -1484,7 +1485,7 @@ dialog.lead #n_lead_hint{display:block}dialog.lead .two{grid-template-columns:1f
 @media (max-width:760px),(pointer:coarse) and (max-height:500px){
   .ctl-page{font-size:15px}
   .ctl-dim,.ctl-verdict,.ctl-limit{font-size:13px}
-  .ctl-row{min-height:var(--tap);font-size:16px}.ctl-row-state{font-size:14px}
+  
   .ctl-btn,.ctl-link,.ctl-report summary{min-height:var(--tap)}
   .ctl-report summary{display:flex;align-items:center}
   .ctl-send{width:var(--tap);height:var(--tap)}

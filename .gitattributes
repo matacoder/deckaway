@@ -1,0 +1,2 @@
+# Two pieces of work each add their own lines on top: both stay.
+CHANGELOG.md merge=union

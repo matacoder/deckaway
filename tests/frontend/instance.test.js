@@ -1010,7 +1010,7 @@ test('a connected computer with no sessions offers to start one there',async()=>
   try{
   await settle();await settle();
   const start=window.document.querySelector('#tabs .deck-new');
-  expect(start.getAttribute('aria-label')).toBe('Новая сессия на «Mac Studio»');
+  expect(start.getAttribute('aria-label')).toBe('Создать на «Mac Studio»');
   start.click();await settle();
   expect(window.eval('selectedDeck')).toBe(DECK);
   expect(window.document.getElementById('dlg').open).toBe(true);

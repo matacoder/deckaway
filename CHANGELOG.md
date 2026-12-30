@@ -2,6 +2,16 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.3.0
+
+- **A controller for a project you already have, in one step.** Every "+" offers two things side by side: a controller or one agent. For a controller the dialog lists the repositories of that computer and of your GitHub: tap one or several, their commands are shown and the name is filled in. The "+" of a folder brings its repository chosen.
+- Projects look like sessions in the sidebar: a state, a name and what is being done now. The board shows them above the sessions.
+- A page left open over an update says so and offers to refresh; the footer no longer shows the new version's number on an old page.
+- The preparation of a repository shows what its command prints while it runs, says that checks can take minutes, and no longer shows a scrap of a warning under a step that went well.
+- **A task can roll out by itself.** A repository with a rollout command has a switch: once the checks and every review pass, the command runs without a tap. When others' work reached the main branch first, an agent fits the task to it and all the checks look again. DeckAway's own project has it on.
+- A command that failed is run again with one button instead of a question with an empty field, and says that the command could not work on this computer.
+- DeckAway's own preparation brings the browser for pictures the libraries a server lacks, without a password.
+
 ## 3.2.0
 
 - **A project begins with its name.** The "+" of a computer offers the controller beside the agents: choose it, give the project a name, and it is created on that computer. No folder is asked for.

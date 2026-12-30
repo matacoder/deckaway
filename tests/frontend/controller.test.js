@@ -1,4 +1,5 @@
-const {ctlSteps,ctlPhases,ctlRounds,ctlSplit,ctlChoices}=require('../../frontend/controller.js');
+const {ctlSteps,ctlPhases,ctlRounds,ctlSplit}=require('../../frontend/controller.js');
+const {ctlChoices,ctlWanted}=require('../../frontend/controller-new.js');
 const run=(stage,state,round=1)=>({stage,state,round,agent:'claude',report:{}});
 const states=task=>Object.fromEntries(ctlSteps(task).map(step=>[step.stage,step.state]));
 
@@ -42,4 +43,10 @@ test('the owner sees five phases, and work sent back is building again',()=>{
 test('a repository already on the computer is not offered again from GitHub',()=>{
   const here=[{name:'tool',path:'/p/tool',github:'me/tool',changed:1}],github=[{full_name:'Me/Tool'},{full_name:'me/site',private:true}];
   expect(ctlChoices(here,github).map(repo=>[repo.path||repo.git,Boolean(repo.lock)])).toEqual([['/p/tool',false],['me/site',true]]);
+});
+
+test('a repository goes with its own check, else with the one typed',()=>{
+  const offer={path:'/p/tool',repo:'',about:'A tool',memory:'',settings:{setup:'npm ci',checks:'npm test'}};
+  expect(ctlWanted(3,{offer,checks:''})).toEqual({project:3,path:'/p/tool',about:'A tool',memory:'',repo:{setup:'npm ci',checks:'npm test'}});
+  expect(ctlWanted(3,{offer:{...offer,path:'',repo:'me/tool',settings:{checks:''}},checks:'make test'})).toMatchObject({git:'me/tool',repo:{checks:'make test'}});
 });

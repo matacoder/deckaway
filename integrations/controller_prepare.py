@@ -167,7 +167,7 @@ class Prepare:
         stage, data = run['stage'], {**task['data'], 'run': None}
         tail = (output + '\n' + self.runs.text(run['id'], 'err')).strip()[-3000:]
         self.store.update('runs', run['id'], state='ok' if code == 0 else 'failed', finished=self.clock(),
-                          report={'summary': (tail.splitlines() or [''])[-1][:300], 'notes': [tail or f'exit {code}'] if code != 0 else []})
+                          report={'summary': (tail.splitlines() or [''])[-1][:300], 'notes': [tail or f'exit {code}']} if code != 0 else {'summary': ''})
         task = {**task, 'data': data}
         if code != 0:
             words = {'clone': 'Не получилось скачать репозиторий.', 'setup': 'Команда подготовки не прошла.', 'trial': 'Проверки не проходят на чистой копии проекта.'}[stage]

@@ -10,7 +10,11 @@ class View:
         counts = {}
         for row in self.store.rows('SELECT project, state, COUNT(*) AS n FROM tasks GROUP BY project, state'):
             counts.setdefault(row['project'], {})[row['state']] = row['n']
-        return {'projects': [{'id': p['id'], 'name': p['name'], 'counts': counts.get(p['id'], {})} for p in self.store.rows('SELECT * FROM projects ORDER BY name')]}
+        # What a list or the board says about a project: the task that waits for the owner, else the one worked on.
+        now = {}
+        for row in self.store.rows("SELECT project, title, stage, state, data FROM tasks WHERE state IN ('asks', 'running') ORDER BY state DESC, id DESC"):
+            now[row['project']] = {'title': row['title'], 'stage': row['stage'], 'question': row['data'].get('question') or '' if row['state'] == 'asks' else ''}
+        return {'projects': [{'id': p['id'], 'name': p['name'], 'counts': counts.get(p['id'], {}), 'now': now.get(p['id'])} for p in self.store.rows('SELECT * FROM projects ORDER BY name')]}
 
     def payload(self, identity):
         project = self.store.one('projects', identity)
@@ -20,6 +24,9 @@ class View:
         repos = self.store.rows('SELECT * FROM repos WHERE project=? ORDER BY id', project['id'])
         unready = self.preparing(project)
         ships = {repo['id'] for repo in repos if repo['settings'].get('ship')}
+        for run in runs:
+            if run['state'] == 'running' and run['agent'] == 'code':  # What a long command says meanwhile.
+                run['tail'] = next((line.strip()[:200] for line in reversed(self.runs.text(run['id'], 'out').splitlines()) if line.strip()), '')
         for task in tasks:
             data = task.pop('data')
             task['ships'], task['prepare'] = task['repo'] in ships and not data.get('prepare'), data.get('prepare') is True

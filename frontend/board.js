@@ -156,7 +156,8 @@ function renderBoard(moved=false){
   const summary=$("board_summary"),counts=boardCounts(tiles);
   summary.textContent=counts;
   if(typing)return;
-  placeChildren($("board_grid"),sections.length?sections:[boardEmpty()]);
+  const projects=ctlBoard(multi);
+  placeChildren($("board_grid"),sections.length||projects.length?[...projects,...sections]:[boardEmpty()]);
 }
 function boardCounts(tiles){
   const n=state=>tiles.filter(t=>t.state===state).length,parts=[];
@@ -171,7 +172,7 @@ function placeChildren(parent,nodes){
   for(const node of [...parent.children])if(!nodes.includes(node))node.remove();
 }
 function boardEmpty(){
-  const start=el("button","pri",svgIcon("plus"),el("span","",tr("Новая сессия")));start.type="button";start.onclick=()=>openNew();
+  const start=el("button","pri",svgIcon("plus"),el("span","",tr("Создать")));start.type="button";start.onclick=()=>openNew();
   return el("div","board-empty",el("p","",tr("Сессий пока нет")),start);
 }
 function boardSection(group,view,typing){

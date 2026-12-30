@@ -5,4 +5,6 @@ set -euo pipefail
 for tool in node npm python3; do command -v "$tool" >/dev/null || { echo "$tool is not installed on this computer"; exit 78; }; done
 python3 -m integrations.dependencies
 npm ci --silent --no-audit --no-fund
-npx playwright install chromium
+npx playwright install chromium 2>/dev/null
+. .deckaway/browser.sh
+ready_browser

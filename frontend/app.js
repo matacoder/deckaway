@@ -357,7 +357,7 @@ function renderCurrentSessions(box,list){
   }
   if(!sessions.length&&!load.done){box.append(...skeletonRows(4,sessionSkeleton));return}
   if(!sessions.length){
-    const start=el("button","empty-new",svgIcon("plus"),el("span","",tr("Новая сессия")));start.type="button";start.onclick=openNew;
+    const start=el("button","empty-new",svgIcon("plus"),el("span","",tr("Создать")));start.type="button";start.onclick=openNew;
     box.append(el("div","empty-list",el("span","",tr("Сессий пока нет")),start));
   }
 }
@@ -988,13 +988,13 @@ function deckHeader(deck,current){
     head.onclick=()=>{deckOpen[key]=!open;try{localStore.setItem("cc.deck-open",JSON.stringify(deckOpen))}catch(e){}renderTabs()};
   }
   if(deck.error){head.title=tr("Повторить подключение");head.setAttribute("aria-label",head.textContent+" · "+head.title);head.removeAttribute("aria-expanded");head.onclick=()=>{otherRequests.delete(deck.id);loadOtherDecks()};return head}
-  return el("div","head-row",head,addButton(tr("Новая сессия на «{0}»",[deck.name]),()=>newSessionOn(deck.id,{})));
+  return el("div","head-row",head,addButton(tr("Создать на «{0}»",[deck.name]),()=>newSessionOn(deck.id,{})));
 }
 // A project heading with its own "+": a new session in that folder, on that computer.
 function groupHeader(deckId,group,list){
   const folder=groupFolder(list.find(s=>s.group===group)?.path||"",group);
   if(!folder)return el("div","grp",group);
-  return el("div","head-row grp-row",el("div","grp",group),addButton(tr("Новая сессия в «{0}»",[group]),()=>newSessionOn(deckId,{path:folder,project:group})));
+  return el("div","head-row grp-row",el("div","grp",group),addButton(tr("Создать в «{0}»",[group]),()=>newSessionOn(deckId,{path:folder,project:group})));
 }
 // The project folder is the path component named like the group (a "<name>.worktrees" sibling counts as it).
 function groupFolder(path,group){
@@ -1020,8 +1020,8 @@ function renderDeckSection(box,deck,q){
   box.append(...projects);
   // A computer with no sessions still needs a way to start one without selecting it first.
   if(!deck.sessions.length&&!deck.error){
-    const start=el("button","empty-new deck-new",svgIcon("plus"),el("span","",tr("Новая сессия")));start.type="button";
-    start.setAttribute("aria-label",tr("Новая сессия на «{0}»",[deck.name]));
+    const start=el("button","empty-new deck-new",svgIcon("plus"),el("span","",tr("Создать")));start.type="button";
+    start.setAttribute("aria-label",tr("Создать на «{0}»",[deck.name]));
     // The switch can be refused (a send in progress); then no session may start on the wrong computer.
     start.onclick=()=>{switchDeck(deck.id);if(selectedDeck===deck.id)openNew()};
     box.append(start);return;
@@ -1215,24 +1215,16 @@ function pickRepo(r){
 $("n_name").addEventListener("input",e=>{delete e.target.dataset.auto;renderNewRuntime()});
 
 let newAgent="claude";
-// A controller's project asks for its name only; the rest of the dialog is about a terminal.
-function renderNewKind(){
-  const lead=newAgent===CONTROLLER,where=deckDirectory.decks.length?" · "+currentDeckName():"";
-  $("dlg").classList.toggle("lead",lead);
-  $("dlg_title").textContent=tr(lead?"Новый проект":"Новая сессия")+where;
-  $("n_name_label").textContent=tr(lead?"Название проекта":"Имя сессии");
-  $("n_name").placeholder=lead?tr("Сайт клуба"):"myapp-auth";
-}
 function pickAgent(a){
-  newAgent=a;renderAgentPicker();renderNewKind();for(const b of $("agsel").children)b.classList.toggle("on",b.dataset.a===a);
+  newAgent=a;renderAgentPicker();for(const b of $("agsel").children)b.classList.toggle("on",b.dataset.a===a);
   $("n_skip_row").style.display=["shell","pi"].includes(a)?"none":"";
-  if(!["shell","pi",CONTROLLER].includes(a))$("n_skip_flag").textContent=AGENTS[a].skip;renderSources();renderNewContainers();renderNewRuntime();
+  if(!["shell","pi"].includes(a))$("n_skip_flag").textContent=AGENTS[a].skip;renderSources();renderNewContainers();renderNewRuntime();
 }
 // preset: {path, project} from a project heading; the folder is used as is while its name stays in the field.
 let newPreset=null;
 async function openNew(preset){
-  returnToNew=false;if($("settings_dlg").open)$("settings_dlg").close();drawer(false);renderAgentPicker();renderNewKind();
-  newPreset=typeof preset?.path==="string"?preset:null;
+  returnToNew=false;if($("settings_dlg").open)$("settings_dlg").close();drawer(false);renderAgentPicker();
+  newPreset=typeof preset?.path==="string"?preset:null;setNewLead(false);
   if(newPreset){
     const winPreset=mntToWindowsPath(newPreset.path);
     if(winPreset){newRuntime="windows";$("n_winpath").value=winPreset}
@@ -1249,7 +1241,7 @@ async function openNew(preset){
 }
 async function createSession(){
   if($("n_go").disabled)return;
-  if(newAgent===CONTROLLER)return ctlCreate();
+  if(newLead)return ctlCreate();
   const form=newContainers,epoch=deckEpoch,name=$("n_name").value.trim();
   form.submitting=true;$("n_go").disabled=true;$("n_go").textContent=tr("Создаю…");
   const rawProj=$("n_proj").value.trim();
@@ -1334,7 +1326,12 @@ async function checkInterfaceVersion(){
     if(canAutoRefresh())return refreshInterface();
     // A page in use is not reloaded under the hands (a terminal, a draft, a dialog); it says that it is old
     // instead, or its owner goes on looking at last week's interface and at bugs fixed since.
+    if(!$("b_stale").hidden)return;
     $("b_stale").hidden=false;
+    // The number in the footer is the panel's: beside an old page it would claim what is not on screen.
+    $("ver").replaceChildren(btn(tr("Обновить страницу"),"ver-stale",refreshInterface));
+    toast(tr("Вышла новая версия, а страница открыта от прежней"),true,{label:tr("Обновить"),run:refreshInterface});
+    clearTimeout($("toast")._h);  // Stays until it is answered.
   }catch(e){/* A temporary disconnect should leave the current interface usable. */}
   finally{clearTimeout(timeout);checkingVersion=false}
 }

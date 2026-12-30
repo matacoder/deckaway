@@ -47,6 +47,9 @@ ASKS = {
 
 
 PICTURES = {'samples': 'sample data for the pictures, JSON', 'before': 'the screen before', 'pages': 'the mockup, HTML', 'mockup': 'the mockup, picture', 'after': 'the result'}
+REFIT_NOTE = ('The main branch changed the same lines while this was being done. Your finished work is laid over the new main branch, with conflict '
+              'marks (<<<<<<<, =======, >>>>>>>) in the files below. Keep the meaning of both sides, remove every mark, rebuild what is generated, and '
+              'change nothing else. Give the commit message and the summary of the whole task again, not of this step.\n')
 
 
 def previous(reports):
