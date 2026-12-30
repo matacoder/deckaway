@@ -470,7 +470,84 @@ test('a project of another computer stands under it and is asked there', async (
   expect(app.controllerActions).toEqual([]);
 });
 
-test('a repository keeps its fixed trees and its own commands', async ({ app, page }) => {
+for (const width of [390, 1280]) {
+  test(`the limits are the bottom line of a project at ${width}px, whatever is open or scrolled`, async ({ app, page }) => {
+    const one = project(), height = 700, phone = width < 761;
+    one.tasks.push(...Array.from({ length: 20 }, (_, i) => task(20 + i, 'Задача в очереди ' + i, 'queued')));
+    one.messages.push(...Array.from({ length: 40 }, (_, i) => ({ id: 10 + i, who: 'owner', text: 'Сообщение ' + i, task: null, at })));
+    app.controllers = [one];
+    await app.open({ width, height });
+    const limits = page.locator('#ctl_limits'), gear = page.locator('#ctl_gear');
+    await expect(gear).toBeHidden();
+    // The place is kept before the first answer: nothing moves when the numbers come.
+    let answer;
+    const held = new Promise(resolve => { answer = resolve; });
+    await page.route('**/api/controller?*', async route => { await held; await route.fallback(); });
+    await showProjects(page);
+    await page.locator('.ctl-row').click();
+    const main = await page.locator('main').boundingBox(), place = await limits.boundingBox();
+    await expect(limits).toBeEmpty();
+    answer();
+    await expect(limits.locator('.ctl-limit')).toHaveCount(3);
+    const stands = async () => expect(await limits.boundingBox()).toEqual(place);
+    expect(place).toMatchObject({ x: main.x, width: main.width, height: phone ? 34 : 26 });
+    expect(place.y + place.height).toBe(height);
+    await stands();
+    // The page's own content follows the header at once.
+    const bar = await page.locator('main > .bar').boundingBox(), first = await page.locator(phone ? '#ctl_tabs' : '.ctl-work').boundingBox();
+    expect(first.y - bar.y - bar.height).toBe(12);
+
+    expect(await page.locator('.ctl-work').evaluate(box => { box.scrollTop = 300;return box.scrollTop; })).toBe(300);
+    await stands();
+    if (phone) await page.locator('#ctl_tabs [data-tab=talk]').click();
+    expect(await page.locator('#ctl_talk').evaluate(box => { box.scrollTop = 0;return box.scrollHeight > box.clientHeight; })).toBe(true);
+    await stands();
+    const reply = await page.locator('#ctl_reply').boundingBox();
+    expect(reply.y + reply.height).toBeCloseTo(place.y, 0);
+
+    await gear.click();
+    await expect(page.locator('#ctl_form')).toBeVisible();
+    await expect(gear).toHaveAttribute('aria-pressed', 'true');
+    await stands();
+    await gear.click();
+    await expect(page.locator('#ctl_form')).toBeHidden();
+    await expect(gear).toHaveAttribute('aria-pressed', 'false');
+
+    const colour = selector => limits.locator(selector).evaluate(node => getComputedStyle(node).color);
+    await expect(limits.locator('.over_pace span').last()).toBeVisible({ visible: !phone });
+    if (phone) expect(await colour('.over_pace b')).not.toBe(await colour('.on_pace b'));
+    await page.evaluate(() => setBoard(true));
+    await expect(gear).toBeHidden();
+  });
+}
+
+test('a project gives the line of its limits to the keyboard and keeps its name beside the pencil', async ({ app, page }) => {
+  app.controllers = [project()];
+  await app.open({ width: 390, height: 844 });
+  await showProjects(page);
+  await page.locator('.ctl-row').click();
+  await expect(page.locator('#ctl_limits .ctl-limit')).toHaveCount(3);
+  // The name is read whole; only the words after it may be cut.
+  expect(await page.locator('#board_title').evaluate(title => {
+    const name = document.createRange();name.selectNode(title.firstChild);
+    return name.getBoundingClientRect().right <= title.getBoundingClientRect().right;
+  })).toBe(true);
+  const last = await page.locator('#b_settings').boundingBox();
+  expect(last.x + last.width).toBeLessThanOrEqual(390);
+  await page.locator('#ctl_tabs [data-tab=talk]').click();
+  await page.locator('#ctl_say').focus();
+  await page.evaluate(() => {
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: { height: 430, offsetTop: 0, scale: 1 } });
+    fitViewport();
+  });
+  await expect(page.locator('#ctl_limits')).toBeHidden();
+  const send = await page.locator('#ctl_reply .sendbtn').boundingBox();
+  expect(send.y + send.height).toBeLessThanOrEqual(430);
+  await page.evaluate(() => { window.visualViewport.height = 844;fitViewport(); });
+  await expect(page.locator('#ctl_limits')).toBeVisible();
+});
+
+test('a repository keeps its fixed trees and its own commands',async ({ app, page }) => {
   app.controllers = [project()];
   await app.open({ width: 1280, height: 860 });
   await page.locator('.ctl-row').click();

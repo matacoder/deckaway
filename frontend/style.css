@@ -1427,15 +1427,19 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-label{color:var(--fg2)}.ctl-live{margin:0;font:var(--t-12)/1.5 var(--mono);color:var(--mut);overflow-wrap:anywhere}.ver-stale{color:var(--acc-text);min-height:28px}
 .ctl-row.lit{background:var(--sel)}.ctl-tile{text-align:left}.ctl-tile .state{flex:none;font-size:var(--t-12)}
 .ctl-dim{color:var(--mut);font-size:var(--t-12)}
-.ctl-tools{display:flex;align-items:center;gap:12px;justify-content:space-between}
-.ctl-limits{display:flex;flex-wrap:wrap;gap:4px 20px}
+#ctl_gear{display:none}body.ctl-on #ctl_gear{display:inline-grid}
+/* The page's last row, edge to edge like the bottom line of a session: the margins undo the page's sides and gap.
+   Its height is kept before the first answer, and it alone makes room for the home indicator. */
+.ctl-limits{flex:none;display:flex;align-items:center;gap:var(--s-16);min-height:26px;margin:-12px -16px 0;padding:var(--s-4) var(--s-12) max(var(--s-4),var(--sab));border-top:1px solid var(--bd);background:var(--side);overflow:hidden;white-space:nowrap}
+body.keyboard-open .ctl-limits{display:none}
 .ctl-limit{display:flex;align-items:center;gap:6px;color:var(--mut);font-size:var(--t-12)}
-.ctl-limit b{color:var(--fg2);font-size:var(--t-13);font-variant-numeric:tabular-nums}
+.ctl-limit .ag{width:14px;height:14px;font-size:var(--t-14)}
+.ctl-limit b{color:var(--fg2);font-variant-numeric:tabular-nums}
 .ctl-limit.tight span:last-child,.ctl-limit.over_pace span:last-child{color:var(--warn)}.ctl-limit.blocked span:last-child{color:var(--bad-text)}
 .ctl-error{margin:0;color:var(--bad-text)}
 .ctl-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);gap:16px;flex:1;min-height:0}
 .ctl-tabs{display:none}
-.ctl-work{display:flex;flex-direction:column;gap:20px;min-height:0;overflow:auto;padding-bottom:calc(16px + var(--sab))}
+.ctl-work{display:flex;flex-direction:column;gap:20px;min-height:0;overflow:auto;padding-bottom:16px}
 .ctl-work>div:empty{display:none}
 #ctl_now{display:flex;flex-direction:column;gap:12px}
 .ctl-card{display:flex;flex-direction:column;gap:16px;padding:16px;border:1px solid var(--bd);border-radius:var(--r-md);background:var(--side)}
@@ -1505,7 +1509,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-name{display:flex;min-width:0;white-space:pre}
 .ctl-name span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}.ctl-name span:last-child{flex:none}
 /* One composer for the conversation and for the answer to a question. */
-.ctl-reply{flex:none;padding:12px 0 calc(12px + var(--sab));border-top:1px solid var(--bd)}
+.ctl-reply{flex:none;padding:12px 0;border-top:1px solid var(--bd)}
 .ctl-compose{display:flex;flex-direction:column;gap:8px;min-width:0}
 .ctl-compose-row{display:flex;align-items:flex-end;gap:8px}
 .ctl-compose textarea{flex:1;width:0;min-width:0;min-height:var(--h);max-height:160px;resize:none;padding:10px var(--s-12);font-size:var(--t-13);line-height:18px;color:var(--fg2);background:var(--bg);border:1px solid var(--bd);border-radius:var(--r);outline:none}
@@ -1550,14 +1554,16 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 }
 @media (max-width:760px),(pointer:coarse) and (max-height:500px){
   .ctl-page{font-size:var(--t-15)}
-  .ctl-dim,.ctl-verdict,.ctl-limit{font-size:var(--t-13)}
+  .ctl-dim,.ctl-verdict{font-size:var(--t-13)}
   .ctl-btn,.ctl-link,.ctl-report summary{min-height:var(--tap)}
   .ctl-report summary{display:flex;align-items:center}
   .ctl-compose textarea{min-height:var(--tap);padding:11px var(--s-12);line-height:20px}
   .ctl-file{padding-right:0}.ctl-file button{width:var(--tap);height:var(--tap)}
   .ctl-sent li,.ctl-file-text,.ctl-file-text small{font-size:var(--t-13)}
   .ctl-compose textarea,.ctl-form textarea,.ctl-form input:not([type=checkbox]){font-size:var(--t-16)}
-  .ctl-limits{gap:4px 16px}.ctl-limit span:last-child{display:none}
+  /* No room for the words: the colour of the number says what they said. */
+  .ctl-limits{gap:var(--s-12);min-height:34px;padding:var(--s-8) var(--s-12) max(var(--s-8),var(--sab))}.ctl-limit span:last-child{display:none}
+  .ctl-limit.tight b,.ctl-limit.over_pace b{color:var(--warn)}.ctl-limit.blocked b{color:var(--bad-text)}
   .ctl-step{padding:0 2px;font-size:var(--t-11)}
   .ctl-task{flex-wrap:wrap}.ctl-task-text{flex:1 1 100%}
   .ctl-task .ctl-btn{flex:1}

@@ -1441,15 +1441,19 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-label{color:var(--fg2)}.ctl-live{margin:0;font:var(--t-12)/1.5 var(--mono);color:var(--mut);overflow-wrap:anywhere}.ver-stale{color:var(--acc-text);min-height:28px}
 .ctl-row.lit{background:var(--sel)}.ctl-tile{text-align:left}.ctl-tile .state{flex:none;font-size:var(--t-12)}
 .ctl-dim{color:var(--mut);font-size:var(--t-12)}
-.ctl-tools{display:flex;align-items:center;gap:12px;justify-content:space-between}
-.ctl-limits{display:flex;flex-wrap:wrap;gap:4px 20px}
+#ctl_gear{display:none}body.ctl-on #ctl_gear{display:inline-grid}
+/* The page's last row, edge to edge like the bottom line of a session: the margins undo the page's sides and gap.
+   Its height is kept before the first answer, and it alone makes room for the home indicator. */
+.ctl-limits{flex:none;display:flex;align-items:center;gap:var(--s-16);min-height:26px;margin:-12px -16px 0;padding:var(--s-4) var(--s-12) max(var(--s-4),var(--sab));border-top:1px solid var(--bd);background:var(--side);overflow:hidden;white-space:nowrap}
+body.keyboard-open .ctl-limits{display:none}
 .ctl-limit{display:flex;align-items:center;gap:6px;color:var(--mut);font-size:var(--t-12)}
-.ctl-limit b{color:var(--fg2);font-size:var(--t-13);font-variant-numeric:tabular-nums}
+.ctl-limit .ag{width:14px;height:14px;font-size:var(--t-14)}
+.ctl-limit b{color:var(--fg2);font-variant-numeric:tabular-nums}
 .ctl-limit.tight span:last-child,.ctl-limit.over_pace span:last-child{color:var(--warn)}.ctl-limit.blocked span:last-child{color:var(--bad-text)}
 .ctl-error{margin:0;color:var(--bad-text)}
 .ctl-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);gap:16px;flex:1;min-height:0}
 .ctl-tabs{display:none}
-.ctl-work{display:flex;flex-direction:column;gap:20px;min-height:0;overflow:auto;padding-bottom:calc(16px + var(--sab))}
+.ctl-work{display:flex;flex-direction:column;gap:20px;min-height:0;overflow:auto;padding-bottom:16px}
 .ctl-work>div:empty{display:none}
 #ctl_now{display:flex;flex-direction:column;gap:12px}
 .ctl-card{display:flex;flex-direction:column;gap:16px;padding:16px;border:1px solid var(--bd);border-radius:var(--r-md);background:var(--side)}
@@ -1519,7 +1523,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-name{display:flex;min-width:0;white-space:pre}
 .ctl-name span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}.ctl-name span:last-child{flex:none}
 /* One composer for the conversation and for the answer to a question. */
-.ctl-reply{flex:none;padding:12px 0 calc(12px + var(--sab));border-top:1px solid var(--bd)}
+.ctl-reply{flex:none;padding:12px 0;border-top:1px solid var(--bd)}
 .ctl-compose{display:flex;flex-direction:column;gap:8px;min-width:0}
 .ctl-compose-row{display:flex;align-items:flex-end;gap:8px}
 .ctl-compose textarea{flex:1;width:0;min-width:0;min-height:var(--h);max-height:160px;resize:none;padding:10px var(--s-12);font-size:var(--t-13);line-height:18px;color:var(--fg2);background:var(--bg);border:1px solid var(--bd);border-radius:var(--r);outline:none}
@@ -1564,14 +1568,16 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 }
 @media (max-width:760px),(pointer:coarse) and (max-height:500px){
   .ctl-page{font-size:var(--t-15)}
-  .ctl-dim,.ctl-verdict,.ctl-limit{font-size:var(--t-13)}
+  .ctl-dim,.ctl-verdict{font-size:var(--t-13)}
   .ctl-btn,.ctl-link,.ctl-report summary{min-height:var(--tap)}
   .ctl-report summary{display:flex;align-items:center}
   .ctl-compose textarea{min-height:var(--tap);padding:11px var(--s-12);line-height:20px}
   .ctl-file{padding-right:0}.ctl-file button{width:var(--tap);height:var(--tap)}
   .ctl-sent li,.ctl-file-text,.ctl-file-text small{font-size:var(--t-13)}
   .ctl-compose textarea,.ctl-form textarea,.ctl-form input:not([type=checkbox]){font-size:var(--t-16)}
-  .ctl-limits{gap:4px 16px}.ctl-limit span:last-child{display:none}
+  /* No room for the words: the colour of the number says what they said. */
+  .ctl-limits{gap:var(--s-12);min-height:34px;padding:var(--s-8) var(--s-12) max(var(--s-8),var(--sab))}.ctl-limit span:last-child{display:none}
+  .ctl-limit.tight b,.ctl-limit.over_pace b{color:var(--warn)}.ctl-limit.blocked b{color:var(--bad-text)}
   .ctl-step{padding:0 2px;font-size:var(--t-11)}
   .ctl-task{flex-wrap:wrap}.ctl-task-text{flex:1 1 100%}
   .ctl-task .ctl-btn{flex:1}
@@ -1730,6 +1736,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
       <span class="bar-tools" id="bar_tools"><button class="iconbtn d-only" id="b_help" onclick="openHelp()" aria-label="Как это работает" title="Как это работает"><svg class="ui-icon"><use href="#i-help"/></svg></button><form class="bar-search" id="search_form" role="search"><svg class="ui-icon"><use href="#i-search"/></svg><input id="search_q" type="search" maxlength="200" placeholder="Поиск в выводе" aria-label="Поиск в выводе" title="Поиск по всему выводу сессии, включая прокрутку" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="button" class="m-only search-close" onclick="closeOutputSearch()" aria-label="Закрыть поиск"><svg class="ui-icon"><use href="#i-x"/></svg></button></form><button class="iconbtn m-only" id="b_search" onclick="openOutputSearch()" aria-label="Поиск в выводе" title="Поиск в выводе"><svg class="ui-icon"><use href="#i-search"/></svg></button></span>
       <button class="iconbtn" id="b_actions" onclick="sheet(true)" aria-label="Действия" title="Действия" aria-haspopup="menu"><svg class="ui-icon"><use href="#i-more"/></svg></button>
       <button class="act stale" id="b_stale" onclick="refreshInterface()" title="Интерфейс обновился, а эта страница открыта от прошлой версии. Черновики сохранятся" hidden><svg class="ui-icon"><use href="#i-refresh"/></svg><span>Обновить страницу</span></button>
+      <button type="button" id="ctl_gear" class="iconbtn" onclick="toggleCtlForm()" aria-pressed="false" aria-label="Настройки проекта" title="Настройки проекта"><svg class="ui-icon"><use href="#i-pencil"/></svg></button>
       <button class="iconbtn" id="b_board" onclick="toggleBoard()" aria-pressed="false" aria-label="Пульт: все сессии сразу" title="Пульт: все сессии сразу (⌥B)"><svg class="ui-icon"><use href="#i-grid"/></svg></button>
       <button class="iconbtn" id="b_settings" onclick="openSettings()" aria-label="Настройки" title="Настройки"><svg class="ui-icon"><use href="#i-gear"/></svg></button>
       <div id="search_pop" class="search-pop" hidden><div id="search_body" role="region" aria-label="Поиск в выводе"></div></div>
@@ -1785,7 +1792,6 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
       </div>
     </div>
     <section id="controller" class="ctl-page" aria-label="Проект">
-      <div class="ctl-tools"><div id="ctl_limits" class="ctl-limits"></div><button type="button" id="ctl_gear" class="iconbtn" onclick="toggleCtlForm()" aria-pressed="false" aria-label="Настройки проекта" title="Настройки проекта"><svg class="ui-icon"><use href="#i-pencil"/></svg></button></div>
       <p id="ctl_error" class="ctl-error" role="alert" hidden></p>
       <div id="ctl_form" class="ctl-form" hidden></div>
       <div id="ctl_body" class="ctl-body">
@@ -1795,6 +1801,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
           <form id="ctl_reply" class="ctl-reply" onsubmit="event.preventDefault();ctlSay()"></form></div>
       </div>
       <input type="file" id="ctl_files" multiple hidden onchange="ctlChosen(this)" oncancel="choosingImages=false">
+      <div id="ctl_limits" class="ctl-limits"></div>
     </section>
     <section id="board" class="board" aria-label="Пульт">
       <div class="board-tools"><span id="board_summary" class="board-summary" role="status"></span><label class="board-group-pick"><span>Группировать</span><select id="board_group" onchange="setBoardGroup(this.value)"><option value="project">по проектам</option><option value="computer">по компьютерам</option><option value="none">без групп</option></select></label></div>

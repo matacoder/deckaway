@@ -7,6 +7,9 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 - **On a phone you can write to the controller from "Work" too.** The field with the paperclip, the microphone and the send button stands at the bottom of both tabs of a project. It is the same field: its text, files and recording stay when you switch tabs.
 - A message sent from "Work" opens the conversation, where the message and the answer are. If it could not be sent, you stay where you are with the text and files kept.
 - A file pasted or dropped on "Work" appears in that field without switching the tab.
+- **The limits of a project stand at the bottom,** as on a session's page: one line along the lower edge that stays in place while tasks and the conversation scroll, on both tabs of a phone. It hides while the phone's keyboard is open.
+- The row above the tasks is gone; the pencil "Project settings" is in the page's header.
+- On a phone, where the words do not fit, the colour of the number says that a limit runs out too fast or an agent cannot work.
 
 ## 3.4.0
 

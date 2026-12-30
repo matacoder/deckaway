@@ -82,6 +82,7 @@ __PANEL_STYLE__</style></head><body>
       <span class="bar-tools" id="bar_tools"><button class="iconbtn d-only" id="b_help" onclick="openHelp()" aria-label="Как это работает" title="Как это работает"><svg class="ui-icon"><use href="#i-help"/></svg></button><form class="bar-search" id="search_form" role="search"><svg class="ui-icon"><use href="#i-search"/></svg><input id="search_q" type="search" maxlength="200" placeholder="Поиск в выводе" aria-label="Поиск в выводе" title="Поиск по всему выводу сессии, включая прокрутку" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"><button type="button" class="m-only search-close" onclick="closeOutputSearch()" aria-label="Закрыть поиск"><svg class="ui-icon"><use href="#i-x"/></svg></button></form><button class="iconbtn m-only" id="b_search" onclick="openOutputSearch()" aria-label="Поиск в выводе" title="Поиск в выводе"><svg class="ui-icon"><use href="#i-search"/></svg></button></span>
       <button class="iconbtn" id="b_actions" onclick="sheet(true)" aria-label="Действия" title="Действия" aria-haspopup="menu"><svg class="ui-icon"><use href="#i-more"/></svg></button>
       <button class="act stale" id="b_stale" onclick="refreshInterface()" title="Интерфейс обновился, а эта страница открыта от прошлой версии. Черновики сохранятся" hidden><svg class="ui-icon"><use href="#i-refresh"/></svg><span>Обновить страницу</span></button>
+      <button type="button" id="ctl_gear" class="iconbtn" onclick="toggleCtlForm()" aria-pressed="false" aria-label="Настройки проекта" title="Настройки проекта"><svg class="ui-icon"><use href="#i-pencil"/></svg></button>
       <button class="iconbtn" id="b_board" onclick="toggleBoard()" aria-pressed="false" aria-label="Пульт: все сессии сразу" title="Пульт: все сессии сразу (⌥B)"><svg class="ui-icon"><use href="#i-grid"/></svg></button>
       <button class="iconbtn" id="b_settings" onclick="openSettings()" aria-label="Настройки" title="Настройки"><svg class="ui-icon"><use href="#i-gear"/></svg></button>
       <div id="search_pop" class="search-pop" hidden><div id="search_body" role="region" aria-label="Поиск в выводе"></div></div>
@@ -137,7 +138,6 @@ __PANEL_STYLE__</style></head><body>
       </div>
     </div>
     <section id="controller" class="ctl-page" aria-label="Проект">
-      <div class="ctl-tools"><div id="ctl_limits" class="ctl-limits"></div><button type="button" id="ctl_gear" class="iconbtn" onclick="toggleCtlForm()" aria-pressed="false" aria-label="Настройки проекта" title="Настройки проекта"><svg class="ui-icon"><use href="#i-pencil"/></svg></button></div>
       <p id="ctl_error" class="ctl-error" role="alert" hidden></p>
       <div id="ctl_form" class="ctl-form" hidden></div>
       <div id="ctl_body" class="ctl-body">
@@ -147,6 +147,7 @@ __PANEL_STYLE__</style></head><body>
           <form id="ctl_reply" class="ctl-reply" onsubmit="event.preventDefault();ctlSay()"></form></div>
       </div>
       <input type="file" id="ctl_files" multiple hidden onchange="ctlChosen(this)" oncancel="choosingImages=false">
+      <div id="ctl_limits" class="ctl-limits"></div>
     </section>
     <section id="board" class="board" aria-label="Пульт">
       <div class="board-tools"><span id="board_summary" class="board-summary" role="status"></span><label class="board-group-pick"><span>Группировать</span><select id="board_group" onchange="setBoardGroup(this.value)"><option value="project">по проектам</option><option value="computer">по компьютерам</option><option value="none">без групп</option></select></label></div>
