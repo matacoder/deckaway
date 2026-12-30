@@ -148,7 +148,11 @@ function closeController(){
   ctl.on=ctl.read=false;clearInterval(ctl.timer);document.body.classList.remove("ctl-on");boardStore("controller",null);
   $("board_title").textContent=tr("Пульт");renderTabs();
 }
-function ctlTab(tab){if(tab!==ctl.tab)leaveVoice();ctl.tab=tab;renderController()}
+// The conversation's field stands under both tabs, so what is spoken to it goes on; an answer is hidden with its card.
+function ctlTab(tab){
+  if(tab!==ctl.tab&&(voice.rec||voice.starting)?.target?.project!==ctlSayField())leaveVoice();
+  ctl.tab=tab;renderController();
+}
 function toggleCtlForm(){leaveVoice();ctl.form=ctl.form?"":"settings";if(ctl.form)ctlForm();renderController()}
 
 /* ---------- view ---------- */

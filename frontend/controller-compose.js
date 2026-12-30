@@ -70,7 +70,7 @@ function ctlComposer(field,label,say=false){
   root.append(files,state,row);ctlRenderField(field,root);
   return root;
 }
-// Hidden (the other tab of a phone) it has no height yet; it is fitted when it is shown (ctlSettle).
+// Hidden (an answer behind a phone's other tab, any field behind the settings) it has no height yet; it is fitted when it is shown (ctlSettle).
 // Empty, it is as high as its buttons: a browser counts a wrapped hint as text, and the field would shrink at the first letter.
 function ctlFit(input){
   input.style.height="auto";
@@ -211,11 +211,7 @@ function ctlFileGoal(e){
   const name=(task?ctl.data?.tasks.find(item=>item.id===task)?.title:ctlProjectName(field))||tr("Проект");
   return {...(refusal?{ok:false,text:refusal}:{ok:true,text:"Отпустите, чтобы приложить к «{0}»",args:[name]}),
     attached:()=>ctlDraft(field).files.filter(entry=>!entry.error).length,here:()=>true,
-    take:files=>{
-      // On a phone the conversation may be behind the other tab.
-      if(ctl.on&&field===ctlSayField()&&ctl.tab!=="talk"&&$("ctl_tabs").offsetParent)ctlTab("talk");
-      return ctlAttach(field,files);
-    }};
+    take:files=>ctlAttach(field,files)};
 }
 function ctlProjectName(field){return ctl.projects.find(project=>project.key===ctlPlace(field).key)?.name||""}
 
@@ -237,9 +233,14 @@ async function ctlSubmit(field,action,body,failed){
     await api(instancePath(ctlPlace(field).deck,"/api/"+action),{...body,text:typed.trim(),...(files.length?{attachments}:{})},true);
     draft.text=ctlRest(draft.text,typed);draft.files=draft.files.filter(entry=>!shown.includes(entry));
     for(const entry of shown)if(entry.preview)URL.revokeObjectURL(entry.preview);
+    ctlFollow(field);
   }catch(e){if(e.message!==STALE)toast(tr(failed)+": "+e.message)}
   finally{draft.sending=false;ctlKeep();ctlRenderField(field)}
   await loadController();loadControllers();
+}
+// On a phone the message and its answer are behind the other tab: without them the field would only look emptied.
+function ctlFollow(field){
+  if(ctl.on&&field===ctlSayField()&&ctl.tab==="work"&&$("ctl_tabs").offsetParent)ctlTab("talk");
 }
 function ctlSay(){return ctlSubmit(ctlSayField(),"controller_say",{project:ctl.id},"Не отправлено")}
 

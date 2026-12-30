@@ -2,6 +2,12 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.4.1
+
+- **On a phone you can write to the controller from "Work" too.** The field with the paperclip, the microphone and the send button stands at the bottom of both tabs of a project. It is the same field: its text, files and recording stay when you switch tabs.
+- A message sent from "Work" opens the conversation, where the message and the answer are. If it could not be sent, you stay where you are with the text and files kept.
+- A file pasted or dropped on "Work" appears in that field without switching the tab.
+
 ## 3.4.0
 
 - **A task's pictures open over the page.** A tap on a picture of a task opens it in the panel's own viewer instead of a bare file in a new tab: "2 / 4 · Result · Phone", arrows and swipes through all pictures of the task, and closing returns to the same place.

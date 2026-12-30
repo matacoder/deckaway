@@ -42,7 +42,6 @@ test('a project shows its work, the reviews behind it and takes a wish @smoke', 
   await expect(page.locator('.ctl-past figcaption')).toHaveText(['Как было', 'Как стало']);
   await page.locator('#ctl_queue .ctl-btn', { hasText: 'Не брать' }).click();
   await expect.poll(() => app.controllerActions.at(-1)).toEqual(['act', { id: 3, do: 'stop' }]);
-  await page.locator('#ctl_tabs [data-tab=talk]').click();
   await page.locator('#ctl_say').fill('Добавь фильтр по клубу');
   await page.locator('#ctl_reply .sendbtn').click();
   await expect.poll(() => app.controllerActions.at(-1)).toEqual(['say', { project: 1, text: 'Добавь фильтр по клубу' }]);
@@ -143,6 +142,103 @@ for (const width of [390, 1280]) test(`files go with a message to the project, w
   await expect(field.locator('.ctl-file')).toHaveCount(0);
   expect(app.uploads.map(upload => upload.project)).toEqual(['1', '1']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+// Work longer than a phone's screen, and a conversation too.
+const phoneWork = async (app, page) => {
+  const one = project();
+  one.tasks.push(...Array.from({ length: 12 }, (_, i) => task(20 + i, 'Сделанная задача ' + i, 'done', { stage: 'commit', finished: at - 9000, ships: true, runs: [run(40 + i, 'build', 'ok', 'codex', 'Готово')] })));
+  one.messages = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, who: 'owner', text: 'Сообщение ' + (i + 1), task: null, at: at - 900 + i }));
+  app.controllers = [one];
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  await expect(page.locator('.ctl-past')).toHaveCount(13);
+};
+
+test('on a phone the field stands still under the work and covers nothing of it @smoke', async ({ app, page }) => {
+  await phoneWork(app, page);
+  const form = page.locator('#ctl_reply');
+  await expect(page.locator('.ctl-reply')).toHaveCount(1);
+  await expect(page.locator('#ctl_talk')).toBeHidden();
+  for (const part of ['.ctl-attach', '#ctl_say', '.micbtn', '.sendbtn']) await expect(form.locator(part)).toBeInViewport({ ratio: 1 });
+  const place = await form.boundingBox(), list = await page.locator('.ctl-work').boundingBox();
+  expect(place.y + place.height).toBeLessThanOrEqual(844.5);
+  expect(Math.abs(list.y + list.height - place.y)).toBeLessThan(1);
+  await page.locator('.ctl-work').evaluate(box => { box.scrollTop = box.scrollHeight; });
+  expect(await form.boundingBox()).toEqual(place);
+  const last = page.locator('.ctl-past').last().getByRole('button', { name: 'Выкатить' }), button = await last.boundingBox();
+  expect(button.y + button.height).toBeLessThanOrEqual(place.y);
+  await last.click({ trial: true });
+  await page.locator('#ctl_tabs [data-tab=talk]').click();
+  expect(await form.boundingBox()).toEqual(place);
+  await page.locator('#ctl_gear').click();
+  await expect(form).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+test('a message begun under the work keeps its text and files, and opens the conversation once it is sent', async ({ app, page }) => {
+  await phoneWork(app, page);
+  const field = page.locator('#ctl_reply .ctl-compose'), input = page.locator('#ctl_say'), view = page.locator('#controller'), send = page.locator('#ctl_reply .sendbtn');
+  const tab = name => page.locator(`#ctl_tabs [data-tab=${name}]`).click();
+  await input.fill('Поправь отступ');
+  await attach(page, field, [file('экран.png')]);
+  await tab('talk');
+  await expect(input).toHaveValue('Поправь отступ');
+  await expect(field.locator('.ctl-file')).toContainText('экран.png');
+  await tab('work');
+  await page.evaluate(() => {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: { types: ['Files'], files: [new File(['x'], 'вставка.txt')], getData: () => '' } });
+    document.body.dispatchEvent(event);
+  });
+  await expect(field.locator('.ctl-file')).toHaveCount(2);
+  await expect(field.locator('.ctl-file progress')).toHaveCount(0);
+  await expect(view).toHaveAttribute('data-tab', 'work');
+
+  await page.route('**/api/controller_say', route => route.fulfill({ status: 400, json: { error: 'Нет места' } }), { times: 1 });
+  await send.click();
+  await expect(page.locator('#toast')).toContainText('Нет места');
+  await expect(view).toHaveAttribute('data-tab', 'work');
+  await expect(input).toHaveValue('Поправь отступ');
+  await expect(field.locator('.ctl-file')).toHaveCount(2);
+
+  await send.click();
+  await expect(view).toHaveAttribute('data-tab', 'talk');
+  await expect(input).toHaveValue('');
+  await expect(field.locator('.ctl-file')).toHaveCount(0);
+  expect(app.controllerActions.at(-1)[1].attachments).toHaveLength(2);
+  expect(await page.locator('#ctl_talk').evaluate(box => box.scrollHeight - box.scrollTop - box.clientHeight)).toBeLessThanOrEqual(1);
+});
+
+test('an answer sent on a phone leaves the owner at the work, and an empty project keeps its button', async ({ app, page }) => {
+  app.controllers = [project()];
+  Object.assign(app.controllers[0].tasks[1], { state: 'asks', question: 'Какой банк?' });
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  await page.locator('.ctl-question textarea').fill('Любой');
+  await page.locator('.ctl-question .pri').click();
+  await expect.poll(() => app.controllerActions.at(-1)?.[1].text).toBe('Любой');
+  await expect(page.locator('.ctl-question textarea')).toHaveValue('');
+  await expect(page.locator('#controller')).toHaveAttribute('data-tab', 'work');
+  Object.assign(app.controllers[0], { repos: [], tasks: [] });
+  await page.evaluate(() => loadController());
+  await page.locator('.ctl-empty').getByRole('button', { name: 'Добавить репозиторий' }).click();
+  await expect(page.locator('#ctl_form')).toBeVisible();
+});
+
+test('on a wide screen the one field stays under the conversation, and sending changes no tab', async ({ app, page }) => {
+  app.controllers = [project()];
+  await app.open({ width: 1280, height: 860 });
+  await page.evaluate(() => openController('1'));
+  await expect(page.locator('.ctl-card')).toBeVisible();
+  const [work, talk, form] = await Promise.all(['.ctl-work', '#ctl_talk', '.ctl-reply'].map(part => page.locator(part).boundingBox()));
+  expect(form.x).toBeGreaterThanOrEqual(work.x + work.width);
+  expect(Math.abs(form.y - talk.y - talk.height)).toBeLessThan(1);
+  await page.locator('#ctl_say').fill('Сделай иконку');
+  await page.locator('#ctl_reply .sendbtn').click();
+  await expect.poll(() => app.controllerActions.at(-1)?.[0]).toBe('say');
+  await expect(page.locator('#ctl_say')).toHaveValue('');
+  await expect(page.locator('#controller')).toHaveAttribute('data-tab', 'work');
 });
 
 test('the conversation opens at its last message, and stays where the owner scrolled it', async ({ app, page }) => {

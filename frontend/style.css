@@ -1543,8 +1543,10 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
   .ctl-tabs{display:flex;flex:none;border-bottom:1px solid var(--bd)}
   .ctl-tabs button{flex:1;min-height:var(--tap);color:var(--mut);border-bottom:2px solid transparent}
   .ctl-tabs button[aria-pressed=true]{color:var(--fg2);font-weight:600;border-color:var(--acc)}
-  .ctl-page[data-tab=work] .ctl-side,.ctl-page[data-tab=talk] .ctl-work{display:none}
-  .ctl-work,.ctl-side{flex:1}.ctl-side{border:0;padding:0}
+  .ctl-page[data-tab=work] .ctl-talk,.ctl-page[data-tab=talk] .ctl-work{display:none}
+  .ctl-work,.ctl-side{flex:1}.ctl-work{padding-bottom:var(--s-16)}.ctl-side{border:0;padding:0}
+  /* Under the work only the field is left of the conversation: the list runs up to its line. */
+  .ctl-page[data-tab=work] .ctl-side{flex:none;margin-top:calc(-1*var(--s-16))}
 }
 @media (max-width:760px),(pointer:coarse) and (max-height:500px){
   .ctl-page{font-size:var(--t-15)}

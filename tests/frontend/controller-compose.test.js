@@ -86,3 +86,26 @@ test('dictation needs no session, stays in its field unsent, and stops when the 
     expect(window.ctlSubmit).not.toHaveBeenCalled();
   }finally{window.eval('stopVoice()');window.close()}
 });
+
+test('another tab goes on recording for the field under both, and stops an answer hidden with its card',async()=>{
+  const tracks=[],window=await project({setup:microphone(tracks)}),doc=window.document;
+  const spoken=()=>window.eval('voice.rec?.target.project');
+  try{
+    window.runVoice=jest.fn();
+    // The tab changes while the microphone is still being switched on, and again while it records.
+    let ready;window.voiceEngine=()=>new Promise(done=>{ready=done});
+    doc.querySelector('#ctl_reply .micbtn').click();window.ctlTab('talk');ready('');await settle();
+    expect(spoken()).toBe('1:say');
+    window.ctlTab('work');
+    expect(spoken()).toBe('1:say');expect(tracks[0].stop).not.toHaveBeenCalled();
+    expect(doc.querySelector('#ctl_reply .micbtn').getAttribute('aria-pressed')).toBe('true');
+    window.closeController();
+    expect(spoken()).toBeUndefined();expect(tracks[0].stop).toHaveBeenCalledTimes(1);
+
+    window.openController('1');await settle();window.voiceEngine=async()=>'';
+    doc.querySelector('.ctl-question .micbtn').click();await settle();
+    expect(spoken()).toBe('1:answer:4');
+    window.ctlTab('talk');
+    expect(spoken()).toBeUndefined();expect(tracks[1].stop).toHaveBeenCalledTimes(1);
+  }finally{window.eval('stopVoice()');window.close()}
+});
