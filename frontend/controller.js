@@ -9,7 +9,7 @@ const CTL_DOING={card:"открывает карточку в трекере",sa
 const CTL_PREPARE={clone:"Скачать",setup:"Подготовить",trial:"Проверить"};
 const CTL_RUN={running:"идёт",ok:"принято",changes:"вернул на доработку",failed:"не справился",stopped:"остановлено",skipped:"пропущено"};
 const CTL_ENDED={done:"готово, в ветке",cancelled:"отменено",failed:"не вышло"};
-const ctl={on:false,back:"",deck:"",id:null,key:null,projects:[],asked:new Map(),data:null,error:"",timer:null,tab:"work",form:"",open:new Set(),logs:new Map(),signs:new Map(),busy:"",read:false};
+const ctl={on:false,back:"",deck:"",id:null,key:null,projects:[],asked:new Map(),data:null,answered:0,error:"",timer:null,tab:"work",form:"",open:new Set(),logs:new Map(),signs:new Map(),busy:"",read:false};
 
 /* ---------- pure: tests require these ---------- */
 // Stages of a task as steps: the latest run of each decides its look; a stage the task skips is not shown.
@@ -95,10 +95,13 @@ async function loadControllers(){
   }));
 }
 async function loadController(){
-  if(!ctl.on||!ctl.id||document.hidden||ctl.busy===ctl.key)return;
+  if(!ctl.on||!ctl.id)return;
+  // Three polls without an answer (a hidden tab, a lost connection): the model's last speed is no longer its speed.
+  if(ctl.data?.local&&Date.now()-ctl.answered>CTL_POLL*3){ctl.data.local=null;renderController()}
+  if(document.hidden||ctl.busy===ctl.key)return;
   const key=ctl.key;ctl.busy=key;
-  try{const data=await ctlApi("/api/controller?id="+ctl.id);if(ctl.key!==key)return;const first=!ctl.data;ctl.data=data;ctl.error="";for(const task of data.tasks)for(const run of task.runs)if(run.state==="running"&&run.agent==="code"&&ctl.open.has("r"+run.id))ctlLog(run);if(first&&ctl.form)ctlForm()}
-  catch(e){if(ctl.key===key)ctl.error=e.message}finally{if(ctl.busy===key)ctl.busy=""}
+  try{const data=await ctlApi("/api/controller?id="+ctl.id);if(ctl.key!==key)return;const first=!ctl.data;ctl.data=data;ctl.answered=Date.now();ctl.error="";for(const task of data.tasks)for(const run of task.runs)if(run.state==="running"&&run.agent==="code"&&ctl.open.has("r"+run.id))ctlLog(run);if(first&&ctl.form)ctlForm()}
+  catch(e){if(ctl.key===key){ctl.error=e.message;if(ctl.data)ctl.data.local=null}}finally{if(ctl.busy===key)ctl.busy=""}
   renderController();
 }
 async function ctlSend(action,body,failed){
@@ -187,14 +190,14 @@ function renderController(){
   ctlDraw("ctl_queue",[parts.queue,data.waits,data.settings,data.repos.length,parts.now.length,Math.floor(now()/10)],()=>ctlQueue(parts,data));
   ctlDraw("ctl_past",[parts.past,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[]);
   // Just opened (the other tab, the settings or another page stood here), the conversation begins at its last message.
-  ctlStayLow(()=>{ctlDrawLimits(data.usage);ctlDraw("ctl_talk",[data.messages,data.thinking,data.thinker],()=>ctlTalk(data));ctlSettle()},!ctl.read);
+  ctlStayLow(()=>{ctlDrawLimits(data);ctlDraw("ctl_talk",[data.messages,data.thinking,data.thinker],()=>ctlTalk(data));ctlSettle()},!ctl.read);
   ctl.read=$("ctl_talk").clientHeight>0;
 }
-// The limits of the computer the project lives on, not of the one chosen for the terminals.
-function ctlDrawLimits(usage){
-  const line=quotaLine(usage);
-  ctlDraw("ctl_limits",line?.outerHTML||"",()=>line?[line]:[]);
-  fitQuotas($("ctl_limits"));
+// The limits and the local model of the computer the project lives on, not of the one chosen for the terminals.
+function ctlDrawLimits({usage,local}){
+  const box=$("ctl_limits"),line=quotaLine(usage,"",local),sign=line?.outerHTML||"";
+  if($("viewer").hidden&&ctl.signs.get("ctl_limits")!==sign){ctl.signs.set("ctl_limits",sign);drawQuotas(box,line)}
+  fitQuotas(box);
 }
 function ctlHeading(text,count){return el("h3","ctl-heading",el("span","",text),...(count?[el("span","board-count",String(count))]:[]))}
 function ctlAgent(agent){return agent&&agent!=="code"?agentIcon({agent}):el("span","ag",svgIcon("terminal"))}

@@ -139,6 +139,11 @@ aside{position:relative;width:min(var(--side-w,248px),40vw);flex:none;background
 .quota-item:not(.on) .ag{opacity:.6}
 .quota-item .ag{align-self:center}.quota-plan{color:var(--mut)}.quota-item .quota-reset{margin-left:2px;color:var(--dim)}
 .quota-item .ag{width:14px;height:14px;font-size:var(--t-14)}
+/* The local model stands after the subscriptions and is never folded: its words shorten instead. */
+.quota-item:not(.quota-local){flex:none}.quota-local{min-width:0}
+.quota-local .ui-icon{width:var(--icon-sm);height:var(--icon-sm)}
+.quota-state{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--fg)}
+.quota-local.off .ag,.quota-local.off .quota-state{color:var(--mut)}
 .good{color:var(--ok)}.dim{color:var(--dim)}
 .local-live-line{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-left:auto;min-width:0;min-height:22px;font-size:var(--t-11);font-variant-numeric:tabular-nums;white-space:nowrap}
 .local-state{color:var(--mut);overflow:hidden;text-overflow:ellipsis}
@@ -431,7 +436,7 @@ body.is-codex .question-key{display:inline-flex!important;align-items:center;jus
 .quick-add{margin-top:12px;min-height:var(--h);padding:var(--s-4) var(--s-16);border:1px solid var(--bd);border-radius:var(--r-btn);background:var(--side2);color:var(--fg2)}
 .composer-status{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:var(--s-8) 0 0;font-size:var(--t-12);color:var(--mut)}
 .composer-status:empty{display:none}
-.send-state{min-height:1.4em}
+.send-state{min-width:0;min-height:1.4em}
 .send-state.error{color:var(--bad-text)}
 .voice-state{display:flex;align-items:center;gap:8px;width:100%;margin:0 0 8px;padding:6px 10px;border:0;border-radius:var(--r);background:var(--side2);font:inherit;font-size:var(--t-13);color:var(--fg2);text-align:left;cursor:pointer}
 .voice-state[hidden]{display:none}
@@ -461,7 +466,7 @@ body.is-codex .question-key{display:inline-flex!important;align-items:center;jus
 #send_state .local-live-line{display:inline-flex;margin:0;font-size:var(--t-12);gap:10px}
 #send_state .composer-model{margin-right:8px}
 .session-status.open{flex-wrap:wrap}.quota-more{flex:none;min-width:28px;height:20px;padding:0 6px;border-radius:var(--r-sm);color:var(--mut);background:var(--side2)}.quota-more[aria-expanded=true]{color:var(--fg)}
-.session-status{display:inline-flex;align-items:center;gap:2px var(--s-16);font-size:var(--t-12);font-variant-numeric:tabular-nums;white-space:nowrap}
+.session-status{display:inline-flex;min-width:0;max-width:100%;align-items:center;gap:2px var(--s-16);font-size:var(--t-12);font-variant-numeric:tabular-nums;white-space:nowrap}
 .session-status .composer-model{margin-right:0;overflow:hidden;text-overflow:ellipsis}
 #send_state .sleep-line{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px 8px;white-space:normal}
 #send_state .wake-btn{min-height:28px;padding:2px 12px;border:0;border-radius:var(--r-btn);background:var(--acc);color:var(--on-acc);font-size:var(--t-13);font-weight:600}

@@ -3,6 +3,7 @@ import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import threading
+import time
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -176,6 +177,42 @@ class RemoteModelsTests(PanelCase):
         rows = self.request('GET', '/api/remote_models', headers=self.owner)[2]['computers']
         self.assertEqual([row['status'] for row in rows], ['stopped', 'unsupported', 'unpaired', 'offline'])
         self.assertTrue(all(row['models'] == [] for row in rows))
+
+    def test_the_model_beside_the_limits_is_checked_without_writing_and_asks_each_computer_once(self):
+        def settled():
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                answer = self.request('GET', '/api/local_now', headers=self.owner)[2]
+                if answer['checked']:
+                    return answer
+                time.sleep(0.01)
+            self.fail('the check did not end')
+
+        row = {'profile': 'b' * 24, 'model': 'far/model', 'name': 'Far model', 'context_length': 4096, 'tool_tested': True}
+        catalog = Mock(return_value={'instance': 'c' * 24, 'models': [row]})
+        self.panel.remote_decks = SimpleNamespace(status=lambda: {'decks': [{'id': CONNECTION, 'name': 'RED'}]}, model_catalog=catalog)
+        profiles = self.panel.model_service()
+        # One model of that computer is saved here, another is not.
+        profiles.register_paired(self.panel.paired_profile_metadata(
+            {'deck': CONNECTION, 'instance': 'c' * 24, 'profile': 'd' * 24, 'model': 'old/model'}, {**row, 'model': 'old/model', 'name': 'Old'}, 'RED'))
+        profiles.save({'name': 'Studio', 'url': self.model_url, 'key': 'manual-key'})
+        self.manager.status.return_value['running'] = False
+        before = profiles.path.read_bytes()
+        self.assertEqual(self.request('GET', '/api/local_now')[0], 401)
+        with patch('integrations.lmstudio.models', side_effect=OSError(self.model_url)) as ask, patch.object(profiles, 'probe') as probe:
+            answer = settled()
+            self.assertEqual(ask.call_args.args, (self.model_url, 'manual-key'))
+        self.assertEqual(answer['model'], {'name': 'Far model · RED', 'state': 'ready', 'tokens_per_second': None})
+        self.assertEqual(catalog.call_count, 1)
+        probe.assert_not_called()
+        self.assertEqual(profiles.path.read_bytes(), before)
+        for secret in (self.model_url, 'manual-key', MODEL_KEY, 'b' * 24, CONNECTION):
+            self.assertNotIn(secret, json.dumps(answer))
+
+    def test_the_model_beside_the_limits_never_breaks_the_page(self):
+        with patch.object(self.panel, 'model_service', side_effect=ValueError('http://secret-address')), patch('builtins.print') as log:
+            self.assertEqual(self.panel.local_now(), {'checked': True, 'model': None})
+        self.assertNotIn('secret-address', str(log.call_args_list))
 
     def test_managed_endpoint_must_still_be_owned_after_connecting(self):
         # The saved state picks the model; the one slow check is the decisive one, on the connected socket.

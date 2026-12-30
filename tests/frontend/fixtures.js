@@ -70,6 +70,7 @@ const test = base.extend({
       localInventory:{supported:false,reason:'nvidia_unavailable',gpus:[],candidates:[]},localActions:[],
       lmstudio:{available:true,profiles:[],discovery:{phase:"idle",results:[]}},lmActions:[],newSessions:[],updates: [], updateError: null, kimiConfig: {configured: false, model: "k3"}, kimiSaves: [],
       telegramConfig:{available:true,configured:false,paired:false,enabled:true},telegramSaves:[],
+      localNow: { checked: true, model: null }, localNowRequests: 0,
       controllers: [], controllerActions: [], controllerRepos: [],
       board: {}, boardRequests: [], quiets: [],
       sessionRequests: [], screenStream: null, streamRequests: [], sessionGate: null, sessionCaptured: false, authExpired: false,
@@ -117,6 +118,7 @@ const test = base.extend({
           const language=(await page.context().cookies(url.toString())).find(x=>x.name==='cc_lang')?.value||app.language;
           return route.fulfill({ contentType: 'text/html', body: renderLocalized(html.replace('__PANEL_REVISION__', app.revision),language,app.catalogs[language]) });
         case '/api/local_inference': return json(app.localInference);
+        case '/api/local_now': app.localNowRequests++;return json(app.localNow);
         case '/api/remote_models': return json({computers:[]});
         case '/api/local_inventory': return json({inventory:app.localInventory});
         case '/api/local_install': case '/api/local_start': case '/api/local_stop': case '/api/local_rollback': case '/api/local_switch':

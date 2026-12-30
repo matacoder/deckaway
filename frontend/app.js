@@ -738,7 +738,7 @@ function renderSendState(){
   }else{
     const line=session&&settled?sessionStatus(session):null;
     // The status is live for screen readers; re-rendering identical text every second would be re-announced.
-    if(line){if(shown!==line.outerHTML)d.replaceChildren(line);d.dataset.line=line.outerHTML;fitQuotas(d.parentElement)}
+    if(line){const sign=line.outerHTML;if(shown!==sign)drawQuotas(d,line);d.dataset.line=sign;fitQuotas(d.parentElement)}
     else d.textContent=status?status.text:(isMobile()?tr("Enter ↵ · ↑ отправить"):tr("Enter отправить · ⇧Enter ↵"));
   }
   d.classList.toggle("error",Boolean(status&&status.error));
@@ -1086,7 +1086,7 @@ function resetInstanceState(known,host=null){
   sessions=known;currentHost=host;
   question={name:null,data:null,expanded:false,busy:null,textIndex:null};loadingQuestion=false;
   loadingSessions=null;queuedSessions=null;sessionsQueued=false;load.done=false;
-  lastAg={};usageData={};ghLogin=null;lastGh=0;repos=[];integReady.usage=integReady.lm=false;
+  lastAg={};usageData={};resetLocalNow();ghLogin=null;lastGh=0;repos=[];integReady.usage=integReady.lm=false;
   lmData={profiles:[],discovery:{}};lmRefreshPending=null;resetLocalSetup();
   telegramConfig={};panelVersion=null;UI_PANEL_VERSION=null;panelUpdating=false;hubSignature="";
   // Backups, the recovery code and the update entry belong to the computer we leave.
@@ -1397,6 +1397,7 @@ function restoreInstance(){
 }
 restoreInstance();
 loadMetrics();setInterval(loadMetrics,5000);
+askLocalNow();setInterval(askLocalNow,1000);  // It decides itself when the next question is due.
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadMetrics()});
 
 checkGithubFoot(true);setInterval(checkGithubFoot,5000);
@@ -1413,7 +1414,7 @@ load();setInterval(load,2500);
 
 loadDeckSettings().catch(e=>{if(!e.offline)toast(e.message)});
 loadInbox();setInterval(loadInbox,5000);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden){loadInbox();loadBoard()}});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){loadInbox();loadBoard();askLocalNow();loadController()}});
 // Last: everything above is declared. What this browser showed before is on screen before the first answer.
 applyTheme();showRemembered();showRememberedDecks();renderTabs();show();renderInteg();
 if(boardStored("on",false)===true)setBoard(true);

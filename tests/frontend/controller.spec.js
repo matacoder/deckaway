@@ -794,6 +794,36 @@ test('the limits are of the computer the project lives on, with its note that th
   await expect(page.locator('#send_state .quota-percent').first()).toHaveText('90%');
 });
 
+const local = (state, tokens_per_second = null) => ({ checked: true, model: { name: 'Qwen4 Flash-Next Heretic 256K', state, tokens_per_second } });
+for (const width of [320, 390, 1280]) test(`the local model stands in the limits line and never folds (${width})`, async ({ app, page }) => {
+  app.controllers = [{ ...project(), usage: limits(), local: local('generating', 41.6) }];
+  await app.open({ width, height: 844 });
+  await page.evaluate(() => openController('1'));
+  const model = page.locator('#ctl_limits .quota-local'), shown = page.locator('#ctl_limits .quota-item:not(.quota-local):visible');
+  await expect(model).toBeVisible();
+  await expect(page.locator('#ctl_limits .session-status')).toHaveCount(1);
+  await expect(model).toHaveAttribute('title', 'Qwen4 Flash-Next Heretic 256K · 42 ток/с');
+  const few = await shown.count();
+  expect(few).toBeGreaterThanOrEqual(1);
+  // Whatever the model does, the limits beside it stay as they are and its words are read whole.
+  for (const [state, rate, text] of [['generating', 0.4, 'ждёт ответа'], ['waiting', null, 'ждёт ответа'], ['busy', null, 'занята'], ['ready', null, 'готова'], ['unavailable', null, 'недоступна'], ['generating', 412.4, '412ток/с']]) {
+    app.controllers[0].local = local(state, rate);
+    await page.evaluate(() => loadController());
+    await expect(model).toHaveText(text);
+    await expect(model).toBeVisible();
+    await expect(shown).toHaveCount(few);
+    expect(await model.evaluate(item => [...item.querySelectorAll('.quota-state')].every(part => part.scrollWidth <= part.clientWidth))).toBe(true);
+    await inside(page, width);
+  }
+  app.controllers[0].usage = {};
+  await page.evaluate(() => loadController());
+  await expect(page.locator('#ctl_limits .quota-item')).toHaveCount(1);
+  await expect(model).toBeVisible();
+  app.controllers[0].local = { checked: true, model: null };
+  await page.evaluate(() => loadController());
+  await expect(page.locator('#ctl_limits')).toBeHidden();
+});
+
 test('a repository keeps its fixed trees and its own commands',async ({ app, page }) => {
   app.controllers = [project()];
   await app.open({ width: 1280, height: 860 });

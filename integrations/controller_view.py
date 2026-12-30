@@ -42,7 +42,7 @@ class View:
         return {'id': project['id'], 'name': project['name'], 'settings': settings, 'tasks': tasks, 'usage': usage,
                 'standing': agents.standing(usage, self.clock()), 'workers': agents.workers(), 'waits': self.waits(project, settings, self.clock()),
                 'repos': repos, 'messages': messages, 'attaches': True,  # The page offers no files to a computer that would lose them.
-                'thinking': thinker is not None, 'thinker': thinker or None}
+                'thinking': thinker is not None, 'thinker': thinker or None, 'local': self.local()}
 
     def shot(self, task, number):
         pictures = pictures_of(self.store.one('tasks', task)['data'])

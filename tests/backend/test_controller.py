@@ -215,6 +215,13 @@ class PipelineTest(ControllerCase):
         self.assertNotIn('codex', dict(self.stages).values())
         self.assertEqual(self.control.payload(self.project)['workers'], ['claude', 'antigravity'])
 
+    def test_the_local_model_is_shown_beside_the_limits_and_chooses_no_agent(self):
+        self.assertIsNone(self.control.payload(self.project)['local'])
+        state = {'checked': True, 'model': {'name': 'Qwen', 'state': 'generating', 'tokens_per_second': 41.6}}
+        self.control.local = lambda: state
+        shown = self.control.payload(self.project)
+        self.assertEqual((shown['local'], shown['usage']), (state, {}))
+
     def test_an_agent_without_a_usable_answer_hands_the_stage_to_another_vendor(self):
         self.answers['journey'] = [None, OK]
         self.task()

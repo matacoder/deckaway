@@ -157,6 +157,7 @@ gateway = Gateway(lambda: remote_decks)  # Looked up on each call: the service c
 
 
 _lmstudio = None
+_local_now = None
 _model_relay = None
 _lm_lock = threading.RLock()
 _local_inference, _local_service_lock = None, threading.Lock()
@@ -356,7 +357,35 @@ def local_load_status():
     return {**_model_relay.load.snapshot(), 'now': local_load.live_now(activity)}
 
 
-def model_profiles():
+def check_local_models():
+    """Every connected computer is asked once for all of its models, saved here or not; nothing is written."""
+    from integrations import lmstudio, local_load
+    computers = remote_models.catalog_listing(remote_decks)['computers']
+
+    def ask(profile):
+        saved = model_service().get(profile['id'])
+        return lmstudio.models(saved['url'], saved.get('key', ''), timeout=1.5)
+
+    connected = [{**profile, 'status': 'online'} for profile in connected_models(computers)]
+    return local_load.known_models(model_profiles(computers)['profiles'] + connected, ask)
+
+
+def local_now():
+    """The local model beside the limits. A failure only leaves it out: the limits and a project's page go on."""
+    global _local_now
+    try:
+        from integrations import local_load
+        with _lm_lock:
+            if _local_now is None:
+                _local_now = local_load.LocalNow(check_local_models, lambda: model_service().status()['profiles'])
+        return _local_now.state()
+    except (ImportError, OSError, ValueError) as error:
+        print(f'Local model state: {type(error).__name__}', flush=True)
+        return {'checked': True, 'model': None}
+
+
+def model_profiles(computers=None):
+    """`computers`: the connected computers' models just read, so that they are not asked again."""
     status = model_service().status()
     if any(profile.get('managed_release') for profile in status['profiles']):
         try:
@@ -371,7 +400,9 @@ def model_profiles():
                 online = local['running'] and releases[profile['id']] == local['active']
                 profile['status'] = 'online' if online else 'offline'
     paired = {descriptor['deck'] for profile in status['profiles'] if (descriptor := profile.get('paired_model'))}
-    catalog = {row['deck']: row for row in remote_models.catalog_listing(remote_decks, paired)['computers']} if paired else {}
+    if computers is None:
+        computers = remote_models.catalog_listing(remote_decks, paired)['computers'] if paired else []
+    catalog = {row['deck']: row for row in computers}
     for profile in status['profiles']:
         if descriptor := profile.get('paired_model'):
             peer = catalog.get(descriptor['deck'], {})
@@ -409,15 +440,19 @@ def register_paired_model(data):
         return service.get(identity)
 
 
-def worker_profiles():
-    _, managed = published_models()
-    if managed:
-        yield managed
-    for peer in remote_models.catalog_listing(remote_decks)['computers']:
+def connected_models(computers):
+    for peer in computers:
         for model in peer['models']:
             descriptor = {'deck': peer['deck'], 'instance': peer['instance'],
                           'profile': model['profile'], 'model': model['model']}
             yield {'id': '', 'url': '', **paired_profile_metadata(descriptor, model, peer['name'])}
+
+
+def worker_profiles():
+    _, managed = published_models()
+    if managed:
+        yield managed
+    yield from connected_models(remote_models.catalog_listing(remote_decks)['computers'])
 
 
 def worker_resolve(profile):
@@ -1669,7 +1704,7 @@ def controller_service():
     with _controller_lock:
         if _controller is None:
             from integrations.controller import Controller
-            _controller = Controller(os.path.expanduser('~/.config/cc-panel'), tmux, usage, DEFAULT_LANGUAGE, tr=tray_text, notify=controller_notice)
+            _controller = Controller(os.path.expanduser('~/.config/cc-panel'), tmux, usage, DEFAULT_LANGUAGE, tr=tray_text, notify=controller_notice, local=local_now)
         return _controller
 
 
@@ -4898,6 +4933,8 @@ class Handler(BaseHTTPRequestHandler):
             except (ImportError, ValueError, OSError) as error:
                 self.log_failure(error)
                 return self.send_json(503, {'error': 'Local model load is unavailable'})
+        if self.path == '/api/local_now':
+            return self.send_json(200, local_now())
         if self.path == '/api/lmstudio':
             try:
                 return self.send_json(200, model_profiles())

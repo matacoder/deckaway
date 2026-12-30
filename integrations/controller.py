@@ -33,9 +33,10 @@ OPEN = ('queued', 'running', 'asks')
 
 
 class Controller(View, Prepare, Files):
-    def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time):
+    def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time, local=lambda: None):
         self.store, self.runs = Store(Path(directory) / 'controllers.sqlite3', clock), Runs(Path(directory) / 'controller', tmux)
         self.usage, self.language, self.tr, self.clock = usage, language, tr, clock
+        self.local = local  # The local model's state, only shown: agents are chosen by `usage`.
         self.notify = notify or (lambda text, task, can_stop, pictures: None)
         self.lock, self.thread, self.crowded = threading.RLock(), None, {}
         self.thinking = {}  # {project: the agent and model asked right now, {} until one is}

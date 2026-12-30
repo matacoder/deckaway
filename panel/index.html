@@ -153,6 +153,11 @@ aside{position:relative;width:min(var(--side-w,248px),40vw);flex:none;background
 .quota-item:not(.on) .ag{opacity:.6}
 .quota-item .ag{align-self:center}.quota-plan{color:var(--mut)}.quota-item .quota-reset{margin-left:2px;color:var(--dim)}
 .quota-item .ag{width:14px;height:14px;font-size:var(--t-14)}
+/* The local model stands after the subscriptions and is never folded: its words shorten instead. */
+.quota-item:not(.quota-local){flex:none}.quota-local{min-width:0}
+.quota-local .ui-icon{width:var(--icon-sm);height:var(--icon-sm)}
+.quota-state{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--fg)}
+.quota-local.off .ag,.quota-local.off .quota-state{color:var(--mut)}
 .good{color:var(--ok)}.dim{color:var(--dim)}
 .local-live-line{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-left:auto;min-width:0;min-height:22px;font-size:var(--t-11);font-variant-numeric:tabular-nums;white-space:nowrap}
 .local-state{color:var(--mut);overflow:hidden;text-overflow:ellipsis}
@@ -445,7 +450,7 @@ body.is-codex .question-key{display:inline-flex!important;align-items:center;jus
 .quick-add{margin-top:12px;min-height:var(--h);padding:var(--s-4) var(--s-16);border:1px solid var(--bd);border-radius:var(--r-btn);background:var(--side2);color:var(--fg2)}
 .composer-status{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:var(--s-8) 0 0;font-size:var(--t-12);color:var(--mut)}
 .composer-status:empty{display:none}
-.send-state{min-height:1.4em}
+.send-state{min-width:0;min-height:1.4em}
 .send-state.error{color:var(--bad-text)}
 .voice-state{display:flex;align-items:center;gap:8px;width:100%;margin:0 0 8px;padding:6px 10px;border:0;border-radius:var(--r);background:var(--side2);font:inherit;font-size:var(--t-13);color:var(--fg2);text-align:left;cursor:pointer}
 .voice-state[hidden]{display:none}
@@ -475,7 +480,7 @@ body.is-codex .question-key{display:inline-flex!important;align-items:center;jus
 #send_state .local-live-line{display:inline-flex;margin:0;font-size:var(--t-12);gap:10px}
 #send_state .composer-model{margin-right:8px}
 .session-status.open{flex-wrap:wrap}.quota-more{flex:none;min-width:28px;height:20px;padding:0 6px;border-radius:var(--r-sm);color:var(--mut);background:var(--side2)}.quota-more[aria-expanded=true]{color:var(--fg)}
-.session-status{display:inline-flex;align-items:center;gap:2px var(--s-16);font-size:var(--t-12);font-variant-numeric:tabular-nums;white-space:nowrap}
+.session-status{display:inline-flex;min-width:0;max-width:100%;align-items:center;gap:2px var(--s-16);font-size:var(--t-12);font-variant-numeric:tabular-nums;white-space:nowrap}
 .session-status .composer-model{margin-right:0;overflow:hidden;text-overflow:ellipsis}
 #send_state .sleep-line{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px 8px;white-space:normal}
 #send_state .wake-btn{min-height:28px;padding:2px 12px;border:0;border-radius:var(--r-btn);background:var(--acc);color:var(--on-acc);font-size:var(--t-13);font-weight:600}
@@ -6131,7 +6136,8 @@ function renderContext(context,started){
 }
 if(typeof document!=="undefined")document.addEventListener("visibilitychange",()=>{if(!document.hidden&&sessionInfo.session)loadSessionInfo()});
 /* The panel's one limits line, under the message field of a session and of a project: what is left of every
-subscription, the one a session spends standing out; and a local model's speed for a session that runs on one.
+subscription, the one a session spends standing out, and whether the local model is free or how fast it writes;
+and the speed of its own model for a session that runs on a local one.
 Functions and plain state only: the listener that refits the lines is in app.js, which defines $. */
 function fmtReset(ts){
   if(!ts)return"";
@@ -6161,10 +6167,41 @@ function quotaItem(name,w,used,stale){
   item.setAttribute("role","img");item.setAttribute("aria-label",item.title+": "+item.textContent);
   return item;
 }
-function sessionStatus(session){return quotaLine(usageData,QUOTA_OF[agentOf(session)])}
-// `usage` is the answer of the computer the work runs on; `used` the subscription being spent, where there is one.
-function quotaLine(usage,used=""){
+// The local model of that computer (integrations/local_load.py): its speed while it writes, otherwise one word.
+const LOCAL_WORDS={waiting:"ждёт ответа",busy:"занята",ready:"готова",unavailable:"недоступна"};
+function localModelItem(model){
+  if(!model)return null;
+  const rate=Math.round(model.tokens_per_second||0),writes=model.state==="generating"&&rate>0,state=model.state==="generating"?"waiting":model.state;
+  if(!writes&&!LOCAL_WORDS[state])return null;
+  const words=writes?[el("span","quota-percent good",new Intl.NumberFormat(I18N.language,{maximumFractionDigits:0}).format(rate)),el("span","quota-plan",tr("ток/с"))]:[el("span","quota-state",tr(LOCAL_WORDS[state]))];
+  const item=el("span","quota-item quota-local"+(state==="unavailable"?" off":state==="ready"?"":" on"),el("span","ag local",svgIcon("cpu")),...words);
+  item.title=[model.name,words.map(word=>word.textContent).join(" "),...(state==="unavailable"?[tr("Настройки")+" → "+tr("Локальные модели")]:[])].join(" · ");
+  item.setAttribute("role","img");item.setAttribute("aria-label",item.title);
+  item.setAttribute("aria-live","off");  // The speed changes every other second: it is there to look at, not to be read out.
+  return item;
+}
+// The session page asks for it by itself: often while the model works, seldom otherwise, never for a page not seen.
+const localNow={data:null,busy:null,next:0,until:0};
+function resetLocalNow(){localNow.data=null;localNow.busy=null;localNow.next=localNow.until=0}
+async function askLocalNow(){
+  // An answer nobody renewed (a lost connection, a page that was away) says nothing about now.
+  if(localNow.data&&Date.now()>localNow.until){localNow.data=null;renderSendState()}
+  if(document.hidden||ctl.on||board.on){localNow.next=0;return}
+  if(localNow.busy===deckEpoch||Date.now()<localNow.next)return;
+  const epoch=localNow.busy=deckEpoch;
+  let data=null;
+  try{data=await api("/api/local_now",null,false,{timeout:8000})}catch(e){}
+  if(epoch!==deckEpoch)return;
+  const wait=data&&(!data.checked||["generating","waiting","busy"].includes(data.model?.state))?2000:10000;
+  Object.assign(localNow,{data,busy:null,next:Date.now()+wait,until:Date.now()+wait*3});
+  renderSendState();
+}
+function sessionStatus(session){return quotaLine(usageData,QUOTA_OF[agentOf(session)],localNow.data)}
+// `usage` and `local` are answers of the computer the work runs on; `used` the subscription being spent, where there is one.
+function quotaLine(usage,used="",local=null){
   const items=["claude","codex","antigravity","kimi"].map(name=>[name,primaryQuota(usage?.[name])]).filter(([,w])=>w).map(([name,w])=>quotaItem(name,w,name===used,usage[name].stale));
+  const model=localModelItem(local?.model),limits=items.map(item=>item.outerHTML).join("");
+  if(model)items.push(model);
   if(!items.length)return null;
   const more=el("button","quota-more","…");more.type="button";more.hidden=true;more.title=tr("Все лимиты");more.setAttribute("aria-label",more.title);
   more.onclick=()=>{
@@ -6172,19 +6209,31 @@ function quotaLine(usage,used=""){
     if(!quotaOpen.delete(box))quotaOpen.add(box);
     fitQuotas(box);
   };
-  return el("span","session-status",...items,more);
+  const line=el("span","session-status",...items,more);
+  line.limits=limits;
+  return line;
 }
-// A narrow screen keeps the limits that fit in one line and a button for the rest. `box` is the `.composer-status`
-// around a line: new numbers make the line anew, so it is the box that stays unfolded.
+// The model's speed alone changes its own item only: a press on "…" and its focus outlive the new number.
+function drawQuotas(host,line){
+  const shown=host.querySelector(".session-status"),before=shown?.querySelector(".quota-local"),after=line?.querySelector(".quota-local");
+  if(before&&after&&shown.limits===line.limits)before.replaceWith(after);
+  else host.replaceChildren(...(line?[line]:[]));
+}
+// A narrow screen keeps the limits that fit in one line and a button for the rest; the local model is never folded.
+// `box` is the `.composer-status` around a line: new numbers make the line anew, so it is the box that stays unfolded.
 const quotaOpen=new WeakSet();
+const LOCAL_WIDTH=96;  // The model counts as at least this wide, so its changing words do not make a limit come and go.
 function fitQuotas(box){
   const line=box.querySelector(".session-status"),more=line?.querySelector(".quota-more");
   if(!more||!line.getClientRects().length)return;  // A hidden line has no widths to go by.
-  const items=[...line.querySelectorAll(".quota-item")];
+  const items=[...line.querySelectorAll(".quota-item:not(.quota-local)")],local=line.querySelector(".quota-local");
+  const gap=parseFloat(getComputedStyle(line).columnGap)||0;
+  for(const item of items)item.hidden=true;  // Alone in the line the model has its full width.
+  const taken=local?Math.max(local.offsetWidth,LOCAL_WIDTH)+gap:0;
   for(const item of items)item.hidden=false;
   more.hidden=false;line.classList.toggle("open",quotaOpen.has(box));more.setAttribute("aria-expanded",String(quotaOpen.has(box)));
-  const gap=parseFloat(getComputedStyle(line).columnGap)||0,widths=items.map(item=>item.offsetWidth);
-  const kept=quotaFit(widths,gap,box.clientWidth,more.offsetWidth,items.findIndex(item=>item.classList.contains("on")));
+  const widths=items.map(item=>item.offsetWidth);
+  const kept=quotaFit(widths,gap,box.clientWidth-taken,more.offsetWidth,items.findIndex(item=>item.classList.contains("on")));
   more.hidden=kept.length===items.length;
   if(more.hidden)quotaOpen.delete(box);
   if(!quotaOpen.has(box))items.forEach((item,index)=>{item.hidden=!kept.includes(index)});
@@ -7168,7 +7217,7 @@ const CTL_DOING={card:"открывает карточку в трекере",sa
 const CTL_PREPARE={clone:"Скачать",setup:"Подготовить",trial:"Проверить"};
 const CTL_RUN={running:"идёт",ok:"принято",changes:"вернул на доработку",failed:"не справился",stopped:"остановлено",skipped:"пропущено"};
 const CTL_ENDED={done:"готово, в ветке",cancelled:"отменено",failed:"не вышло"};
-const ctl={on:false,back:"",deck:"",id:null,key:null,projects:[],asked:new Map(),data:null,error:"",timer:null,tab:"work",form:"",open:new Set(),logs:new Map(),signs:new Map(),busy:"",read:false};
+const ctl={on:false,back:"",deck:"",id:null,key:null,projects:[],asked:new Map(),data:null,answered:0,error:"",timer:null,tab:"work",form:"",open:new Set(),logs:new Map(),signs:new Map(),busy:"",read:false};
 
 /* ---------- pure: tests require these ---------- */
 // Stages of a task as steps: the latest run of each decides its look; a stage the task skips is not shown.
@@ -7254,10 +7303,13 @@ async function loadControllers(){
   }));
 }
 async function loadController(){
-  if(!ctl.on||!ctl.id||document.hidden||ctl.busy===ctl.key)return;
+  if(!ctl.on||!ctl.id)return;
+  // Three polls without an answer (a hidden tab, a lost connection): the model's last speed is no longer its speed.
+  if(ctl.data?.local&&Date.now()-ctl.answered>CTL_POLL*3){ctl.data.local=null;renderController()}
+  if(document.hidden||ctl.busy===ctl.key)return;
   const key=ctl.key;ctl.busy=key;
-  try{const data=await ctlApi("/api/controller?id="+ctl.id);if(ctl.key!==key)return;const first=!ctl.data;ctl.data=data;ctl.error="";for(const task of data.tasks)for(const run of task.runs)if(run.state==="running"&&run.agent==="code"&&ctl.open.has("r"+run.id))ctlLog(run);if(first&&ctl.form)ctlForm()}
-  catch(e){if(ctl.key===key)ctl.error=e.message}finally{if(ctl.busy===key)ctl.busy=""}
+  try{const data=await ctlApi("/api/controller?id="+ctl.id);if(ctl.key!==key)return;const first=!ctl.data;ctl.data=data;ctl.answered=Date.now();ctl.error="";for(const task of data.tasks)for(const run of task.runs)if(run.state==="running"&&run.agent==="code"&&ctl.open.has("r"+run.id))ctlLog(run);if(first&&ctl.form)ctlForm()}
+  catch(e){if(ctl.key===key){ctl.error=e.message;if(ctl.data)ctl.data.local=null}}finally{if(ctl.busy===key)ctl.busy=""}
   renderController();
 }
 async function ctlSend(action,body,failed){
@@ -7346,14 +7398,14 @@ function renderController(){
   ctlDraw("ctl_queue",[parts.queue,data.waits,data.settings,data.repos.length,parts.now.length,Math.floor(now()/10)],()=>ctlQueue(parts,data));
   ctlDraw("ctl_past",[parts.past,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[]);
   // Just opened (the other tab, the settings or another page stood here), the conversation begins at its last message.
-  ctlStayLow(()=>{ctlDrawLimits(data.usage);ctlDraw("ctl_talk",[data.messages,data.thinking,data.thinker],()=>ctlTalk(data));ctlSettle()},!ctl.read);
+  ctlStayLow(()=>{ctlDrawLimits(data);ctlDraw("ctl_talk",[data.messages,data.thinking,data.thinker],()=>ctlTalk(data));ctlSettle()},!ctl.read);
   ctl.read=$("ctl_talk").clientHeight>0;
 }
-// The limits of the computer the project lives on, not of the one chosen for the terminals.
-function ctlDrawLimits(usage){
-  const line=quotaLine(usage);
-  ctlDraw("ctl_limits",line?.outerHTML||"",()=>line?[line]:[]);
-  fitQuotas($("ctl_limits"));
+// The limits and the local model of the computer the project lives on, not of the one chosen for the terminals.
+function ctlDrawLimits({usage,local}){
+  const box=$("ctl_limits"),line=quotaLine(usage,"",local),sign=line?.outerHTML||"";
+  if($("viewer").hidden&&ctl.signs.get("ctl_limits")!==sign){ctl.signs.set("ctl_limits",sign);drawQuotas(box,line)}
+  fitQuotas(box);
 }
 function ctlHeading(text,count){return el("h3","ctl-heading",el("span","",text),...(count?[el("span","board-count",String(count))]:[]))}
 function ctlAgent(agent){return agent&&agent!=="code"?agentIcon({agent}):el("span","ag",svgIcon("terminal"))}
@@ -11694,7 +11746,7 @@ function renderSendState(){
   }else{
     const line=session&&settled?sessionStatus(session):null;
     // The status is live for screen readers; re-rendering identical text every second would be re-announced.
-    if(line){if(shown!==line.outerHTML)d.replaceChildren(line);d.dataset.line=line.outerHTML;fitQuotas(d.parentElement)}
+    if(line){const sign=line.outerHTML;if(shown!==sign)drawQuotas(d,line);d.dataset.line=sign;fitQuotas(d.parentElement)}
     else d.textContent=status?status.text:(isMobile()?tr("Enter ↵ · ↑ отправить"):tr("Enter отправить · ⇧Enter ↵"));
   }
   d.classList.toggle("error",Boolean(status&&status.error));
@@ -12042,7 +12094,7 @@ function resetInstanceState(known,host=null){
   sessions=known;currentHost=host;
   question={name:null,data:null,expanded:false,busy:null,textIndex:null};loadingQuestion=false;
   loadingSessions=null;queuedSessions=null;sessionsQueued=false;load.done=false;
-  lastAg={};usageData={};ghLogin=null;lastGh=0;repos=[];integReady.usage=integReady.lm=false;
+  lastAg={};usageData={};resetLocalNow();ghLogin=null;lastGh=0;repos=[];integReady.usage=integReady.lm=false;
   lmData={profiles:[],discovery:{}};lmRefreshPending=null;resetLocalSetup();
   telegramConfig={};panelVersion=null;UI_PANEL_VERSION=null;panelUpdating=false;hubSignature="";
   // Backups, the recovery code and the update entry belong to the computer we leave.
@@ -12353,6 +12405,7 @@ function restoreInstance(){
 }
 restoreInstance();
 loadMetrics();setInterval(loadMetrics,5000);
+askLocalNow();setInterval(askLocalNow,1000);  // It decides itself when the next question is due.
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)loadMetrics()});
 
 checkGithubFoot(true);setInterval(checkGithubFoot,5000);
@@ -12369,7 +12422,7 @@ load();setInterval(load,2500);
 
 loadDeckSettings().catch(e=>{if(!e.offline)toast(e.message)});
 loadInbox();setInterval(loadInbox,5000);
-document.addEventListener("visibilitychange",()=>{if(!document.hidden){loadInbox();loadBoard()}});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden){loadInbox();loadBoard();askLocalNow();loadController()}});
 // Last: everything above is declared. What this browser showed before is on screen before the first answer.
 applyTheme();showRemembered();showRememberedDecks();renderTabs();show();renderInteg();
 if(boardStored("on",false)===true)setBoard(true);

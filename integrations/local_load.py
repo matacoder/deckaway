@@ -3,7 +3,10 @@
 Only counts are kept (no prompts, no model output, no keys), for a day, in ``local-load.json``.
 Tokens of a running answer are counted as its chunks arrive, so a long answer fills the minutes
 it ran in, and the final usage corrects the count when it ends.
+
+``LocalNow`` says which local model can be used now and how fast it writes, for the limits line.
 """
+from concurrent.futures import ThreadPoolExecutor
 import math
 import secrets
 import threading
@@ -114,3 +117,97 @@ def live_now(activity):
         'agents': len({a.get('binding') for a in activity if a.get('binding')}) + sum(1 for a in requests if not a.get('binding')),
         'tokens_per_second': round(rate, 1), 'models': models[:8],
     }
+
+
+CHECK_EVERY = 15  # seconds between checks while a page looks
+FRESH = 60  # seconds after which an earlier check no longer says what is so now
+STATES = ('generating', 'waiting', 'busy', 'ready', 'unavailable')  # the order in which one model is chosen
+
+
+def model_key(profile):
+    """One model of one computer, whether its profile is saved here or not."""
+    descriptor = profile.get('paired_model')
+    return tuple(descriptor[part] for part in ('deck', 'instance', 'profile', 'model')) if descriptor else profile['id']
+
+
+def model_title(profile, used=''):
+    """A server of the owner's own holds many models: its name alone does not say which one."""
+    if profile.get('managed_release') or profile.get('paired_model'):
+        return profile['name']
+    models = profile.get('models', [])
+    if not used:
+        loaded = [model for model in models if model.get('loaded')] or models
+        used = loaded[0]['id'] if len(loaded) == 1 else ''
+    title = next((model['name'] for model in models if model['id'] == used), used)
+    return ' · '.join(part for part in (profile['name'], title) if part)
+
+
+def known_models(profiles, ask):
+    """What each model is called and whether it can be used now; ``ask`` lists the models of the owner's own server."""
+    def look(profile):
+        if profile.get('managed_release') or profile.get('paired_model'):
+            return {'name': model_title(profile), 'available': profile.get('status') == 'online'}
+        try:
+            models = ask(profile)
+        except Exception:  # Any answer of a foreign server; it only means that this one cannot be used.
+            models = []
+        return {'name': model_title({**profile, 'models': models or profile.get('models', [])}), 'available': bool(models)}
+
+    unique = {}
+    for profile in profiles:
+        unique.setdefault(model_key(profile), profile)
+    if not unique:
+        return {}
+    with ThreadPoolExecutor(max_workers=min(8, len(unique)), thread_name_prefix='local-now') as pool:
+        return dict(zip(unique, pool.map(look, unique.values())))
+
+
+def model_row(profile, seen):
+    """`profile` as saved, with its activity; `seen` is what the last check said. One of them may be missing."""
+    live = live_now((profile or {}).get('activity', []))
+    rate = live['tokens_per_second']
+    if live['requests']:
+        state = 'generating' if rate >= 0.5 else 'waiting'
+    elif live['leases']:
+        state = 'busy'
+    else:
+        state = 'ready' if seen and seen['available'] else 'unavailable'
+    name = model_title(profile, live['models'][0]) if live['models'] else seen['name'] if seen else profile['name']
+    return {'name': name, 'state': state, 'tokens_per_second': rate if state == 'generating' else None}
+
+
+def current_model(known, profiles):
+    """The one model a page shows: the one at work, else one that can be used."""
+    current = {model_key(profile): profile for profile in profiles}
+    # A model at work is there even before a check has seen it; a profile removed since the check is not.
+    keys = [key for key in known if key in current or isinstance(key, tuple)]
+    keys += [key for key, profile in current.items() if key not in known and profile.get('activity')]
+    rows = [model_row(current.get(key), known.get(key)) for key in keys]
+    return min(rows, key=lambda row: (STATES.index(row['state']), -(row['tokens_per_second'] or 0), row['name']), default=None)
+
+
+class LocalNow:
+    """The local model beside the limits. Whether it can be used is checked in the background, only while someone
+    looks, and kept in memory; its speed is counted at every request."""
+
+    def __init__(self, check, profiles, clock=time.monotonic):
+        self.check, self.profiles, self.clock = check, profiles, clock
+        self.lock, self.known, self.checked_at, self.checking = threading.Lock(), {}, None, False
+
+    def state(self):
+        with self.lock:
+            age = None if self.checked_at is None else self.clock() - self.checked_at
+            if not self.checking and (age is None or age > CHECK_EVERY):
+                self.checking = True
+                threading.Thread(target=self._look, name='local-now', daemon=True).start()
+            known = self.known
+        return {'checked': age is not None and age <= FRESH, 'model': current_model(known, self.profiles())}
+
+    def _look(self):
+        known = {}
+        try:
+            known = self.check()
+        except Exception as error:  # The next check must still be able to start.
+            print(f'Local model check: {type(error).__name__}', flush=True)
+        with self.lock:
+            self.known, self.checked_at, self.checking = known, self.clock(), False

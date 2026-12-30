@@ -73,7 +73,7 @@ The **?** next to the search field in the session bar shows the same picture ins
 - Telegram bot: questions with answer buttons and "finished" messages in your private chat; reply to send the next prompt.
 - A one-line summary of each conversation and how full its context is.
 - The conversation itself, readable after a restart or a compaction left only a few screens in the terminal.
-- Subscription limits (what is left and the even-spending plan) in one line under the message field; on a narrow screen the ones that do not fit fold behind "…".
+- Subscription limits (what is left and the even-spending plan) in one line under the message field; on a narrow screen the ones that do not fit fold behind "…". The line ends with your local model: ready, in use, unavailable, or its speed while it writes.
 
 **Seeing the work**
 

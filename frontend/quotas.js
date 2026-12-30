@@ -1,5 +1,6 @@
 /* The panel's one limits line, under the message field of a session and of a project: what is left of every
-subscription, the one a session spends standing out; and a local model's speed for a session that runs on one.
+subscription, the one a session spends standing out, and whether the local model is free or how fast it writes;
+and the speed of its own model for a session that runs on a local one.
 Functions and plain state only: the listener that refits the lines is in app.js, which defines $. */
 function fmtReset(ts){
   if(!ts)return"";
@@ -29,10 +30,41 @@ function quotaItem(name,w,used,stale){
   item.setAttribute("role","img");item.setAttribute("aria-label",item.title+": "+item.textContent);
   return item;
 }
-function sessionStatus(session){return quotaLine(usageData,QUOTA_OF[agentOf(session)])}
-// `usage` is the answer of the computer the work runs on; `used` the subscription being spent, where there is one.
-function quotaLine(usage,used=""){
+// The local model of that computer (integrations/local_load.py): its speed while it writes, otherwise one word.
+const LOCAL_WORDS={waiting:"ждёт ответа",busy:"занята",ready:"готова",unavailable:"недоступна"};
+function localModelItem(model){
+  if(!model)return null;
+  const rate=Math.round(model.tokens_per_second||0),writes=model.state==="generating"&&rate>0,state=model.state==="generating"?"waiting":model.state;
+  if(!writes&&!LOCAL_WORDS[state])return null;
+  const words=writes?[el("span","quota-percent good",new Intl.NumberFormat(I18N.language,{maximumFractionDigits:0}).format(rate)),el("span","quota-plan",tr("ток/с"))]:[el("span","quota-state",tr(LOCAL_WORDS[state]))];
+  const item=el("span","quota-item quota-local"+(state==="unavailable"?" off":state==="ready"?"":" on"),el("span","ag local",svgIcon("cpu")),...words);
+  item.title=[model.name,words.map(word=>word.textContent).join(" "),...(state==="unavailable"?[tr("Настройки")+" → "+tr("Локальные модели")]:[])].join(" · ");
+  item.setAttribute("role","img");item.setAttribute("aria-label",item.title);
+  item.setAttribute("aria-live","off");  // The speed changes every other second: it is there to look at, not to be read out.
+  return item;
+}
+// The session page asks for it by itself: often while the model works, seldom otherwise, never for a page not seen.
+const localNow={data:null,busy:null,next:0,until:0};
+function resetLocalNow(){localNow.data=null;localNow.busy=null;localNow.next=localNow.until=0}
+async function askLocalNow(){
+  // An answer nobody renewed (a lost connection, a page that was away) says nothing about now.
+  if(localNow.data&&Date.now()>localNow.until){localNow.data=null;renderSendState()}
+  if(document.hidden||ctl.on||board.on){localNow.next=0;return}
+  if(localNow.busy===deckEpoch||Date.now()<localNow.next)return;
+  const epoch=localNow.busy=deckEpoch;
+  let data=null;
+  try{data=await api("/api/local_now",null,false,{timeout:8000})}catch(e){}
+  if(epoch!==deckEpoch)return;
+  const wait=data&&(!data.checked||["generating","waiting","busy"].includes(data.model?.state))?2000:10000;
+  Object.assign(localNow,{data,busy:null,next:Date.now()+wait,until:Date.now()+wait*3});
+  renderSendState();
+}
+function sessionStatus(session){return quotaLine(usageData,QUOTA_OF[agentOf(session)],localNow.data)}
+// `usage` and `local` are answers of the computer the work runs on; `used` the subscription being spent, where there is one.
+function quotaLine(usage,used="",local=null){
   const items=["claude","codex","antigravity","kimi"].map(name=>[name,primaryQuota(usage?.[name])]).filter(([,w])=>w).map(([name,w])=>quotaItem(name,w,name===used,usage[name].stale));
+  const model=localModelItem(local?.model),limits=items.map(item=>item.outerHTML).join("");
+  if(model)items.push(model);
   if(!items.length)return null;
   const more=el("button","quota-more","…");more.type="button";more.hidden=true;more.title=tr("Все лимиты");more.setAttribute("aria-label",more.title);
   more.onclick=()=>{
@@ -40,19 +72,31 @@ function quotaLine(usage,used=""){
     if(!quotaOpen.delete(box))quotaOpen.add(box);
     fitQuotas(box);
   };
-  return el("span","session-status",...items,more);
+  const line=el("span","session-status",...items,more);
+  line.limits=limits;
+  return line;
 }
-// A narrow screen keeps the limits that fit in one line and a button for the rest. `box` is the `.composer-status`
-// around a line: new numbers make the line anew, so it is the box that stays unfolded.
+// The model's speed alone changes its own item only: a press on "…" and its focus outlive the new number.
+function drawQuotas(host,line){
+  const shown=host.querySelector(".session-status"),before=shown?.querySelector(".quota-local"),after=line?.querySelector(".quota-local");
+  if(before&&after&&shown.limits===line.limits)before.replaceWith(after);
+  else host.replaceChildren(...(line?[line]:[]));
+}
+// A narrow screen keeps the limits that fit in one line and a button for the rest; the local model is never folded.
+// `box` is the `.composer-status` around a line: new numbers make the line anew, so it is the box that stays unfolded.
 const quotaOpen=new WeakSet();
+const LOCAL_WIDTH=96;  // The model counts as at least this wide, so its changing words do not make a limit come and go.
 function fitQuotas(box){
   const line=box.querySelector(".session-status"),more=line?.querySelector(".quota-more");
   if(!more||!line.getClientRects().length)return;  // A hidden line has no widths to go by.
-  const items=[...line.querySelectorAll(".quota-item")];
+  const items=[...line.querySelectorAll(".quota-item:not(.quota-local)")],local=line.querySelector(".quota-local");
+  const gap=parseFloat(getComputedStyle(line).columnGap)||0;
+  for(const item of items)item.hidden=true;  // Alone in the line the model has its full width.
+  const taken=local?Math.max(local.offsetWidth,LOCAL_WIDTH)+gap:0;
   for(const item of items)item.hidden=false;
   more.hidden=false;line.classList.toggle("open",quotaOpen.has(box));more.setAttribute("aria-expanded",String(quotaOpen.has(box)));
-  const gap=parseFloat(getComputedStyle(line).columnGap)||0,widths=items.map(item=>item.offsetWidth);
-  const kept=quotaFit(widths,gap,box.clientWidth,more.offsetWidth,items.findIndex(item=>item.classList.contains("on")));
+  const widths=items.map(item=>item.offsetWidth);
+  const kept=quotaFit(widths,gap,box.clientWidth-taken,more.offsetWidth,items.findIndex(item=>item.classList.contains("on")));
   more.hidden=kept.length===items.length;
   if(more.hidden)quotaOpen.delete(box);
   if(!quotaOpen.has(box))items.forEach((item,index)=>{item.hidden=!kept.includes(index)});

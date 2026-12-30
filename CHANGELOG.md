@@ -2,6 +2,11 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.6.0
+
+- **The limits line shows your local model.** Under the message field of a session and of a project, after the subscriptions: "ready", "42 tok/s" while it writes, "waiting for an answer" while it reads a request, "in use" while an agent holds it, "unavailable" when it is off. The hint names the model. It stays in sight on a phone, where only the subscriptions fold under "…"; with no local model nothing is added.
+- It is the model of the computer the session or project lives on, or one of a computer connected to it. Only work that goes through DeckAway is seen: a model loaded past it shows as "ready".
+
 ## 3.5.1
 
 - **A project shows the same limits line as a session.** It stands under the message field, on a phone under both tabs: what is left of each subscription, the plan and the time to the reset, Kimi included, with "…" for what does not fit. The numbers are of the computer the project lives on. The project's own line along the lower edge is gone, and with it its notes such as "not installed" and "no sandbox".
