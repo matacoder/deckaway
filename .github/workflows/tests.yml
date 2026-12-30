@@ -199,8 +199,13 @@ jobs:
 
   controller-mac:
     # What the controller runs on the owner's Mac when DeckAway is its own project.
-    runs-on: macos-latest
-    timeout-minutes: 20
+    # Both kinds, as for the menu bar app: a free Apple silicon runner may not come at all.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
