@@ -30,6 +30,7 @@ class View:
         for task in tasks:
             data = task.pop('data')
             task['ships'], task['prepare'] = task['repo'] in ships and not data.get('prepare'), data.get('prepare') is True
+            task['added'] = [{**one, 'files': [file['name'] for file in one['files']]} for one in data.get('added', [])]  # Never where they lie.
             task['held'] = task['state'] == 'queued' and task['repo'] in unready
             # Being redone: the earlier result is no result. It stands last, so the numbers `shot` takes stay right.
             pictures = [(kind, path) for kind, path in pictures_of(data) if kind != 'after' or not data.get('redo')]

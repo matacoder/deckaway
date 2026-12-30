@@ -1463,9 +1463,25 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-step.changes .ctl-dot{border-color:var(--warn);color:var(--warn)}.ctl-step.failed .ctl-dot{border-color:var(--bad);color:var(--bad-text)}
 .ctl-heading{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:var(--t-13);font-weight:600;color:var(--fg2)}
 .ctl-task,.ctl-past{border-top:1px solid var(--bd)}
-.ctl-task{display:flex;align-items:center;gap:8px;padding:12px 0}
+.ctl-task{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 0}
 .ctl-task-text{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;text-align:left}
 .ctl-task-text b{font-weight:500;color:var(--fg2);overflow-wrap:anywhere}
+/* What was asked: the two links of a card stand in one line, what they open comes under it. */
+.ctl-links{display:flex;flex-wrap:wrap;gap:0 var(--s-16)}
+.ctl-asked-link{display:inline-flex;align-items:center;gap:var(--s-8)}
+.ctl-plus{min-width:20px;padding:0 6px;border-radius:var(--r-sm);background:var(--acc-soft);font-size:var(--t-12);font-weight:600;line-height:20px;text-align:center;font-variant-numeric:tabular-nums}
+.ctl-asked{margin:var(--s-8) 0 0;padding:0;list-style:none}
+.ctl-asked:not(:last-child){margin-bottom:var(--s-12)}
+.ctl-asked>li{display:flex;flex-direction:column;gap:var(--s-4);padding:var(--s-12) 0}
+.ctl-asked>li+li{border-top:1px solid var(--bd-soft)}
+.ctl-asked>li:first-child{padding-top:0}.ctl-asked>li:last-child{padding-bottom:0}
+.ctl-asked p{margin:0;color:var(--fg2);white-space:pre-wrap;overflow-wrap:anywhere}
+.ctl-asked .ctl-sent{padding:0;border-radius:0;background:none}
+/* In the queue the link shares the line of "after the current one", and the text takes the whole width under the row. */
+.ctl-task-when{display:flex;flex-wrap:wrap;align-items:center;gap:0 var(--s-12)}
+.ctl-task-when .ctl-link{margin:-4px 0}
+.ctl-task>.ctl-asked{flex:1 1 100%;order:1;margin:var(--s-4) 0 0}
+.ctl-past>.ctl-asked{margin:0 0 var(--s-16) 36px}
 .ctl-past-head{display:flex;align-items:center;gap:12px;width:100%;padding:12px 0}
 .ctl-past-head>.ui-icon{color:var(--mut)}
 .ctl-past>.ctl-result,.ctl-past>.ctl-runs{margin-left:36px}
@@ -1600,8 +1616,12 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
   .ctl-compose textarea,.ctl-form textarea,.ctl-form input:not([type=checkbox]){font-size:var(--t-16)}
   #ctl_limits{padding:0}body.keyboard-open #ctl_limits{display:none}
   .ctl-step{padding:0 2px;font-size:var(--t-11)}
-  .ctl-task{flex-wrap:wrap}.ctl-task-text{flex:1 1 100%}
+  .ctl-task-text{flex:1 1 100%}
   .ctl-task .ctl-btn{flex:1}
+  /* The text opens between the title and the buttons: read first, then decide. */
+  .ctl-task-when .ctl-link{margin:-8px 0}
+  .ctl-task>.ctl-asked{order:0;margin:var(--s-4) 0 var(--s-8)}
+  .ctl-past>.ctl-asked{margin-left:0}
   .ctl-past>.ctl-result,.ctl-past>.ctl-runs,.ctl-past>.ctl-btn{margin-left:0}
   .ctl-was{grid-template-columns:1fr;gap:12px}
   .ctl-local-who,.ctl-mark{font-size:var(--t-13)}.ctl-choice .ctl-btn{flex:1 1 100%}

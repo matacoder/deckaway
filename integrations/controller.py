@@ -13,15 +13,16 @@ import threading
 import time
 
 from . import controller_agents as agents, controller_briefs as briefs, controller_local as launcher, controller_places as places, controller_shots as shots
+from .controller_additions import Additions
 from .controller_files import Files, folders, worded
 from .controller_judge import Judge, named
 from .controller_prepare import STEPS, Prepare
-from .controller_rules import FAILS, LONGEST, branch, checked, clean, commit_message, following, given, notes_of, pages_of
+from .controller_rules import FAILS, LONGEST, OPEN, ROUNDS, branch, checked, clean, commit_message, following, given, notes_of, pages_of
 from .controller_runs import Runs, git
 from .controller_store import Store
 from .controller_view import View
 
-EVERY, ROUNDS, PLAN_ROUNDS = 3, 3, 2
+EVERY, PLAN_ROUNDS = 3, 2
 REVIEWS = ('code_review', 'design_review', 'journey_review')
 SEEING = ('samples', 'mockup', 'build', 'design_review', 'journey_review')  # Stages that are given the pictures.
 COMMANDS = ('card', 'before', 'checks', 'show', 'commit', 'ship')
@@ -30,10 +31,9 @@ OWNER = 78  # EX_CONFIG from a project's own command: the computer is at fault, 
 REFIT = 75  # EX_TEMPFAIL from the rollout: the branch has moved on and the work no longer fits it.
 REFITS = 3
 CROWDED = 60  # Seconds before a busy pool of trees is looked at again.
-OPEN = ('queued', 'running', 'asks')
 
 
-class Controller(View, Prepare, Files, Judge):
+class Controller(View, Prepare, Files, Judge, Additions):
     def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time, local=lambda: None, models=list):
         self.store, self.runs = Store(Path(directory) / 'controllers.sqlite3', clock), Runs(Path(directory) / 'controller', tmux)
         self.usage, self.language, self.tr, self.clock = usage, language, tr, clock
@@ -157,11 +157,15 @@ class Controller(View, Prepare, Files, Judge):
         data = task['data']
         diff = places.change(data['tree'], data['base'])[0] if stage in REVIEWS else ''
         reports = {name: value for name, value in data.get('reports', {}).items() if name != stage and name not in REVIEWS}
-        return briefs.brief(stage, task, repo, settings['memory'], self.language, reports,
+        earlier = data.get('earlier_plan') if stage == 'architecture' else None
+        work = places.written(data['tree'], data['base'], data['aside']) if earlier and data.get('aside') else ''
+        return briefs.brief(stage, task, repo, settings['memory'], self.language, reports, earlier=earlier, work=work,
                             notes=data.get('notes', ()) if stage in ('architecture', 'samples', 'build') else (), diff=diff,
                             shots=data.get('shots', {}) if stage in SEEING else {}, answers=data.get('answers', ()), card=data.get('card', ''), files=self.paths(data))
 
     def follow(self, project, task):
+        if task['data'].get('fresh'):  # Something was added since the last look, or while the task waited for an answer.
+            return self.revise(task)
         run = task['data'].get('run')
         if not run:
             return self.launch(project, task)
@@ -260,6 +264,8 @@ class Controller(View, Prepare, Files, Judge):
         data = task['data']
         if stage == 'architecture':
             data.update(size=report.get('size') if report.get('size') in ('S', 'M', 'L') else 'M', ui=report.get('ui') is True, notes=[], pages=pages_of(report))
+            if not data['ui']:  # An earlier plan may have had a screen, and its pictures.
+                data['shots'] = {}
             question = report.get('question')
             if isinstance(question, str) and question.strip():
                 return self.ask(task, question.strip()[:1000])
@@ -268,6 +274,8 @@ class Controller(View, Prepare, Files, Judge):
             return self.enter(project, task, 'samples')
         if stage == 'arch_review' and state == 'changes' and data.get('plans', 1) < PLAN_ROUNDS:
             data.update(plans=data.get('plans', 1) + 1, notes=notes_of(report))
+            if data.get('earlier_plan'):  # The notes are about the plan made since, not about that one.
+                data['earlier_plan'] = data['reports']['architecture']
             return self.enter(project, task, 'architecture')
         if stage == 'mockup':
             self.tell(task, self.tr('Так будет выглядеть: {0}').replace('{0}', task['title']) + f"\n{report['summary']}", can_stop=True, pictures=data['shots']['mockup'])
@@ -309,6 +317,8 @@ class Controller(View, Prepare, Files, Judge):
         return self.enter(project, task, 'build')
 
     def enter(self, project, task, stage):
+        if stage == 'build':
+            self.bring_back(task['data'])
         self.store.update('tasks', task['id'], stage=stage, data=task['data'])
         return self.launch(project, {**task, 'stage': stage})
 
@@ -445,6 +455,7 @@ class Controller(View, Prepare, Files, Judge):
                     self.runs.stop(run)
                     self.stopped(run)
                 if task['data'].get('tree'):
+                    self.abandon(task)
                     places.park(self.store.one('repos', task['repo']), task['data']['tree'], task['data']['base'], task['id'])
                 self.store.say(task['project'], 'event', self.tr('Отменено: {0}').replace('{0}', task['title']), task['id'])
             elif what == 'mark':
@@ -475,18 +486,6 @@ class Controller(View, Prepare, Files, Judge):
         with self.lock:
             self.store.update('tasks', task, notices=[*self.store.one('tasks', task)['notices'], message][-10:])
 
-    def answered(self, task, text, files=()):
-        message = self.say_with(task['project'], text, list(files), task['id'])
-        answer = {'question': task['data'].get('question', ''), 'answer': text, **({'files': [file['name'] for file in files]} if files else {})}
-        data = {**task['data'], 'answers': [*task['data'].get('answers', []), answer], 'question': '', 'choice': '', 'tried': [], 'fails': 0, 'run': None,
-                'files': [*task['data'].get('files', []), *({'name': file['name'], 'file': f"{message}/{file['file']}"} for file in files)]}
-        if data.get('round', 1) >= ROUNDS:
-            data['round'] = data['round'] + 1 - ROUNDS  # Another set of rounds; the history keeps every run.
-            data['redo'] = data.get('redo', False) or task['stage'] == 'build'
-        self.store.update('tasks', task['id'], data=data)
-        # Never begun: it goes back to the queue, where its tree is made.
-        self.store.move(task['id'], ('asks',), 'running' if data.get('base') else 'queued')
-
     def say(self, d):
         project = self.store.one('projects', d.get('project'))
         files = self.received(project['id'], d.get('attachments'))
@@ -504,7 +503,9 @@ class Controller(View, Prepare, Files, Judge):
     def think(self, project):
         try:
             while True:
-                messages = self.store.rows('SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 20', project['id'])[::-1]
+                project = self.store.one('projects', project['id'])
+                messages = self.store.rows('SELECT * FROM messages WHERE project=? AND (id>? OR id IN (SELECT id FROM messages WHERE project=? ORDER BY id DESC LIMIT 20)) ORDER BY id',
+                                           project['id'], project['heard'], project['id'])
                 self.reply(project, messages)
                 with self.lock:  # Something said meanwhile is answered too.
                     if not self.store.rows("SELECT id FROM messages WHERE project=? AND who='owner' AND task IS NULL AND id>?", project['id'], messages[-1]['id']):
@@ -519,13 +520,17 @@ class Controller(View, Prepare, Files, Judge):
 
     def reply(self, project, messages):
         repos = self.store.rows('SELECT * FROM repos WHERE project=? ORDER BY id', project['id'])
-        tasks = self.store.rows('SELECT * FROM tasks WHERE project=? ORDER BY id DESC LIMIT 30', project['id'])
+        # Every open task, however old: a message may belong to any of them.
+        tasks = self.store.rows("""SELECT * FROM tasks WHERE project=? AND (state IN ('queued', 'running', 'asks') OR id IN
+            (SELECT id FROM tasks WHERE project=? AND state NOT IN ('queued', 'running', 'asks') ORDER BY id DESC LIMIT 30)) ORDER BY id DESC""", project['id'], project['id'])
         states = agents.standing(self.usage(), self.clock())
         prompt = briefs.talk(project, repos, tasks, messages, self.store.settings(project)['memory'], self.language, states)
         report, author = self.quick(project['id'], prompt, states)
+        # Before anything is done: a stop in the middle may lose a wish, which the owner sees, but never does one twice.
+        self.store.update('projects', project['id'], heard=messages[-1]['id'])
         if isinstance(report.get('reply'), str) and report['reply'].strip():
             self.store.say(project['id'], 'controller', report['reply'].strip()[:4000], **author)
-        self.begin_tasks(project, repos, messages, report.get('tasks') or [])
+        self.carry_out(project, repos, messages, report, project['heard'])
 
     def quick(self, project, prompt, states):
         """A light model without tools, in an empty folder; the next vendor when one does not answer.

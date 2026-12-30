@@ -79,6 +79,16 @@ test('the owner sees five phases, and work sent back is building again',()=>{
   expect(phases({state:'done',stage:'commit',size:'S',ui:false,ships:true,runs:[run('build','ok'),run('commit','ok')]})).not.toHaveProperty('design');
 });
 
+test('a task planned again after an addition has its later phases ahead, and a step cut off leaves none unfinished',()=>{
+  const phases=task=>Object.fromEntries(ctlPhases({size:'M',ui:true,...task}).map(phase=>[phase.phase,phase.state]));
+  const runs=[run('journey','ok'),run('architecture','ok'),run('arch_review','stopped'),run('mockup','ok'),run('build','stopped'),run('architecture','ok')];
+  expect(phases({state:'running',stage:'architecture',runs})).toMatchObject({plan:'running',design:'ahead',build:'ahead'});
+  expect(phases({state:'asks',stage:'architecture',runs})).toMatchObject({plan:'asks',design:'ahead',build:'ahead'});
+  // The new plan is a small one: the review that was cut off is not made again.
+  expect(phases({state:'running',stage:'build',size:'S',runs:[...runs,run('mockup','ok'),run('build','running')]})).toMatchObject({plan:'ok',design:'ok',build:'running'});
+  expect(phases({state:'cancelled',stage:'build',runs:[run('journey','ok'),run('build','stopped')]})).toMatchObject({build:'ahead'});
+});
+
 test('a field names its computer, project and task',()=>{
   expect(ctlPlace('7:say')).toEqual({key:'7',deck:'',id:7,kind:'say',task:null});
   expect(ctlPlace('abc/7:answer:12')).toEqual({key:'abc/7',deck:'abc',id:7,kind:'answer',task:12});

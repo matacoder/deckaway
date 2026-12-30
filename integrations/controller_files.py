@@ -43,6 +43,13 @@ def asked(item, files):
     return [files[number] for number in dict.fromkeys(found) if number in files]
 
 
+def kept(data):
+    """Every file of a task once: of the request, the answers and the additions. Each keeps its own list, so an
+    addition taken out of a task takes its files along."""
+    rows = [*data.get('files', []), *(file for added in data.get('added', []) for file in added['files'])]
+    return list({file['file']: file for file in rows}.values())
+
+
 class Files:
     def drafts(self, project):
         """Where files not yet sent lie. A session's name has no dot, so this is never a session's folder."""
@@ -98,7 +105,7 @@ class Files:
 
     def paths(self, data):
         """[(name, path)] of what a task was given."""
-        return [(file['name'], self.runs.directory / 'files' / file['file']) for file in data.get('files', [])]
+        return [(file['name'], self.runs.directory / 'files' / file['file']) for file in kept(data)]
 
     def begin_tasks(self, project, repos, messages, items):
         """Tasks out of a conversation. What the owner attached and no task has yet goes to every new one: an extra
@@ -114,7 +121,7 @@ class Files:
         files = numbered(messages)
         named = [asked(item, files) for _, item in wanted]
         rows = self.store.rows('SELECT data FROM tasks WHERE project=?', project['id'])
-        taken = {file['file'] for given in (*named, *(row['data'].get('files', []) for row in rows)) for file in given}
+        taken = {file['file'] for given in (*named, *(kept(row['data']) for row in rows)) for file in given}
         rest = [file for file in files.values() if file['file'] not in taken]
         for (repo, item), own in zip(wanted, named):
             self.add_task(project['id'], repo, str(item['title'])[:200], item.get('body') or '', ''.join(re.findall(r'\d', str(item.get('card') or '')))[:12],

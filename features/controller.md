@@ -119,6 +119,19 @@ Files of the owner (3.3.0):
   after seven days; sent files stay.
 - The model of the conversation sees names only, and is told so. The agents of the stages get paths.
 
+Several messages, one task (3.7.0):
+- The model of the conversation sees every open task with its request and additions and only names the task; the program decides, at
+  the moment of the change, whether it can still take it (`takes`: open, not a preparation, not at the commit or the rollout).
+- What is new is told by `heard` of the project, moved once a usable answer came and before anything is done: a wish may be lost by
+  a stop in between, which the owner sees, but it is never done twice.
+- Any addition to begun work returns it to the plan, however small: slower, but nothing is finished without it. It is not a round.
+  A task that waits for an answer keeps its question; it is planned again after the answer.
+  Words in the conversation do not answer the question with two buttons (`choice`): a cloud agent takes over only on the tap.
+- Code already written is kept under `refs/deckaway/aside/N` while the plan, the data and the mockup are made on a clean tree, and is
+  laid back when the building begins, with the notes that were still to be fixed. Reports and pictures after the plan are dropped.
+- Wrong joining is worse than a double, so: in doubt a question, always a notice, and an addition can be taken out by words.
+- The project's own commands still get only the first request in `DECKAWAY_BODY`: a long history could exceed the system's limit.
+
 Which model answers (3.5.0): the page names the one asked right now (`thinker`), and an answer keeps the one that gave it;
 there is no fixed brain to name before a message is sent. Every agent's limit used up is said in words of its own.
 

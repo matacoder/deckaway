@@ -2,6 +2,17 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.7.0
+
+- **Several messages about one thing stay one task.** The controller compares what you write with every open task of the project, and what belongs to one is added to it instead of becoming another. A new task is made only for another subject. When it is not sure, it asks one short question and changes nothing.
+- The conversation and Telegram say where your words went: "Added to the task …". This notice has no button that cancels the whole task.
+- An addition reaches work already begun. The current step stops, the task is planned again with everything you asked for, and code already written waits and comes back when the building begins. This is not counted as a rework.
+- "What was asked" opens your request and every addition, with their times and file names: in the current tasks, in the queue and under "Done".
+- An answer to a task's question may be written into the conversation. An addition that does not answer it leaves the question open. The choice between a local model and a cloud agent is still made only with its two buttons.
+- "Let the local model do it" may come in a later message too: it counts for the task already made.
+- "No, that is another task" works: the addition leaves its task, with its files, for a task of its own, or for good if you do not want it.
+- When it is too late to add (the work is being committed, rolled out or is finished), a new task is made, and the controller says whether the earlier work is already in it.
+
 ## 3.6.0
 
 - **The limits line shows your local model.** Under the message field of a session and of a project, after the subscriptions: "ready", "42 tok/s" while it writes, "waiting for an answer" while it reads a request, "in use" while an agent holds it, "unavailable" when it is off. The hint names the model. It stays in sight on a phone, where only the subscriptions fold under "…"; with no local model nothing is added.

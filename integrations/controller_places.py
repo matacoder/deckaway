@@ -2,7 +2,8 @@
 
 A fixed tree belongs to the project and to whoever works there: it is taken only when it is clean, has no commits
 of its own and nobody's terminal is in it, and it is left as it was. The work itself stays in `deckaway/task-N`;
-what a cancelled task had written is kept under `refs/deckaway/parked/N`, on no branch.
+what a cancelled task had written is kept under `refs/deckaway/parked/N`, and code put aside while its task is planned
+again under `refs/deckaway/aside/N`, both on no branch.
 """
 from pathlib import Path
 import subprocess
@@ -104,11 +105,29 @@ def park(repo, tree, base, task):
     """A cancelled task leaves its fixed tree clean; what was written stays reachable in Git."""
     if not repo['settings']['trees'] or not Path(tree).exists():
         return
-    git(tree, 'add', '-A')
-    if git(tree, 'diff', '--cached', '--name-only', base).strip():
-        kept = git(tree, 'commit-tree', git(tree, 'write-tree').strip(), '-p', base, '-m', f'Unfinished DeckAway task {task}').strip()
-        git(tree, 'update-ref', f'refs/deckaway/parked/{task}', kept)
+    keep(tree, base, f'refs/deckaway/parked/{task}')
     git(tree, 'reset', '-q', '--hard', base)
+
+
+def keep(tree, base, ref):
+    """Everything written since `base`, new and deleted files too, as one commit under `ref`, on no branch -> it, '' when
+    nothing was written. The tree itself stays as it is."""
+    git(tree, 'add', '-A')
+    if not git(tree, 'diff', '--cached', '--name-only', base).strip():
+        return ''
+    kept = git(tree, 'commit-tree', git(tree, 'write-tree').strip(), '-p', base, '-m', f'Unfinished DeckAway task {ref.rpartition("/")[2]}').strip()
+    git(tree, 'update-ref', ref, kept)
+    return kept
+
+
+def lay(tree, kept):
+    """What `keep` took is in the tree again, uncommitted, over a clean start."""
+    git(tree, 'read-tree', '--reset', '-u', kept)
+
+
+def written(tree, base, kept):
+    """What a kept commit changes, as a diff."""
+    return git(tree, 'diff', base, kept)
 
 
 def undo(tree, base):

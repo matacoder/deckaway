@@ -23,8 +23,10 @@ function ctlSteps(task){
   const at=planned.indexOf(task.stage);
   return planned.map((stage,i)=>{
     const run=latest[stage];
-    // Sent back: what stood after the builder is to be done again.
-    const state=task.state==="running"&&i===at?"running":run&&(i<at||task.state==="done")?run.state:run&&task.state!=="running"?run.state:"ahead";
+    // Sent back: what stood after the stage at work is to be done again, also while it waits for an answer.
+    const open=task.state==="running"||task.state==="asks";
+    // Cut off by an addition and passed since in another way: nothing of it is left to do.
+    const state=task.state==="running"&&i===at?"running":!run||open&&i>at?"ahead":run.state==="stopped"&&run!==task.runs.at(-1)?"skipped":run.state;
     return {stage,agent:run?.agent||"",state};
   });
 }
@@ -205,7 +207,7 @@ function renderController(){
   if(!data)return;
   const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open];
   ctlDraw("ctl_now",[parts.now,minute,opened,[...ctl.logs.keys()]],()=>parts.now.map(ctlCurrent));
-  ctlDraw("ctl_queue",[parts.queue,data.waits,data.settings,data.repos.length,parts.now.length,Math.floor(now()/10)],()=>ctlQueue(parts,data));
+  ctlDraw("ctl_queue",[parts.queue,data.waits,data.settings,data.repos.length,parts.now.length,Math.floor(now()/10),opened],()=>ctlQueue(parts,data));
   ctlDraw("ctl_past",[parts.past,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[]);
   // Just opened (the other tab, the settings or another page stood here), the conversation begins at its last message.
   ctlStayLow(()=>{ctlDrawLimits(data);ctlDraw("ctl_talk",[data.messages,data.thinking,data.thinker],()=>ctlTalk(data));ctlSettle()},!ctl.read);
@@ -310,7 +312,7 @@ function ctlQueue({queue,now:current},data){
   const rows=queue.map((task,i)=>{
     const wait=Math.round(task.start_after-now());
     const when=task.held?tr("Начну, когда репозиторий будет готов"):i||current.length?tr("после текущей"):wait>0?tr("начну через {0} с",[wait]):why||tr("начинаю");
-    return el("div","ctl-task",el("div","ctl-task-text",el("b","",task.title),el("span","ctl-dim",when)),ctlButton(tr("Начать сейчас"),()=>ctlSend("controller_act",{id:task.id,do:"go"},"Не начато")),ctlButton(tr("Не брать"),()=>ctlStop(task)));
+    return el("div","ctl-task",el("div","ctl-task-text",el("b","",task.title),el("div","ctl-task-when",el("span","ctl-dim",when),...ctlAskedLink(task))),...(ctl.open.has("a"+task.id)?ctlAskedList(task):[]),ctlButton(tr("Начать сейчас"),()=>ctlSend("controller_act",{id:task.id,do:"go"},"Не начато")),ctlButton(tr("Не брать"),()=>ctlStop(task)));
   });
   return [ctlHeading(tr("Очередь"),queue.length),...rows];
 }
@@ -320,7 +322,7 @@ function ctlPast(task,newest){
   const facts=[tr(task.shipped?"выкачено":task.prepare&&task.state==="done"?"готово":CTL_ENDED[task.state]),task.finished?relativeTime(task.finished):"",minutes?tr("{0} мин",[minutes]):"",rounds>1?tr("переделок: {0}",[rounds-1]):task.state==="done"&&!task.prepare?tr("с первого раза"):""];
   const key="t"+task.id,open=ctl.open.has(key)!==newest,head=el("button","ctl-past-head",el("span","ctl-dot "+(task.state==="done"?"ok":"stopped"),svgIcon(task.state==="done"?"check":"x")),el("span","ctl-task-text",el("b","",task.title),el("span","ctl-dim",facts.filter(Boolean).join(" · ")),...ctlLocals(task).map(found=>ctlLocalLine(found,task))),svgIcon(open?"chevron-down":"chevron-right"));
   head.type="button";head.setAttribute("aria-expanded",String(open));head.onclick=()=>ctlToggle(key);
-  return el("div","ctl-past",head,...(open?[ctlPipeline(task),ctlResult(task),ctlJudge(task),ctlRuns(task)]:[]),
+  return el("div","ctl-past",head,...(open?[ctlPipeline(task),...ctlAskedList(task),ctlResult(task),ctlJudge(task),ctlRuns(task)]:[]),
     ...(task.prepare&&task.state==="cancelled"?[ctlButton(tr("Подготовить ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"again"},"Не начато"))]:[]),
     ...(task.state==="done"&&task.ships&&!task.shipped?[ctlButton(tr("Выкатить"),()=>ctlShip(task),"ctl-btn pri")]:[]));
 }
@@ -328,11 +330,29 @@ async function ctlShip(task){
   if(await confirmAction(tr("Выкатить?"),{text:task.title,confirm:tr("Выкатить")}))ctlSend("controller_act",{id:task.id,do:"ship"},"Не выкачено");
 }
 function ctlToggle(key){ctl.open.has(key)?ctl.open.delete(key):ctl.open.add(key);renderController()}
+// What the owner asked for, then what they added, each under the number the controller knows it by. A computer on an
+// earlier version sends no additions, a repository being prepared was asked for nothing.
+function ctlAsked(task){
+  return [...(task.body?[{title:tr("Просьба"),text:task.body,at:task.created}]:[]),...(task.added||[]).map(one=>({...one,title:tr("Дополнение {0}",[one.n])}))];
+}
+function ctlAskedLink(task){
+  if(!ctlAsked(task).length)return [];
+  const key="a"+task.id,open=ctl.open.has(key),count=(task.added||[]).length,link=ctlButton(open?tr("Скрыть просьбу"):tr("Что просили"),()=>ctlToggle(key),"ctl-link ctl-asked-link");
+  link.setAttribute("aria-expanded",String(open));
+  if(count){link.title=tr("Дополнений: {0}",[count]);if(!open)link.append(el("span","ctl-plus","+"+count))}
+  return [link];
+}
+function ctlAskedList(task){
+  const rows=ctlAsked(task);
+  return rows.length?[el("ol","ctl-asked",...rows.map(({title,text,at,files})=>el("li","",el("span","ctl-dim",title+" · "+relativeTime(at)),el("p","",text),...(files?.length?[ctlSent(files)]:[]))))]:[];
+}
 function ctlDetails(task){
-  if(!task.runs.length)return "";
-  const key="t"+task.id,open=ctl.open.has(key),more=ctlButton(open?tr("Скрыть ход работы"):tr("Ход работы: шагов {0}",[task.runs.length]),()=>ctlToggle(key),"ctl-link");
-  more.setAttribute("aria-expanded",String(open));
-  return el("div","",more,...(open?[ctlResult(task),ctlJudge(task),ctlRuns(task)]:[]));
+  const key="t"+task.id,open=ctl.open.has(key),links=ctlAskedLink(task);
+  if(task.runs.length){
+    const more=ctlButton(open?tr("Скрыть ход работы"):tr("Ход работы: шагов {0}",[task.runs.length]),()=>ctlToggle(key),"ctl-link");
+    more.setAttribute("aria-expanded",String(open));links.push(more);
+  }
+  return links.length?el("div","",el("div","ctl-links",...links),...(ctl.open.has("a"+task.id)?ctlAskedList(task):[]),...(open?[ctlResult(task),ctlJudge(task),ctlRuns(task)]:[])):"";
 }
 function ctlResult(task){
   const built=task.runs.filter(run=>run.stage==="build"&&run.state==="ok").at(-1)?.report||{},box=el("div","ctl-result");

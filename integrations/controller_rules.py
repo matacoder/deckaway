@@ -5,10 +5,17 @@ import shlex
 from .controller_shots import SHOTS
 
 FAILS, LONGEST = 3, 3600  # Starts of a stage in a row without a result; seconds one may take.
+OPEN = ('queued', 'running', 'asks')
+ROUNDS = 3
 
 
 def branch(task):
     return f'deckaway/task-{task}'
+
+
+def takes(task):
+    """May the owner's further words still change this task? Not once it is being committed or rolled out."""
+    return task['state'] in OPEN and not task['data'].get('prepare') and task['stage'] not in ('commit', 'ship')
 
 
 def following(stage, data):

@@ -105,6 +105,16 @@ def take_shots(tree, target):
     return [str(target / path.name) for path in found]
 
 
+def sweep(tree):
+    """What a stage cut off in the middle left for the pictures: it is no part of the work."""
+    for name in (SHOTS, MOCKUPS, SAMPLES):
+        path = Path(tree) / name
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            path.unlink(missing_ok=True)
+
+
 def is_png(path):
     with open(path, 'rb') as stream:
         return stream.read(8) == PNG

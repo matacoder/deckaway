@@ -48,6 +48,35 @@ test('a project shows its work, the reviews behind it and takes a wish @smoke', 
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
+for (const width of [390, 1280]) test(`what was asked and added since stands with every task (${width})`, async ({ app, page }) => {
+  const one = project(), added = [{ n: 1, text: 'Добавь кнопку «Оплатить другой картой»', at: at - 600, files: [] }, { n: 3, text: 'Вот так это выглядит', at: at - 300, files: ['отказ банка на телефоне.png'] }];
+  Object.assign(one.tasks[0], { body: 'Напоминайте игрокам о брони', added: [added[0]] });
+  Object.assign(one.tasks[1], { body: 'Оплата не проходит, и непонятно почему', added });
+  Object.assign(one.tasks[2], { body: 'Искать по четырём цифрам' });  // A computer on an earlier version sends no additions.
+  app.controllers = [one];
+  await app.open({ width, height: 844 });
+  await page.evaluate(() => openController('1'));
+  const card = page.locator('#ctl_now .ctl-card'), link = card.locator('.ctl-asked-link');
+  await expect(link).toHaveText('Что просили+2');
+  await expect(card.locator('.ctl-asked')).toHaveCount(0);
+  await link.click();
+  await expect(link).toHaveText('Скрыть просьбу');
+  await expect(link).toHaveAttribute('aria-expanded', 'true');
+  await expect(card.locator('.ctl-asked > li')).toHaveCount(3);
+  await expect(card.locator('.ctl-asked > li').first()).toContainText('Просьба');
+  await expect(card.locator('.ctl-asked > li').last()).toContainText('Дополнение 3');
+  await expect(card.locator('.ctl-asked .ctl-sent')).toHaveText('отказ банка на телефоне.png');
+  const queued = page.locator('#ctl_queue .ctl-task');
+  await queued.locator('.ctl-asked-link').click();
+  await expect(queued.locator('.ctl-asked')).toContainText('Дополнение 1');
+  // On a phone the text is read before the buttons, on a wide screen under the row.
+  const [text, button] = await Promise.all(['.ctl-asked', '.ctl-btn >> nth=0'].map(part => queued.locator(part).boundingBox()));
+  expect(text.y < button.y).toBe(width === 390);
+  await page.locator('.ctl-past-head').click();
+  await expect(page.locator('.ctl-past .ctl-asked')).toContainText('Искать по четырём цифрам');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
 const SHOTS = ['before', 'mockup', 'after'].flatMap(kind => ['desktop', 'phone'].map(size => ({ kind, name: '1-panel-' + size })));
 const shownPicture = page => page.locator('#viewer_img').evaluate(img => { const url = new URL(img.src);return url.pathname + ' ' + url.searchParams.get('id') + ' ' + url.searchParams.get('n'); });
 

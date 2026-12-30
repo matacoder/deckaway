@@ -15,7 +15,7 @@ from unittest.mock import Mock, patch
 
 from support import ROOT, PanelCase
 from test_controller import OK, PLAN, ControllerCase, said
-from integrations import controller_agents as agents, controller_local as launcher
+from integrations import controller_agents as agents, controller_briefs as briefs, controller_local as launcher
 from integrations.controller_store import Store
 from integrations.lmstudio import LMStudio
 from integrations.relay import Relay, read_json
@@ -150,6 +150,50 @@ class LocalStageTest(LocalCase):
             self.control.act({'id': task, 'do': 'stop'})
         run = self.built(task)[0]
         self.assertEqual((run['state'], run['local']['end'], run['local']['mark']), ('stopped', 'stopped', None))
+
+
+class LocalAdditionTest(LocalCase):
+    """What the owner says after the task was made, where a local model writes its code."""
+    def hear(self, name, **item):
+        self.control.carry_out(self.control.store.one('projects', self.project), [self.control.store.one('repos', self.place)], [], {name: [item]}, 0)
+
+    def test_the_wish_for_a_local_model_may_come_after_the_task(self):
+        task = self.control.add_task(self.project, self.place, 'Do it')
+        self.hear('additions', task=task, text='Let the local model do it', local='yes')
+        self.assertIsNone(self.state(task)['data'].get('local'))
+        self.hear('additions', task=task, text='Let the local model do it', local=True, now=True)
+        self.turn()
+        self.assertEqual((self.state(task)['state'], [run['agent'] for run in self.built(task)]), ('done', ['local']))
+        self.hear('additions', task=task, text='And in blue', local=True)  # Too late: a task of its own.
+        self.assertTrue(self.state(task + 1)['data']['local'])
+        self.hear('additions', task=99, text='No such task', local=True)
+        self.assertTrue(self.state(task + 2)['data']['local'])
+
+    def test_words_never_replace_the_buttons_and_an_addition_waits_for_them(self):
+        self.outcomes = [launcher.UNAVAILABLE]
+        task = self.local_task()
+        self.hear('answers', task=task, text='Let the cloud do it')
+        self.assertEqual((self.state(task)['state'], self.state(task)['data']['choice']), ('asks', 'local'))
+        self.assertIn('Ответ не передан', self.control.payload(self.project)['messages'][-1]['text'])
+        self.assertIn('two buttons', briefs.listed(self.state(task), {}))
+        self.hear('additions', task=task, text='And in blue')
+        self.assertEqual((self.state(task)['state'], self.state(task)['data']['choice']), ('asks', 'local'))
+        self.control.act({'id': task, 'do': 'cloud'})
+        self.turn()
+        self.assertEqual((self.state(task)['state'], self.names().count('architecture')), ('done', 2))
+        self.assertNotEqual(self.built(task)[-1]['agent'], 'local')
+
+    def test_a_run_an_addition_interrupts_is_cut_off_and_no_bad_result(self):
+        with patch.object(self.control.runs, 'code', return_value=None), patch.object(self.control.runs, 'alive', return_value=True):
+            task = self.control.add_task(self.project, self.place, 'Do it', now=True, local=True)
+            self.control.tick()
+            self.control.store.update('tasks', task, stage='build', data={**self.state(task)['data'], 'run': None})
+            self.control.tick()
+            self.hear('additions', task=task, text='And in blue')
+            self.control.tick()
+        run = self.built(task)[0]
+        self.assertEqual((run['state'], run['local']['end'], run['local']['mark'], run['local']['name']), ('stopped', 'stopped', None, 'Qwen4 27B'))
+        self.assertEqual(run['report']['summary'], 'Пришло дополнение')
 
 
 class MarkTest(LocalCase):

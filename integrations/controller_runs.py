@@ -7,7 +7,9 @@ its errors: that is the log the history opens.
 import os
 from pathlib import Path
 import shlex
+import signal
 import subprocess
+import time
 
 from .private_files import write_private
 
@@ -53,6 +55,20 @@ class Runs:
 
     def stop(self, run):
         self.tmux('kill-session', '-t', f'=ctl-{run}', check=False)
+
+    def end(self, run, patience=5):
+        """Stops a run and comes back when nothing of it can write any more: its files are about to be put aside."""
+        listed = self.tmux('list-panes', '-a', '-F', '#{session_name} #{pane_pid}', check=False).splitlines()
+        leader = next((int(pid) for name, _, pid in (line.partition(' ') for line in listed) if name == f'ctl-{run}' and pid.isdigit()), 0)
+        self.stop(run)
+        begun = time.monotonic()
+        # The pane's shell leads the process group of everything it started; an agent may take its time after the hangup.
+        while leader > 1 and time.monotonic() - begun < patience:
+            try:
+                os.killpg(leader, signal.SIGKILL if time.monotonic() - begun > patience / 2 else 0)
+            except OSError:  # Nobody is left.
+                return
+            time.sleep(0.05)
 
     def text(self, run, name):
         try:

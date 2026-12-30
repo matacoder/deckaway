@@ -11,7 +11,8 @@ import sqlite3
 import time
 
 SCHEMA = '''
-CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, settings TEXT NOT NULL, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, settings TEXT NOT NULL, created REAL NOT NULL,
+    heard INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS repos (id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects(id), name TEXT NOT NULL,
     deck TEXT NOT NULL, path TEXT NOT NULL, note TEXT NOT NULL, settings TEXT NOT NULL, UNIQUE(project, deck, path));
 CREATE TABLE IF NOT EXISTS tasks (id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects(id),
@@ -50,6 +51,13 @@ class Store:
             for table, name, default in ADDED:
                 if name not in {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN {name} TEXT NOT NULL DEFAULT '{default}'")
+            # `heard`: the last message the conversation's model has dealt with; everything after it is new. Before the
+            # column all that a word or a notice of the controller follows was dealt with. Both steps or neither: a
+            # mark left at 0 would make tasks of the whole history again.
+            if 'heard' not in {row['name'] for row in db.execute('PRAGMA table_info(projects)')}:
+                db.execute('BEGIN IMMEDIATE')
+                db.execute('ALTER TABLE projects ADD COLUMN heard INTEGER NOT NULL DEFAULT 0')
+                db.execute("UPDATE projects SET heard=COALESCE((SELECT MAX(id) FROM messages WHERE project=projects.id AND who<>'owner'), 0)")
 
     @contextmanager
     def connect(self):
