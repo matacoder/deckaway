@@ -57,14 +57,26 @@ class Recovery:
     def fitted(self, project, task):
         """The main branch moved while this was being written: laid over it before anyone checks -> were there conflicts."""
         data = task['data']
-        base, conflicts = places.follow(self.store.one('repos', task['repo']), data['tree'], data['base'], task['id'])
+        def remember(target):
+            # Keep the running step intact until its transition succeeds.
+            saved = self.store.one('tasks', task['id'])['data']
+            fitting = {'run': saved['run'], 'target': target}
+            self.store.update('tasks', task['id'], data={**saved, 'fitting': fitting})
+
+        base, conflicts = places.follow(self.store.one('repos', task['repo']), data['tree'], data['base'], task['id'], remember)
         data['base'] = base
         if not conflicts:
             return False
-        data.update(notes=[briefs.REFIT_NOTE + '\n'.join(conflicts)], redo=True)
-        self.store.say(task['project'], 'event', self.tr('Основная ветка изменилась, подгоняю под неё: {0}').replace('{0}', task['title']), task['id'])
-        self.enter(project, task, 'build')
+        self.conflicted(project, task, conflicts)
         return True
+
+    def conflicted(self, project, task, conflicts):
+        data = task['data']
+        self.decide(task, 'build', 'void', 'base')
+        self.decide(task, 'build', 'refit', 'base')
+        data.update(resolving=True, notes=[briefs.REFIT_NOTE + '\n'.join(conflicts)], redo=True)
+        self.store.say(task['project'], 'event', self.tr('Основная ветка изменилась, подгоняю под неё: {0}').replace('{0}', task['title']), task['id'])
+        return self.enter(project, task, 'build')
 
     # Work sent back.
     def sent_back(self, task):

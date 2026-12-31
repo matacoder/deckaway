@@ -124,6 +124,90 @@ class TurnTest(RolloutCase):
         self.assertEqual(said, ['Беру в работу: repo · one', 'Беру в работу: repo · two', 'В очереди: repo · three'])
 
 
+class QualityTest(RolloutCase):
+    def builds(self):
+        return [r['outcome'] for r in self.control.store.rows("SELECT outcome FROM runs WHERE stage='build' ORDER BY id")]
+
+    def test_conflict_and_its_resolution_are_unrated_then_normal_grading_resumes(self):
+        self.settle(base='main', ship='true', auto='yes')
+        self.answers['code_review'] = [BAD, OK]
+        self.wish()
+        self.until('build')
+        self.commit('a.txt', 'other work\n')
+        self.turn()
+        self.assertEqual([o['grade'] for o in self.builds()], ['void', 'void', 'accepted'])
+        self.assertEqual(self.builds()[0]['events'][-1]['kind'], 'refit')
+
+    def test_unexpected_build_commit_is_still_in_the_review_diff_on_retry(self):
+        task = self.wish()
+        self.until('build')
+        data = self.state(task)['data']
+        self.git('commit', '-qm', 'Unexpected commit', '--', 'a.txt', at=data['tree'])
+        with patch.object(self.control, 'built', side_effect=OSError('interrupted')):
+            self.control.tick()
+        self.now += 61
+        self.until('code_review')
+        review = self.state(task)['data']
+        self.assertEqual(review['base'], data['base'])
+        self.assertIn('+round 1', self.control.runs.text(review['run'], 'in').split('diff --git a/a.txt b/a.txt')[1])
+
+    def test_retry_after_conflict_rechecks_a_build_that_answered_changes(self):
+        self.settle(base='main', ship='true', auto='yes')
+        self.answers['build'] = [BAD, OK]
+        task = self.wish()
+        self.until('build')
+        self.commit('a.txt', 'other work\n')
+        with patch.object(self.control, 'conflicted', side_effect=OSError('interrupted')):
+            self.control.tick()
+        self.now += 61
+        self.turn()
+        self.assertEqual(self.names().count('build'), 2)
+        self.assertEqual(self.builds()[0]['events'][-1]['kind'], 'refit')
+        self.assertEqual(self.git('show', f'deckaway/task-{task}:a.txt'), 'round 1\n')
+
+    def test_retry_after_git_preserves_the_fitted_work_and_counts_one_return(self):
+        self.settle(base='main', ship='git merge-base --is-ancestor main HEAD || exit 75', auto='yes')
+        task = self.wish()
+        self.until('commit')
+        self.commit('b.txt', 'new\n')
+        self.until('ship')
+        with patch.object(self.control, 'record', side_effect=OSError('interrupted')):
+            self.control.tick()
+        self.now += 61
+        self.turn()
+        self.assertEqual(self.state(task)['state'], 'done')
+        self.assertEqual([e['kind'] for e in self.builds()[0]['events']], ['accepted', 'refit'])
+        self.assertEqual(self.git('show', f'deckaway/task-{task}:a.txt'), 'round 1\n')
+
+    def test_rollout_return_preserves_the_grade(self):
+        self.settle(base='main', ship='grep -q "round 2" a.txt || exit 65', auto='yes')
+        self.wish()
+        self.turn()
+        first, second = self.builds()
+        self.assertEqual([first['grade'], second['grade']], ['accepted', 'accepted'])
+        self.assertEqual(first['events'][-1]['by'], 'ship')
+
+    def test_decision_rolls_back_with_transition_and_retry_records_it_once(self):
+        self.settle(base='main', ship='true', auto='yes')
+        self.answers['code_review'] = [BAD, OK]
+        task = self.wish()
+        self.until('code_review')
+        record = self.control.record
+
+        def interrupted(*args):
+            record(*args)
+            raise OSError('write interrupted')
+
+        with patch.object(self.control, 'record', side_effect=interrupted):
+            self.control.tick()
+        self.assertEqual(self.state(task)['stage'], 'code_review')
+        self.assertEqual(self.builds(), [{'events': []}])
+        self.now += 61
+        self.turn()
+        self.assertEqual([o['grade'] for o in self.builds()], ['returned', 'accepted'])
+        self.assertEqual(len(self.builds()[0]['events']), 1)
+
+
 class MovedTest(RolloutCase):
     def test_a_task_begins_to_write_from_the_newest_main_branch(self):
         self.until_planned()
@@ -270,6 +354,8 @@ class EmptyTest(RoutingCase):
     def test_nothing_written_goes_to_the_architect_with_the_reason_before_the_owner(self):
         task = self.begun([{'summary': 'The screen is not in this project'}])
         self.assertEqual((self.state(task)['state'], self.names().count('build')), ('asks', 2))
+        attempts = self.control.store.rows("SELECT outcome FROM runs WHERE stage='build'")
+        self.assertEqual([r['outcome']['reason'] for r in attempts], ['empty', 'empty'])
         self.assertIn('The screen is not in this project', self.state(task)['data']['question'])
         row = self.control.store.rows("SELECT id FROM runs WHERE stage='architecture' ORDER BY id DESC LIMIT 1")[0]
         self.assertIn('The screen is not in this project', self.control.runs.text(row['id'], 'in'))

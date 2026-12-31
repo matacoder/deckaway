@@ -43,6 +43,7 @@ SCRIPTS = (
     "search.js",
     "board.js",
     "controller.js",
+    "controller-quality.js",
     "controller-queue.js",
     "controller-new.js",
     "controller-compose.js",

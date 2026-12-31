@@ -207,6 +207,27 @@ class MarkTest(LocalCase):
         self.assertEqual(self.reasons(task), [None, None])
         self.assertEqual(self.built(task)[1], second)
 
+    def test_legacy_local_return_keeps_the_mark_without_entering_comparison(self):
+        self.answers['code_review'] = [BACK, OK]
+        task = self.control.add_task(self.project, self.place, 'Do it', now=True, local=True)
+        for _ in range(40):
+            self.control.tick()
+            if 'code_review' in self.names():
+                break
+        self.control.store.update('runs', self.built(task)[0]['id'], outcome={})
+        self.turn()
+        self.assertEqual(self.reasons(task), ['review', None])
+        self.assertEqual(self.built(task)[0]['outcome'], {})
+        self.assertEqual([r['returned'] for r in self.control.comparison(self.project)['rows'] if r['agent'] == 'local'], [0])
+
+    def test_comments_passed_on_do_not_mark_the_local_model(self):
+        self.answers['journey_review'] = [BACK]
+        task = self.local_task()
+        last = self.built(task)[-1]
+        self.assertEqual(last['outcome']['grade'], 'notes')
+        self.assertIsNone(last['local']['mark'])
+        self.assertTrue(all(self.reasons(task)[:-1]))
+
     def test_failed_checks_mark_the_work_too(self):
         self.control.save_project({'id': self.project, 'settings': {'checks': 'test -f passed || { touch passed; exit 1; }'}})
         self.assertEqual(self.reasons(self.local_task()), ['checks', None])
@@ -222,19 +243,26 @@ class MarkTest(LocalCase):
         self.assertEqual((self.state(task)['state'], self.state(task)['data']['choice'], self.reasons(task)), ('asks', 'local', ['review'] * 5))
         self.control.act({'id': task, 'do': 'cloud'})
         data = self.state(task)['data']
-        self.assertEqual((data['round'], data['redo'], data['choice']), (1, True, ''))
+        self.assertEqual((data['round'], data['redo'], data['choice']), (6, True, ''))
         self.answers['code_review'] = [BACK, OK]
         self.turn()
         self.assertEqual(self.state(task)['state'], 'done')
         cloud = [run for run in self.built(task) if run['agent'] != 'local']
-        self.assertEqual([(run['round'], run['local']) for run in cloud], [(1, {}), (2, {})])
+        self.assertEqual([(run['round'], run['local']) for run in cloud], [(6, {}), (7, {})])
         self.assertIn('Sums lose the cents', self.control.log(cloud[0]['id'])['brief'])
         self.assertEqual(self.reasons(task)[:5], ['review'] * 5)
+        rows = [r for r in self.control.comparison(self.project)['rows'] if r['stage'] == 'build']
+        self.assertEqual(sum(r['returned'] for r in rows if r['agent'] == 'local'), 5)
+        self.assertEqual(sum(r['accepted'] for r in rows if r['agent'] != 'local'), 1)
 
     def test_nobody_is_blamed_for_the_commit_or_after_the_main_branch_moved(self):
         task = self.local_task()
-        for stage, data in (('commit', {}), ('checks', {'refits': 1})):
-            self.control.blame({'id': task, 'stage': stage, 'data': data})
+        outcome = self.built(task)[0]['outcome']
+        self.assertEqual(outcome['grade'], 'accepted')
+        with self.control.store.connect() as db:
+            for stage in ('commit', 'checks'):
+                self.control.record(db, self.state(task), 'build', 'sent_back', stage, stage)
+        self.assertEqual(self.built(task)[0]['outcome']['grade'], 'accepted')
         self.assertEqual(self.reasons(task), [None])
 
     def test_the_owner_marks_finished_work_of_a_local_model_and_nothing_else(self):
@@ -265,6 +293,7 @@ class MarkTest(LocalCase):
         Store(path)
         with contextlib.closing(sqlite3.connect(path)) as db, db:  # An earlier panel, put back, writes as it did.
             db.execute(insert)
+        self.assertEqual([row['outcome'] for row in Store(path).rows('SELECT * FROM runs')], [{}, {}])
         self.assertEqual([row['local'] for row in Store(path).rows('SELECT * FROM runs')], [{}, {}])
 
 

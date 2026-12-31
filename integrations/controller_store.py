@@ -24,8 +24,9 @@ CREATE INDEX IF NOT EXISTS tasks_state ON tasks(project, state);
 CREATE TABLE IF NOT EXISTS runs (id INTEGER PRIMARY KEY, task INTEGER NOT NULL REFERENCES tasks(id), stage TEXT NOT NULL,
     round INTEGER NOT NULL, agent TEXT NOT NULL, model TEXT NOT NULL, state TEXT NOT NULL
     CHECK (state IN ('running', 'ok', 'changes', 'failed', 'stopped', 'skipped')), started REAL NOT NULL, finished REAL, report TEXT NOT NULL,
-    local TEXT NOT NULL DEFAULT '{}');
+    local TEXT NOT NULL DEFAULT '{}', outcome TEXT NOT NULL DEFAULT '{}');
 CREATE INDEX IF NOT EXISTS runs_task ON runs(task);
+CREATE INDEX IF NOT EXISTS runs_started ON runs(started);
 CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects(id),
     who TEXT NOT NULL CHECK (who IN ('owner', 'controller', 'event')), text TEXT NOT NULL, task INTEGER, at REAL NOT NULL,
     files TEXT NOT NULL DEFAULT '[]', agent TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', asks TEXT NOT NULL DEFAULT '');
@@ -39,8 +40,8 @@ CREATE TABLE IF NOT EXISTS facts (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 # between the notice "taking this" and the start, when the owner can still say no.
 DEFAULTS = {'hours': [10, 23], 'per_hour': 1, 'hold': 120, 'checks': '', 'paused': False, 'memory': ''}
 NEWS_KEPT = 7 * 86400
-JSON_FIELDS = ('settings', 'data', 'report', 'notices', 'files', 'local', 'pictures')
-ADDED = (('messages', 'files', '[]'), ('messages', 'agent', ''), ('messages', 'model', ''), ('messages', 'asks', ''), ('runs', 'local', '{}'))
+JSON_FIELDS = ('settings', 'data', 'report', 'notices', 'files', 'local', 'pictures', 'outcome')
+ADDED = (('messages', 'files', '[]'), ('messages', 'agent', ''), ('messages', 'model', ''), ('messages', 'asks', ''), ('runs', 'local', '{}'), ('runs', 'outcome', '{}'))
 
 
 class Store:
@@ -97,6 +98,8 @@ class Store:
         return {name: json.dumps(value, ensure_ascii=False) if name in JSON_FIELDS else value for name, value in values.items()}
 
     def add(self, table, **values):
+        if table == 'runs':
+            values.setdefault('outcome', {'events': []})
         values = self.written(values)
         marks = ','.join('?' * len(values))
         with self.connect() as db:

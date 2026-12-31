@@ -53,7 +53,7 @@ class View:
         for message in messages:
             message['files'] = [file['name'] for file in message['files']]  # Never where they lie.
         thinker = self.thinking.get(project['id'])  # Without the lock: a page does not wait for a task's git.
-        return {'id': project['id'], 'name': project['name'], 'settings': settings, 'tasks': tasks, 'usage': usage,
+        return {'id': project['id'], 'name': project['name'], 'settings': settings, 'tasks': tasks, 'compare': self.comparison(project['id']), 'usage': usage,
                 'standing': agents.standing(usage, self.clock()), 'workers': agents.workers(), 'waits': queue[-1],
                 'repos': repos, 'messages': messages, 'attaches': True,  # The page offers no files to a computer that would lose them.
                 'thinking': thinker is not None, 'thinker': thinker or None, 'local': self.local()}

@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.13.0
+
+- **Controller** shows who did each stage, which checks returned their work and which attempts ended without a result. Compare reviewed attempts by model over the last 30 calendar days.
+
 ## 3.12.2
 
 - **Controller** marks planning and review complete when work moves on, even if the last review left comments. A failed rollout stays unchecked until the task ships.

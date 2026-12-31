@@ -281,4 +281,20 @@ const test = base.extend({
   },
 });
 
-module.exports = { test, expect, session, PNG };
+function reviewedCode(at) {
+  const local = {name: 'Local 27B', computer: 'Studio'};
+  const outcome = {grade: 'returned', events: [{kind: 'sent_back', by: 'checks', run: 2, reason: 'checks', at}]};
+  const common = {task: 1, started: at - 5, finished: at, state: 'ok', stage: 'build', round: 1, report: {}, local: {}, model: ''};
+  const runs = [
+    {...common, id: 1, agent: 'local', model: 'local-27b', local, outcome},
+    {...common, id: 2, agent: 'code', stage: 'checks', state: 'changes', outcome: {events: []}},
+    {...common, id: 3, agent: 'codex', round: 2, outcome: {grade: 'accepted', events: []}},
+  ];
+  const rows = [runs[0], runs[2]].map(r => ({
+    stage: r.stage, agent: r.agent, model: r.model, ...r.local, notes: 0, void: 0, unfinished: 0,
+    returned: Number(r.outcome.grade === 'returned'), accepted: Number(r.outcome.grade === 'accepted'),
+  }));
+  return {runs, compare: {since: at - 5, tasks: 1, rows}};
+}
+
+module.exports = { test, expect, session, PNG, reviewedCode };

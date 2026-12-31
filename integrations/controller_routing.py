@@ -17,7 +17,7 @@ from .controller_rules import OPEN, branch, takes
 LEFT_BEHIND = ('tree', 'base', 'stand', 'run', 'reports', 'author', 'size', 'ui', 'pages', 'shots', 'notes', 'round', 'plans', 'again', 'redo', 'reviewed',
                'size_of_change', 'card', 'refits', 'tried', 'fails', 'spent', 'limit', 'question', 'choice', 'candidates', 'like', 'worded',
                'fresh', 'aside', 'kept_notes', 'earlier_plan', 'removed',
-               'sent', 'left', 'refitted', 'emptied', 'replan', 'stuck', 'writing', 'behind', 'newer', 'stumbles', 'until')
+               'sent', 'left', 'refitted', 'fitting', 'resolving', 'emptied', 'replan', 'stuck', 'writing', 'behind', 'newer', 'stumbles', 'until')
 GONE = 'Состояние задачи уже изменилось'
 
 

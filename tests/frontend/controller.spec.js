@@ -1,4 +1,4 @@
-const { test, expect } = require('./fixtures');
+const { test, expect, reviewedCode } = require('./fixtures');
 
 const at = Math.floor(Date.now() / 1000);
 const run = (id, stage, state, agent, summary, extra = {}) => ({ id, task: 1, stage, round: 1, agent, model: '', state, started: at - 900 + id * 60, finished: state === 'running' ? null : at - 860 + id * 60, report: { summary }, ...extra });
@@ -33,6 +33,7 @@ test('a project shows its work, the reviews behind it and takes a wish @smoke', 
   await expect(page.locator('.ctl-step.running')).toContainText('Ревью');
   await expect(page.locator('.ctl-doing')).toContainText('круг 2');
   await page.locator('.ctl-card .ctl-link').click();
+  await expect(page.locator('.ctl-card .ctl-who')).toHaveCSS('margin-left', '0px');
   const review = page.locator('.ctl-run', { hasText: 'Ревью дизайна' });
   await review.locator('.ctl-run-head').click();
   await expect(review).toContainText('нужно 16px');
@@ -1229,4 +1230,29 @@ test('an older remote project can retry a failed start and explains the upgrade'
   await expect(page.getByText(/Если задача не начнётся/)).toBeVisible();
   await expect(page.locator('#toast')).toHaveClass(/\binfo\b/);
   expect(attempts).toBe(2);
+});
+
+for (const width of [390, 1280]) test('reviewed work by model at ' + width, async ({ app, page }) => {
+  const one = project(), {runs, compare} = reviewedCode(at);
+  one.tasks = [{...one.tasks.at(-1), runs}];
+  app.controllers = [{...one, compare}];
+  await app.open({ width, height: 844 });
+  await page.evaluate(() => openController('1'));
+  const work = page.locator('.ctl-work'), table = work.locator('.ctl-who');
+  await expect(table).toContainText('возвратов: 1');
+  await expect(table.locator('.ctl-maker').first()).toContainText('Проверки');
+  await expect(table.locator('.ctl-maker').first()).not.toContainText('принято');
+  await expect(table).toContainText('облачная, модель не указана');
+  await expect(work.locator('.ctl-compare')).toHaveCSS('margin-bottom', '20px');
+  await expect(table).toHaveCSS('margin-left', width === 390 ? '0px' : '36px');
+  if (width === 390) {
+    const grade = work.locator('.ctl-run-head.local > .ctl-grade');
+    await expect(grade).toHaveCSS('align-items', 'flex-start');
+    await expect(grade).toHaveCSS('text-align', 'left');
+    await expect(grade).toHaveCSS('max-width', 'none');
+  }
+  await expect(work.locator('.ctl-compare-body')).toHaveCount(0);
+  await work.locator('.ctl-compare button').click();
+  await expect(work.locator('.ctl-share')).toHaveText(['0 из 1', '1 из 1']);
+  expect(await work.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
 });

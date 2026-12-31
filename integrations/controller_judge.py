@@ -58,15 +58,12 @@ class Judge:
     def bad(self, who, reason=''):
         return {'by': who, 'reason': reason, 'at': self.clock()}
 
-    def blame(self, task):
-        """The work was sent back: a mark for the local model that wrote it. Not after the main branch moved under the
-        work: whose mistake it is cannot be told then."""
-        reason = BLAMES.get(task['stage'])
-        if not reason or task['data'].get('refits'):
-            return
-        built = self.store.rows("SELECT * FROM runs WHERE task=? AND stage='build' AND state IN ('ok', 'changes') ORDER BY id DESC LIMIT 1", task['id'])
-        if built and built[0]['agent'] == 'local' and not built[0]['local'].get('mark'):
-            self.store.update('runs', built[0]['id'], local={**built[0]['local'], 'mark': self.bad('program', reason)})
+    def blame(self, stage, local):
+        """Only a review that actually returned this attempt can add an automatic mark."""
+        reason = BLAMES.get(stage)
+        if reason and not local.get('mark'):
+            return {**local, 'mark': self.bad('program', reason)}
+        return local
 
     def mark(self, task, run, bad):
         found = isinstance(run, int) and self.store.rows("SELECT * FROM runs WHERE id=? AND task=? AND agent='local'", run, task['id'])
@@ -82,7 +79,8 @@ class Judge:
 
     def to_cloud(self, task):
         """What was asked to be fixed goes along; pictures of the local model's work are no result any more."""
-        self.store.update('tasks', task['id'], stage='build', data={**task['data'], 'local': False, 'choice': '', 'question': '', 'round': 1,
+        number = task['data'].get('round', 1) + int(bool(task['data'].get('stuck')))
+        self.store.update('tasks', task['id'], stage='build', data={**task['data'], 'local': False, 'choice': '', 'question': '', 'round': number, 'stuck': False,
                                                                    'fails': 0, 'tried': [], 'run': None, 'redo': True, 'sent': {}})
         if self.store.move(task['id'], ('asks',), 'running'):
             self.store.say(task['project'], 'event', self.tr('Передано облачному агенту: {0}').replace('{0}', task['title']), task['id'])

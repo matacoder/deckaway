@@ -219,7 +219,7 @@ function renderController(){
   const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open],repos=data.repos.map(repo=>[repo.id,repo.name,repo.note]);
   ctlDraw("ctl_now",[parts.now,data.settings.paused,repos,minute,opened,[...ctl.logs.keys()]],()=>parts.now.map(ctlCurrent));
   ctlDrawQueue(parts,data,repos,opened);
-  ctlDraw("ctl_past",[parts.past,repos,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[]);
+  ctlDraw("ctl_past",[data.compare,parts.past,repos,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>[...(data.compare?[ctlCompare(data.compare)]:[]),...(parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[])]);
   // Just opened (the other tab, the settings or another page stood here), the conversation begins at its last message.
   ctlStayLow(()=>{ctlDrawLimits(data);ctlDraw("ctl_talk",[data.messages,data.thinking,data.thinker],()=>ctlTalk(data));ctlSettle()},!ctl.read);
   ctl.read=$("ctl_talk").clientHeight>0;
@@ -325,10 +325,10 @@ async function ctlStop(task){
 // The newest result stands open while nothing else is going on: what was done is seen without looking for it.
 function ctlPast(task,newest){
   const rounds=ctlRounds(task),minutes=task.started&&task.finished?Math.max(1,Math.round((task.finished-task.started)/60)):0;
-  const facts=[ctlRepoOf(task),tr(task.shipped?"выкачено":task.prepare&&task.state==="done"?"готово":CTL_ENDED[task.state]),task.finished?relativeTime(task.finished):"",minutes?tr("{0} мин",[minutes]):"",rounds>1?tr("переделок: {0}",[rounds-1]):task.state==="done"&&!task.prepare?tr("с первого раза"):""];
+  const facts=[ctlRepoOf(task),tr(task.shipped?"выкачено":task.prepare&&task.state==="done"?"готово":CTL_ENDED[task.state]),task.finished?relativeTime(task.finished):"",minutes?tr("{0} мин",[minutes]):"",ctlPastCount(task,rounds)];
   const key="t"+task.id,open=ctl.open.has(key)!==newest,head=el("button","ctl-past-head",el("span","ctl-dot "+(task.state==="done"?"ok":"stopped"),svgIcon(task.state==="done"?"check":"x")),el("span","ctl-task-text",el("b","",task.title),el("span","ctl-dim",facts.filter(Boolean).join(" · ")),...ctlLocals(task).map(found=>ctlLocalLine(found,task))),svgIcon(open?"chevron-down":"chevron-right"));
   head.type="button";head.setAttribute("aria-expanded",String(open));head.onclick=()=>ctlToggle(key);
-  return el("div","ctl-past",head,...(open?[ctlPipeline(task),...ctlAskedList(task),ctlResult(task),ctlJudge(task),ctlRuns(task)]:[]),
+  return el("div","ctl-past",head,...(open?[ctlPipeline(task),ctlWho(task),...ctlAskedList(task),ctlResult(task),ctlJudge(task),ctlRuns(task)]:[]),
     ...(task.prepare&&task.state==="cancelled"?[ctlButton(tr("Подготовить ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"again"},"Не начато"))]:[]),
     ...(task.state==="done"&&task.ships&&!task.shipped?[ctlButton(tr("Выкатить"),()=>ctlShip(task),"ctl-btn pri")]:[]));
 }
@@ -356,10 +356,10 @@ function ctlAskedList(task){
 function ctlDetails(task){
   const key="t"+task.id,open=ctl.open.has(key),links=ctlAskedLink(task);
   if(task.runs.length){
-    const more=ctlButton(open?tr("Скрыть ход работы"):tr("Ход работы: шагов {0}",[task.runs.length]),()=>ctlToggle(key),"ctl-link");
+    const more=ctlButton(open?tr("Скрыть ход работы"):tr("Исполнители и ход работы: шагов {0}",[task.runs.length]),()=>ctlToggle(key),"ctl-link");
     more.setAttribute("aria-expanded",String(open));links.push(more);
   }
-  return links.length?el("div","",el("div","ctl-links",...links),...(ctl.open.has("a"+task.id)?ctlAskedList(task):[]),...(open?[ctlResult(task),ctlJudge(task),ctlRuns(task)]:[])):"";
+  return links.length?el("div","",el("div","ctl-links",...links),...(ctl.open.has("a"+task.id)?ctlAskedList(task):[]),...(open?[ctlWho(task),ctlResult(task),ctlJudge(task),ctlRuns(task)]:[])):"";
 }
 function ctlResult(task){
   const built=task.runs.filter(run=>run.stage==="build"&&run.state==="ok").at(-1)?.report||{},box=el("div","ctl-result");
@@ -383,15 +383,15 @@ function ctlShots(task){
   return groups;
 }
 function ctlRuns(task){
-  const list=el("div","ctl-runs");let round=0;
+  const list=el("div","ctl-runs"),decisions=ctlDecisions(task.runs);let round=0;
   for(const run of task.runs){
     if(run.round!==round){round=run.round;if(round>1)list.append(el("div","ctl-round",tr("Круг {0}: переделка по замечаниям",[round])))}
     const key="r"+run.id,open=ctl.open.has(key),minutes=run.finished?Math.round((run.finished-run.started)/60):0;
-    // One judgment on a line: a mark stands instead of "accepted", and a model that did not start has not failed.
-    const mark=run.local?.mark,end=CTL_LOCAL_ENDS[run.local?.end],verdict=mark?ctlBad(""):end?el("span","ctl-mark",tr(end)):el("span","ctl-verdict "+run.state,tr(run.agent==="code"&&run.state==="ok"?"готово":CTL_RUN[run.state]));
+    // The local mark is separate from the controller’s decision and survives a manual correction.
+    const mark=run.local?.mark,verdict=ctlVerdict(run,decisions);
     const head=el("button","ctl-run-head"+(run.agent==="local"?" local":""),ctlAgent(run.agent),el("span","ctl-run-name",el("b","",tr(CTL_STAGES[run.stage]||CTL_PREPARE[run.stage])),el("span","ctl-dim",[ctlName(run),minutes?tr("{0} мин",[minutes]):""].filter(Boolean).join(" · "))),verdict);
     head.type="button";head.title=run.model||"";head.setAttribute("aria-expanded",String(open));head.onclick=()=>{ctlToggle(key);if(ctl.open.has(key))ctlLog(run)};
-    list.append(el("div","ctl-run",head,...(mark?[el("p","ctl-why",...ctlWhy(mark))]:[]),...(open?[ctlReport(run)]:run.report.summary?[el("p","ctl-summary",run.report.summary)]:[])));
+    list.append(el("div","ctl-run",head,...(mark?[el("p","ctl-why",ctlBad(""),...ctlWhy(mark))]:[]),...(open?[ctlReport(run)]:run.report.summary?[el("p","ctl-summary",run.report.summary)]:[])));
   }
   return list;
 }

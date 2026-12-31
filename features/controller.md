@@ -220,3 +220,15 @@ instead of finishing it; warm processes on macOS and Windows.
 
 ## For the owner to decide
 - Push, merge, deploy and replies to people: proposed with approval, unless the project's profile says otherwise.
+
+## Reviewing model results
+
+Open a task to see attempts in order within each stage. Plan review judges the plan, the first screenshots judge
+sample data, and checks, result screenshots and reviews judge code. A return belongs to the attempt that produced
+the work. A later commit or rollout problem can add a return without changing its grade. Conflict resolution,
+owner additions, technical interruptions and limits do not count against the model.
+
+Model comparison covers today and the preceding 29 UTC dates across the project. Each reviewed attempt counts once.
+The numerator counts clean acceptances. The denominator also includes returns and work passed with comments.
+Manual local marks, ungraded attempts and unfinished runs do not affect that fraction. Older runs without decisions
+are excluded. The program directs the stages. Conversation models are identified separately under their replies.

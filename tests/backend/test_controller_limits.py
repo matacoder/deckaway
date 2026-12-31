@@ -124,6 +124,7 @@ class ReturnTest(LimitCase):
         task = self.begun()
         self.turn(6)
         self.assertEqual((self.shown(task)['choice'], self.names()), ('limit', ['journey'] * 3))
+        self.assertTrue(all(r['outcome'] == {'reason': 'limit', 'events': []} for r in self.shown(task)['runs']))
         with patch.object(self.control, 'notice') as notice:
             for wait in (900, 1800, 3600, 3600):
                 before = len(self.names())

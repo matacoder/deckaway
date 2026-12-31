@@ -1700,3 +1700,42 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
   .board-group-pick select,.tile-quiet,.tile-reply textarea{border-radius:var(--r)}
   .tile-reply textarea{padding:10px var(--s-12);line-height:1.35}
 }
+/* ---- new: who did each stage (.ctl-who) and the comparison of models (.ctl-compare) ---- */
+.ctl-who{margin:0 0 var(--s-16)}
+.ctl-past>.ctl-who{margin-left:36px}
+.ctl-table{margin:0;padding:0;list-style:none;border:1px solid var(--bd);border-radius:var(--r-md);background:var(--side)}
+.ctl-stage{display:grid;grid-template-columns:112px minmax(0,1fr);gap:var(--s-4) var(--s-16);padding:var(--s-12) var(--s-16)}
+.ctl-stage+.ctl-stage,.ctl-model{border-top:1px solid var(--bd)}
+.ctl-stage-name{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ctl-stage-name b,.ctl-maker-name b{font-weight:500;color:var(--fg2);overflow-wrap:anywhere}
+.ctl-back{font-size:var(--t-12);font-variant-numeric:tabular-nums;color:var(--warn)}
+.ctl-makers{display:flex;flex-direction:column;gap:var(--s-12);min-width:0}
+.ctl-maker{display:flex;align-items:flex-start;gap:var(--s-8)}
+.ctl-maker>.ag{height:18px}
+.ctl-maker-name{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;overflow-wrap:anywhere}
+.ctl-grade{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:none;max-width:45%;text-align:right;overflow-wrap:anywhere}
+.ctl-grade .ctl-verdict{line-height:18px}
+.ctl-foot{margin:var(--s-8) 0 0;color:var(--mut);font-size:var(--t-12);line-height:1.5}
+.ctl-compare{margin-bottom:var(--s-20);border-top:1px solid var(--bd)}
+.ctl-compare .ctl-task-text b{font-weight:600}
+.ctl-compare-body>p{margin:0 0 var(--s-12)}
+.ctl-compare-body>.ctl-foot{margin:var(--s-12) 0 0}
+.ctl-table+.ctl-table{margin-top:var(--s-12)}
+.ctl-group{display:flex;justify-content:space-between;gap:var(--s-12);padding:var(--s-8) var(--s-16);color:var(--fg2);font-weight:600}
+.ctl-group .ctl-dim{font-weight:400;line-height:18px}
+.ctl-model{padding:var(--s-12) var(--s-16)}
+.ctl-share{flex:none;font-weight:600;line-height:18px;color:var(--fg2);font-variant-numeric:tabular-nums}
+.ctl-why .ctl-mark{margin-right:var(--s-8)}
+@media (max-width:760px),(pointer:coarse) and (max-height:500px){
+  .ctl-past>.ctl-who{margin-left:0}
+  .ctl-run-head.local>.ctl-grade{align-items:flex-start;text-align:left;max-width:none}
+  .ctl-stage{grid-template-columns:minmax(0,1fr);gap:var(--s-8);padding:var(--s-12)}
+  .ctl-stage-name{flex-direction:row;flex-wrap:wrap;align-items:baseline;gap:0 var(--s-12)}
+  .ctl-stage-name b{flex:1}
+  .ctl-back,.ctl-foot{font-size:var(--t-13)}
+  .ctl-group{padding:var(--s-8) var(--s-12)}
+  .ctl-model{padding:var(--s-12)}
+}
+.ctl-grade .ctl-verdict.notes{color:var(--fg)}
+.ctl-run-head>.ctl-grade{min-width:0}
+.ctl-compare .ctl-past-head{text-align:left}

@@ -120,6 +120,41 @@ class ControllerCase(unittest.TestCase):
 
 
 class PipelineTest(ControllerCase):
+    def test_pending_build_is_unfinished_until_reviewed(self):
+        task = self.task()
+        self.now += 121
+        for _ in range(40):
+            self.turn(1)
+            if self.state(task)['stage'] == 'code_review':
+                break
+        self.assertEqual(self.state(task)['state'], 'running')
+
+        def build():
+            return next(row for row in self.control.comparison(self.project)['rows'] if row['stage'] == 'build')
+
+        self.assertEqual((build()['unfinished'], build()['void']), (1, 0))
+        self.turn()
+        self.assertEqual((build()['unfinished'], build()['accepted']), (0, 1))
+
+    def test_quality_follows_the_author_and_only_counts_reviewed_attempts(self):
+        self.answers['architecture'] = [PLAN]
+        self.answers['arch_review'] = [{'verdict': 'changes', 'summary': 'revise'}]
+        self.answers['code_review'] = [{'verdict': 'changes', 'summary': 'fix'}, OK]
+        self.task()
+        self.now += 121
+        self.turn()
+        payload = self.control.payload(self.project)
+        runs = payload['tasks'][0]['runs']
+        plans, builds = ([r['outcome'] for r in runs if r['stage'] == stage] for stage in ('architecture', 'build'))
+        self.assertEqual([o['grade'] for o in plans], ['returned', 'notes'])
+        self.assertEqual([o['grade'] for o in builds], ['returned', 'accepted'])
+        self.assertEqual(builds[0]['events'][0]['by'], 'code_review')
+        rows = [r for r in payload['compare']['rows'] if r['stage'] == 'build']
+        self.assertEqual((sum(r['accepted'] for r in rows), sum(r['returned'] for r in rows)), (1, 1))
+        self.now += 31 * 86400
+        self.assertEqual(self.control.comparison(self.project)['rows'], [])
+
+
     def test_a_task_passes_every_stage_and_ends_as_a_commit_on_its_own_branch(self):
         self.answers['architecture'] = [PLAN]
         self.answers['build'] = [{'summary': 'done', 'commit': 'Say it better\n\nWhy: asked'}]
@@ -163,6 +198,8 @@ class PipelineTest(ControllerCase):
         self.turn()
         self.assertEqual((self.state(task)['state'], self.names().count('build')), ('done', 3))
         second = self.control.store.rows("SELECT * FROM runs WHERE stage='build' AND round=2")[0]
+        grades = self.control.store.rows("SELECT outcome FROM runs WHERE stage='build' ORDER BY id")
+        self.assertEqual([r['outcome']['grade'] for r in grades], ['returned', 'returned', 'notes'])
         self.assertIn('Card gap 7px', self.control.log(second['id'])['brief'])
         said = self.control.store.rows("SELECT text FROM messages WHERE task=? ORDER BY id DESC LIMIT 1", task)[0]['text']
         self.assertIn('- Card gap 7px, make it 12px', said)
@@ -492,6 +529,9 @@ class PoolTest(ControllerCase):
             task = self.begin()
             self.turn()
         self.assertEqual(self.state(task)['state'], 'done')
+        builds = self.control.store.rows("SELECT outcome FROM runs WHERE stage='build' ORDER BY id")
+        self.assertEqual([r['outcome']['grade'] for r in builds], ['accepted', 'void'])
+        self.assertEqual(builds[0]['outcome']['events'][-1]['by'], 'commit')
         self.assertEqual((self.names().count('build'), self.names().count('code_review'), self.names().count('commit')), (2, 1, 2))
 
     def test_a_command_that_blames_the_computer_asks_the_owner_and_goes_on_from_there(self):
@@ -563,11 +603,36 @@ class PoolTest(ControllerCase):
         self.turn(2)
         self.assertEqual(self.state(task)['data']['card'], 'card 17')
 
+    def interrupted_pictures(self, stage, author):
+        self.settle(show=self.SHOW)
+        task = self.begin()
+        for _ in range(40):
+            self.turn(1)
+            if self.names()[-1:] == [stage]:
+                break
+        self.assertEqual(self.names()[-1], stage)
+        run = self.state(task)['data']['run']
+        (self.control.runs.folder(run) / 'exit').unlink()  # A picture exists, but the command never finished.
+        self.turn(1)
+        self.assertEqual(self.names()[-2:], [stage, stage])
+        self.assertEqual(self.control.store.one('runs', run)['outcome']['reason'], 'failure')
+        attempt, = self.control.store.rows('SELECT outcome FROM runs WHERE stage=?', author)
+        self.assertEqual(attempt['outcome']['events'], [])
+        self.assertFalse(attempt['outcome'].get('grade'))
+
+    def test_interrupted_before_does_not_grade_samples(self):
+        self.interrupted_pictures('before', 'samples')
+
+    def test_interrupted_show_with_partial_pictures_does_not_grade_build(self):
+        self.interrupted_pictures('show', 'build')
+
     def test_data_that_breaks_the_page_is_made_again_once_with_what_went_wrong(self):
         self.settle(show=self.SHOW + '; echo "price is undefined"; exit 1')
         self.begin()
         self.turn(14)
         self.assertEqual((self.names().count('samples'), self.names().count('before'), self.names().count('mockup')), (2, 2, 1))
+        grades = self.control.store.rows("SELECT outcome FROM runs WHERE stage='samples' ORDER BY id")
+        self.assertEqual([r['outcome']['grade'] for r in grades], ['returned', 'notes'])
         again = self.control.store.rows("SELECT id FROM runs WHERE stage='samples' ORDER BY id DESC")[0]['id']
         self.assertIn('price is undefined', self.control.log(again)['brief'])
 

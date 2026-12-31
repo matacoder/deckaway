@@ -222,6 +222,8 @@ class StageTest(AdditionCase):
         self.until('code_review')
         self.add(task, 'A button')
         self.control.tick()
+        outcome = self.control.store.rows("SELECT outcome FROM runs WHERE stage='build'")[0]['outcome']
+        self.assertEqual((outcome['grade'], outcome['reason']), ('void', 'addition'))
         stopped = self.control.store.rows("SELECT * FROM runs WHERE stage='code_review'")[0]
         self.assertEqual((stopped['state'], stopped['report']['summary']), ('stopped', 'Пришло дополнение'))
         self.assertEqual((self.state(task)['stage'], self.tree(task)), ('architecture', self.CLEAN))

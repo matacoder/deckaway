@@ -124,12 +124,14 @@ def freshen(repo, tree, base):
     return new or base
 
 
-def follow(repo, tree, base, task):
+def follow(repo, tree, base, task, remember=None):
     """What was written, not committed yet, laid over the main branch as it is now -> (its new start, files with conflict marks)."""
     new = newest(repo, base)
     if not new or new == base or git(tree, 'rev-parse', 'HEAD').strip() != base:
         return base, []
     work = keep(tree, base, f'refs/deckaway/parked/{task}')
+    if remember:
+        remember(new)
     return new, laid(tree, new, work)
 
 

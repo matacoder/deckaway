@@ -204,9 +204,11 @@ class Additions:
         data['reports'] = {name: report for name, report in reports.items() if name == 'journey' and stage != 'journey'}
         data['shots'] = {'before': pictures['before']} if pictures.get('before') else {}
         data['notes'] = data.get('notes', []) if stage == 'architecture' else []
-        for name in ('fresh', 'tried', 'fails', 'spent', 'again', 'reviewed', 'plans', 'size_of_change', 'sent', 'left', 'refitted', 'emptied', 'replan', 'stuck', 'writing', 'behind'):
+        for name in ('fresh', 'tried', 'fails', 'spent', 'again', 'reviewed', 'plans', 'size_of_change', 'sent', 'left', 'refitted', 'fitting', 'resolving', 'emptied', 'replan', 'stuck', 'writing', 'behind'):
             data.pop(name, None)
-        self.store.update('tasks', task['id'], stage=stage if stage in PLANNING else 'architecture', data=data)
+        for target in ('architecture', 'samples', 'build'):
+            self.decide(task, target, 'void', 'addition')
+        self.transition(task, stage if stage in PLANNING else 'architecture', data)
 
     def put_aside(self, task):
         data, tree = task['data'], task['data']['tree']

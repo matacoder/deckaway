@@ -19,6 +19,7 @@ from .controller_judge import Judge, named
 from .controller_limits import Limits
 from .controller_outbox import Outbox
 from .controller_prepare import STEPS, Prepare
+from .controller_quality import Quality
 from .controller_queue import Queue
 from .controller_recovery import POLISH, RETURNS, Recovery
 from .controller_routing import Routing
@@ -37,7 +38,7 @@ RED = 65  # EX_DATAERR from the ship command: the work does not pass its checks 
 OWNER = 78  # EX_CONFIG from a project's own command: the computer is at fault, not the work; the owner decides.
 REFIT = 75  # EX_TEMPFAIL from the rollout: the branch has moved on and the work no longer fits it.
 REFITS = 3
-class Controller(Queue, View, Prepare, Files, Judge, Additions, Routing, Limits, Recovery, Outbox):
+class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing, Limits, Recovery, Outbox):
     def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time, local=lambda: None, models=list):
         self.store, self.runs = Store(Path(directory) / 'controllers.sqlite3', clock), Runs(Path(directory) / 'controller', tmux)
         self.usage, self.language, self.tr, self.clock = usage, language, tr, clock
@@ -206,7 +207,18 @@ class Controller(Queue, View, Prepare, Files, Judge, Additions, Routing, Limits,
         if stage not in COMMANDS:
             data['reports'] = {**data.get('reports', {}), stage: report}
             data['author'] = {**data.get('author', {}), stage: run['agent']}
-        self.store.update('tasks', task['id'], data=data)
+        fitting = data.pop('fitting', {}) if stage == 'build' else {}
+        if fitting.get('run') == run['id']:
+            # A stop after Git moved the tree but before the transition must not stage conflict markers as code.
+            tree = data['tree']
+            head = git(tree, 'rev-parse', 'HEAD').strip()
+            if head == fitting.get('target'):
+                data['base'] = head
+                conflicts = git(tree, 'diff', '--name-only', '--diff-filter=U').splitlines()
+                if conflicts:
+                    return self.conflicted(project, {**task, 'data': data}, conflicts)
+        if stage == 'commit' and state == 'ok':
+            self.store.update('tasks', task['id'], data=data)
         return self.after(project, {**task, 'data': data}, stage, report, state)
 
     def shown(self, project, task, run, code, output):
@@ -216,6 +228,8 @@ class Controller(Queue, View, Prepare, Files, Judge, Additions, Routing, Limits,
         if stage == 'card':
             data['card'] = output.strip()[:8000] if code == 0 else ''
         else:
+            if code is None:
+                return self.failed(project, task, run, code, output)
             kind = 'before' if stage == 'before' else 'after'
             found = shots.take_shots(data['tree'], self.runs.shots(task['id'], kind))
             data['shots'] = {**data.get('shots', {}), kind: found}
@@ -224,7 +238,6 @@ class Controller(Queue, View, Prepare, Files, Judge, Additions, Routing, Limits,
         state = 'ok' if code == 0 else 'changes' if stage == 'show' else 'failed'
         report = {'verdict': state, 'summary': (tail.splitlines() or [''])[0 if stage == 'card' else -1][:300], 'notes': [tail or f'exit {code}'] if code else []}
         self.store.update('runs', run['id'], state=state, finished=self.clock(), report=report)
-        self.store.update('tasks', task['id'], data={**data, 'fails': 0})
         return self.after(project, {**task, 'data': {**data, 'fails': 0}}, stage, report, state)
 
     def drawn(self, task, stage):
@@ -246,7 +259,9 @@ class Controller(Queue, View, Prepare, Files, Judge, Additions, Routing, Limits,
         by_agent = run['agent'] != 'code' and code is not None
         spent = by_agent and agents.spent(output, self.runs.text(run['id'], 'err'))
         why = self.tr('Прервано' if code is None else 'Лимит исчерпан' if spent else why or 'Агент не дал ответа в нужном виде')
-        self.store.update('runs', run['id'], state='failed', finished=self.clock(), report={'summary': why, 'notes': [tail] if tail else []})
+        outcome = {**run['outcome'], 'reason': 'limit' if spent else 'failure'} if run['outcome'] else {}
+        self.store.update('runs', run['id'], state='failed', finished=self.clock(), outcome=outcome,
+                          report={'summary': why, 'notes': [tail] if tail else []})
         data = {**task['data'], 'run': None, 'fails': task['data'].get('fails', 0) + 1}
         if by_agent:
             data['tried'] = [*data.get('tried', []), run['agent']]
@@ -275,6 +290,10 @@ class Controller(Queue, View, Prepare, Files, Judge, Additions, Routing, Limits,
             question = report.get('question')
             if isinstance(question, str) and question.strip():
                 return self.ask(task, question.strip()[:1000])
+        if stage == 'before':
+            self.decide(task, 'samples', 'accepted' if state == 'ok' else 'notes' if data.get('again') else 'sent_back')
+        if stage == 'arch_review':
+            self.decide(task, 'architecture', 'accepted' if state == 'ok' else 'notes' if data.get('plans', 1) >= PLAN_ROUNDS else 'sent_back')
         if stage == 'before' and state != 'ok' and not data.get('again'):  # Errors on the page: the invented data did not fit it.
             data.update(again=True, notes=notes_of(report))
             return self.enter(project, task, 'samples')
@@ -305,7 +324,10 @@ class Controller(Queue, View, Prepare, Files, Judge, Additions, Routing, Limits,
     def built(self, project, task):
         data, fresh = task['data'], self.own_shots(task)
         _, data['size_of_change'], exact = places.change(data['tree'], data['base'])
+        if data.pop('resolving', False):
+            self.decide(task, 'build', 'void', 'base')
         if not data['size_of_change']:
+            self.decide(task, 'build', 'void', 'empty')
             return self.empty(project, task)
         data.update(notes=[], emptied=False)
         # Only the commit message was wrong: the reviews have seen this very content.
@@ -313,6 +335,7 @@ class Controller(Queue, View, Prepare, Files, Judge, Additions, Routing, Limits,
         if data.pop('redo', False) and not (seen or fresh):  # The pictures left are of the work before it was redone.
             data['shots'] = {**data.get('shots', {}), 'after': []}
         if seen:
+            self.decide(task, 'build', 'void', 'commit')
             return self.enter(project, task, 'commit')
         if self.fitted(project, task):
             return None
@@ -321,10 +344,12 @@ class Controller(Queue, View, Prepare, Files, Judge, Additions, Routing, Limits,
 
     def back(self, project, task, report):
         data = task['data']
-        self.blame(task)
         data['notes'] = notes_of(report)
         data['reviewed'] = places.change(data['tree'], data['base'])[2] if task['stage'] == 'commit' else ''
-        if not self.sent_back(task):
+        retry = self.sent_back(task)
+        notes = not retry and task['stage'] in POLISH
+        self.decide(task, 'build', 'notes' if notes else 'sent_back')
+        if not retry:
             if task['stage'] in POLISH:
                 self.left(task, report)
                 data['notes'] = []
@@ -341,7 +366,10 @@ class Controller(Queue, View, Prepare, Files, Judge, Additions, Routing, Limits,
         if stage == 'build':
             self.bring_back(task['data'])
         task['data'].pop('stumbles', None)  # A step was made: trouble of the next one is counted anew.
-        self.store.update('tasks', task['id'], stage=stage, data=task['data'])
+        if stage == 'commit':
+            self.decide(task, 'build', 'accepted')
+        if not self.transition(task, stage, task['data']):
+            return None
         return self.launch(project, {**task, 'stage': stage})
 
     def committed(self, project, task):
@@ -388,9 +416,20 @@ class Controller(Queue, View, Prepare, Files, Judge, Additions, Routing, Limits,
         """Others' work reached the branch first: an agent settles the conflicts, and every check looks at it again."""
         repo, data = self.store.one('repos', task['repo']), {**task['data'], 'run': None}
         data['refits'] = data.get('refits', 0) + 1
-        data['base'], conflicts = places.refit(repo, data['tree'], task['id'])
+        # Remember the original HEAD before Git changes it. Replaying a completed squash would discard the work.
+        head = git(data['tree'], 'rev-parse', 'HEAD').strip()
+        fitting = data.pop('fitting', {})
+        if fitting.get('run') == task['data']['run'] and fitting.get('head') != head:
+            data['base'] = head
+            conflicts = git(data['tree'], 'diff', '--name-only', '--diff-filter=U').splitlines()
+        else:
+            fitting = {'run': task['data']['run'], 'head': head}
+            self.store.update('tasks', task['id'], data={**task['data'], 'fitting': fitting})
+            data['base'], conflicts = places.refit(repo, data['tree'], task['id'])
         data['notes'], data['redo'] = [briefs.REFIT_NOTE + '\n'.join(conflicts)] if conflicts else [], False
         data['refitted'] = 'conflicts' if conflicts else 'clean'
+        data['resolving'] = bool(conflicts)
+        self.decide(task, 'build', 'refit', 'base')
         self.store.say(task['project'], 'event', self.tr('Основная ветка изменилась, подгоняю под неё: {0}').replace('{0}', task['title']), task['id'])
         return self.enter(project, {**task, 'data': data}, 'build' if conflicts else 'checks')
 
@@ -430,9 +469,8 @@ class Controller(Queue, View, Prepare, Files, Judge, Additions, Routing, Limits,
         # Any other question ends the waiting for limits, also a quiet one: it must be seen.
         data = {name: value for name, value in task['data'].items() if name not in ('spent', 'writing', 'behind', 'stumbles', 'until') and (name != 'limit' or choice == 'limit')}
         # `asked` numbers the questions of a task: an answer counts only for the very question it was given to.
-        self.store.update('tasks', task['id'], stage=task['stage'],
-                          data={**data, 'question': question, 'choice': choice, 'run': None, 'asked': data.get('asked', 0) + 1})
-        if self.store.move(task['id'], ('queued', 'running'), 'asks'):
+        data.update(question=question, choice=choice, run=None, asked=data.get('asked', 0) + 1)
+        if self.transition(task, task['stage'], data, asking=True) and task.get('state') != 'asks':
             self.alert(task, f"{task['title']}\n{self.explained(question, choice)}", known)
 
     # What the owner does.
