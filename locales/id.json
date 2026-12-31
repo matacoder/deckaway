@@ -1783,6 +1783,13 @@
     "Агентов запущено: {0}, сейчас работают: {1}": "Agents started: {0}, working now: {1}",
     "Ждут вашего ответа: {0}": "Waiting for your answer: {0}",
     "{0} · {1}: осталось {2}%": "{0} · {1}: {2}% left",
-    "{0} · {1}: осталось {2}%, сброс через {3}": "{0} · {1}: {2}% left, resets in {3}"
+    "{0} · {1}: осталось {2}%, сброс через {3}": "{0} · {1}: {2}% left, resets in {3}",
+    "Осталось на потом:": "Tersisa untuk nanti:",
+    "Агент не смог ничего изменить. Что делать дальше?": "Agen tidak bisa mengubah apa pun. Selanjutnya bagaimana?",
+    "Продолжаю сам: {0}": "Saya lanjutkan sendiri: {0}",
+    "Исправляли {0} раза, но проверка всё ещё не проходит. Попробовать иначе? Можно подсказать словами.": "Sudah diperbaiki {0} kali dan masih belum lolos. Coba cara lain? Petunjuk dengan kata-kata membantu.",
+    "Проверки не запускались: у проекта нет команды проверки": "Tidak ada pemeriksaan yang dijalankan: proyek tidak punya perintah pemeriksaan",
+    "Сбой сети или Git. Попробую ещё раз сам.": "Gangguan jaringan atau Git. Saya akan mencoba lagi sendiri.",
+    "План готов. Начну писать код, когда закончится «{0}»": "Rencana siap. Kode dimulai setelah “{0}” selesai"
   }
 }

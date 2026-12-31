@@ -10,7 +10,7 @@ import subprocess
 
 from . import controller_briefs as briefs, controller_places as places, controller_shots as shots
 from .controller_files import asked, kept, numbered
-from .controller_rules import ROUNDS, branch, takes
+from .controller_rules import branch, takes
 
 PLANNING = ('journey', 'architecture')  # Begun again where they are; from any later stage a task returns to its plan.
 WORKED = ('build', 'checks', 'code_review', 'show', 'design_review', 'journey_review')  # The tree holds the task's code.
@@ -174,10 +174,12 @@ class Additions:
         if task['data'].get('choice') in ('place', 'merge'):
             return self.answered_where(task, data)
         stopped = task['data'].get('choice') in ('limit', 'again')  # Only an agent was missing: the same step in the same round.
-        if data.get('round', 1) >= ROUNDS and not stopped:
-            data['round'] = data['round'] + 1 - ROUNDS  # Another set of rounds; the history keeps every run.
-            data['redo'] = data.get('redo', False) or task['stage'] == 'build'
-        self.store.update('tasks', task['id'], data=data)
+        if not stopped:
+            data.update(sent={}, refits=0)  # Everything may be tried anew.
+        if data.pop('stuck', False):
+            data.update(round=data.get('round', 1) + 1, redo=True, refitted='')  # Their words may change the work: the whole way again.
+        stage = 'architecture' if data.pop('replan', False) else task['stage']  # The owner's words change the plan, not the same step again.
+        self.store.update('tasks', task['id'], stage=stage, data=data)
         # Never begun: it goes back to the queue, where its tree is made. The search for a repository needs none.
         self.store.move(task['id'], ('asks',), 'running' if data.get('base') or stopped else 'queued')
 
@@ -202,7 +204,7 @@ class Additions:
         data['reports'] = {name: report for name, report in reports.items() if name == 'journey' and stage != 'journey'}
         data['shots'] = {'before': pictures['before']} if pictures.get('before') else {}
         data['notes'] = data.get('notes', []) if stage == 'architecture' else []
-        for name in ('fresh', 'tried', 'fails', 'spent', 'again', 'reviewed', 'plans', 'size_of_change'):
+        for name in ('fresh', 'tried', 'fails', 'spent', 'again', 'reviewed', 'plans', 'size_of_change', 'sent', 'left', 'refitted', 'emptied', 'replan', 'stuck', 'writing', 'behind'):
             data.pop(name, None)
         self.store.update('tasks', task['id'], stage=stage if stage in PLANNING else 'architecture', data=data)
 

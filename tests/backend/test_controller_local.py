@@ -219,7 +219,7 @@ class MarkTest(LocalCase):
     def test_after_the_last_round_the_cloud_agent_begins_anew_and_its_mistakes_are_its_own(self):
         self.answers['code_review'] = [BACK]
         task = self.local_task()
-        self.assertEqual((self.state(task)['state'], self.state(task)['data']['choice'], self.reasons(task)), ('asks', 'local', ['review'] * 3))
+        self.assertEqual((self.state(task)['state'], self.state(task)['data']['choice'], self.reasons(task)), ('asks', 'local', ['review'] * 5))
         self.control.act({'id': task, 'do': 'cloud'})
         data = self.state(task)['data']
         self.assertEqual((data['round'], data['redo'], data['choice']), (1, True, ''))
@@ -229,7 +229,7 @@ class MarkTest(LocalCase):
         cloud = [run for run in self.built(task) if run['agent'] != 'local']
         self.assertEqual([(run['round'], run['local']) for run in cloud], [(1, {}), (2, {})])
         self.assertIn('Sums lose the cents', self.control.log(cloud[0]['id'])['brief'])
-        self.assertEqual(self.reasons(task)[:3], ['review'] * 3)
+        self.assertEqual(self.reasons(task)[:5], ['review'] * 5)
 
     def test_nobody_is_blamed_for_the_commit_or_after_the_main_branch_moved(self):
         task = self.local_task()

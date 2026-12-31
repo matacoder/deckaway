@@ -83,6 +83,6 @@ class Judge:
     def to_cloud(self, task):
         """What was asked to be fixed goes along; pictures of the local model's work are no result any more."""
         self.store.update('tasks', task['id'], stage='build', data={**task['data'], 'local': False, 'choice': '', 'question': '', 'round': 1,
-                                                                   'fails': 0, 'tried': [], 'run': None, 'redo': True})
+                                                                   'fails': 0, 'tried': [], 'run': None, 'redo': True, 'sent': {}})
         if self.store.move(task['id'], ('asks',), 'running'):
             self.store.say(task['project'], 'event', self.tr('Передано облачному агенту: {0}').replace('{0}', task['title']), task['id'])

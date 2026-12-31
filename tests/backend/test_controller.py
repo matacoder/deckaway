@@ -150,18 +150,28 @@ class PipelineTest(ControllerCase):
         self.assertNotIn('design_review', self.names())
         self.assertIn('journey_review', self.names())
 
-    def test_a_review_sends_the_work_back_with_its_notes_and_after_three_rounds_asks(self):
+    def test_a_review_sends_the_work_back_with_its_notes_and_its_last_wishes_hold_nothing(self):
         self.answers['architecture'] = [PLAN]
         self.answers['design_review'] = [{'verdict': 'changes', 'summary': 'gaps', 'notes': ['Card gap 7px, make it 12px']}]
         task = self.task()
         self.now += 121
         self.turn()
-        self.assertEqual(self.names().count('build'), 3)
-        self.assertEqual(self.state(task)['state'], 'asks')
+        self.assertEqual((self.state(task)['state'], self.names().count('build')), ('done', 3))
         second = self.control.store.rows("SELECT * FROM runs WHERE stage='build' AND round=2")[0]
         self.assertIn('Card gap 7px', self.control.log(second['id'])['brief'])
-        self.answers['design_review'] = [OK]
-        self.control.act({'id': task, 'do': 'answer', 'text': 'yes'})
+        said = self.control.store.rows("SELECT text FROM messages WHERE task=? ORDER BY id DESC LIMIT 1", task)[0]['text']
+        self.assertIn('- Card gap 7px, make it 12px', said)
+
+    def test_work_with_real_faults_stops_with_the_reason_and_the_owner_s_word_gives_new_tries(self):
+        self.answers['architecture'] = [PLAN]
+        self.answers['code_review'] = [{'verdict': 'changes', 'summary': 'bug', 'notes': ['It loses the last row']}]
+        task = self.task()
+        self.now += 121
+        self.turn(60)
+        self.assertEqual((self.state(task)['state'], self.names().count('build')), ('asks', 5))
+        self.assertIn('It loses the last row', self.state(task)['data']['question'])
+        self.answers['code_review'] = [OK]
+        self.control.act({'id': task, 'do': 'answer', 'text': 'count from the end'})
         self.turn()
         self.assertEqual(self.state(task)['state'], 'done')
 
@@ -187,7 +197,7 @@ class PipelineTest(ControllerCase):
 
     def test_another_set_of_rounds_hides_the_result_again(self):
         self.answers['architecture'] = [PLAN]
-        self.answers['design_review'] = [{'verdict': 'changes', 'summary': 'gaps', 'notes': ['Card gap']}]
+        self.answers['code_review'] = [{'verdict': 'changes', 'summary': 'gaps', 'notes': ['Card gap']}]
         task = self.task()
         self.now += 121
         self.turn()

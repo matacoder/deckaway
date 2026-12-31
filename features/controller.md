@@ -69,7 +69,7 @@ Measured 2026-12-30 on the server, one-word answers, one run each: time to the f
 ## 5. Checking
 - First the project's own checks, run by the program. Then, for anything not small or risky, a reviewer of
   another vendor who sees the goal and the diff. Then the brain compares with what was asked.
-- Three rounds or the same failure twice: stop and ask the owner.
+- Every check has its own number of returns (`controller_recovery.py`); reviews of polish then pass with a list of what is left, real faults stop with the reason. Technical trouble is never a question before the program has tried its own way out (18 + 4 tasks studied on 2026-12-31: none of the questions they asked needed the owner).
 - The owner sees a proof: was -> now, checks, size of the change, screenshots, the reviewer's verdict.
 
 ## 6. Shared memory

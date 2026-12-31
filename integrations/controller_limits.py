@@ -24,10 +24,14 @@ THREE, SPENT = 'Три попытки подряд не дали результ�
 GOES_ON = 'Когда лимит вернётся, задача продолжится сама.'
 
 
-def earlier_questions():
-    """In every language: the panel's own may have been changed since the question was asked."""
+def everywhere(*parts, joined='{}'):
+    """These words in every language: the panel's own may have been changed since the question was asked."""
     known = [locales.messages(language['code']) for language in locales.available()] if locales else []
-    return {words for said in ({}, *known) for words in (said.get(NOBODY, NOBODY), f'{said.get(THREE, THREE)} ({said.get(SPENT, SPENT)})')}
+    return {joined.format(*(said.get(part, part) for part in parts)) for said in ({}, *known)}
+
+
+def earlier_questions():
+    return everywhere(NOBODY) | everywhere(THREE, SPENT, joined='{} ({})')
 
 
 class Limits:

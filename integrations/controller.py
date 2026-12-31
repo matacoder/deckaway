@@ -19,8 +19,9 @@ from .controller_judge import Judge, named
 from .controller_limits import Limits
 from .controller_outbox import Outbox
 from .controller_prepare import STEPS, Prepare
+from .controller_recovery import POLISH, RETURNS, Recovery
 from .controller_routing import Routing
-from .controller_rules import FAILS, LONGEST, OPEN, ROUNDS, branch, checked, clean, commit_message, following, given, notes_of, pages_of
+from .controller_rules import FAILS, LONGEST, OPEN, branch, checked, clean, commit_message, following, given, notes_of, pages_of
 from .controller_runs import Runs, git
 from .controller_store import Store
 from .controller_view import View
@@ -28,15 +29,17 @@ from .controller_view import View
 EVERY, PLAN_ROUNDS = 3, 2
 REVIEWS = ('code_review', 'design_review', 'journey_review')
 SEEING = ('samples', 'mockup', 'build', 'design_review', 'journey_review')  # Stages that are given the pictures.
+PLACED = ('journey', 'architecture', 'arch_review', 'build')  # Stages that may say the task belongs to another repository.
 COMMANDS = ('card', 'before', 'checks', 'show', 'commit', 'ship')
 AT_ONCE = 2  # What the owner asks for does not wait for a task already running.
+RED = 65  # EX_DATAERR from the ship command: the work does not pass its checks on the newest main branch.
 OWNER = 78  # EX_CONFIG from a project's own command: the computer is at fault, not the work; the owner decides.
 REFIT = 75  # EX_TEMPFAIL from the rollout: the branch has moved on and the work no longer fits it.
 REFITS = 3
 CROWDED = 60  # Seconds before a busy pool of trees is looked at again.
 
 
-class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox):
+class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Recovery, Outbox):
     def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time, local=lambda: None, models=list):
         self.store, self.runs = Store(Path(directory) / 'controllers.sqlite3', clock), Runs(Path(directory) / 'controller', tmux)
         self.usage, self.language, self.tr, self.clock = usage, language, tr, clock
@@ -44,6 +47,7 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox
         self.models = models  # () -> the local models that answer now, this computer's first; it asks other computers.
         self.notify = notify or (lambda text, task: None)  # A notification of this computer; Telegram comes for the news itself.
         self.lock, self.thread, self.crowded = threading.RLock(), None, {}
+        self.looked_back = False  # Questions of an earlier version are looked through once after a start.
         self.thinking = {}  # {project: the agent and model asked right now, {} until one is}
 
     def start(self):
@@ -64,6 +68,9 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox
         try:
             with self.lock:
                 self.renew()
+                if not self.looked_back:
+                    self.answered_by_itself()
+                    self.looked_back = True
                 for project in self.store.rows('SELECT * FROM projects'):
                     self.advance(project)
         finally:
@@ -73,6 +80,8 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox
         running = self.store.rows("SELECT * FROM tasks WHERE project=? AND state='running'", project['id'])
         for task in running:
             self.guard(task, self.follow, project, task)
+        behind = [task for task in running if task['data'].get('behind')]  # Planned, waiting to write: they take nobody's place, but no more are planned ahead.
+        running = [task for task in running if task not in behind] if len(behind) < AT_ONCE else running
         if len(running) < AT_ONCE and (task := self.returned(project)):  # Before those in the queue, whatever the hour and the pace.
             running.append(task)
             self.guard(task, self.follow, project, task)
@@ -83,16 +92,23 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox
     def guard(self, task, step, *arguments):
         try:
             step(*arguments)
-        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
-            self.ask(task, self.tr('Не могу продолжить: {0}. Продолжить ещё раз?').replace('{0}', str(error)[:300] if isinstance(error, ValueError) else type(error).__name__))
+        except Exception as error:  # Whatever it is, the other tasks go on.
+            if self.stumbled(task, error):
+                return
+            self.ask(self.as_left(task), self.tr('Не могу продолжить: {0}. Продолжить ещё раз?').replace('{0}', str(error)[:300] if isinstance(error, ValueError) else type(error).__name__))
 
     # When a task starts.
     def due(self, project):
         settings, now, unready = self.store.settings(project), self.clock(), self.preparing(project)
         queue = self.store.rows("SELECT * FROM tasks WHERE project=? AND state='queued' AND start_after<=? ORDER BY id", project['id'], now)
-        queue = [task for task in queue if task['stage'] == 'place' or task['repo'] not in unready]
+        queue = [task for task in queue if (task['stage'] == 'place' or task['repo'] not in unready) and not self.follows(task)]
         forced = next((task for task in queue if task['data'].get('force')), None)
         return forced or (queue[0] if queue and not self.waits(project, settings, now) else None)
+
+    def follows(self, task):
+        """Does it build on another task that is still open?"""
+        first = task['data'].get('after')
+        return bool(first and self.store.rows("SELECT id FROM tasks WHERE id=? AND id<>? AND state IN ('queued', 'running', 'asks')", first, task['id']))
 
     def waits(self, project, settings, now):
         """Why nothing new starts now, '' when it may."""
@@ -128,6 +144,9 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox
     # One stage.
     def launch(self, project, task):
         stage, data = task['stage'], task['data']
+        if not self.turn(task):
+            return None
+        self.renewed(task)
         settings, repo, tree = self.store.settings(project), self.store.one('repos', task['repo']), data.get('tree')
         if stage == 'ship' and self.shipping(task):
             return None  # One rollout of a repository at a time: the next look tries again.
@@ -151,7 +170,7 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox
             chosen, pictures = lent['model'] if lent else agents.model(agent, stage), self.runs.shots(task['id'], 'x').parent
             seen = [*([str(pictures)] if stage in SEEING and pictures.is_dir() else []), *folders(self.paths(data))]
             tree, seen, words = self.scout(project, task) if stage == 'place' else (tree, seen, self.brief(stage, task, repo, settings))
-            argv, text = agents.command(agent, stage, chosen, tree, seen), agents.stdin_text(agent, words)
+            argv, text = agents.command(agent, stage, chosen, tree, seen, self.checks(project, repo) if stage == 'build' else ''), agents.stdin_text(agent, words)
             if lent:
                 argv, text = launcher.wrap(lent, argv), f'{briefs.LOCAL_NOTE}\n\n{text}'
         run = self.store.add('runs', task=task['id'], stage=stage, round=data.get('round', 1), agent=agent, model=chosen, state='running',
@@ -176,9 +195,11 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox
         return briefs.brief(stage, task, repo, settings['memory'], self.language, reports, earlier=earlier, work=work,
                             notes=data.get('notes', ()) if stage in ('architecture', 'samples', 'build') else (), diff=diff,
                             shots=data.get('shots', {}) if stage in SEEING else {}, answers=data.get('answers', ()), card=data.get('card', ''), files=self.paths(data),
-                            repos=self.neighbours(task) if stage in ('journey', 'architecture') else ())
+                            repos=self.neighbours(task) if stage in PLACED else (), checks=self.checks(self.store.one('projects', task['project']), repo))
 
     def follow(self, project, task):
+        if task['data'].get('until', 0) > self.clock():  # The program's own trouble is tried again after a pause.
+            return None
         if task['data'].get('fresh'):  # Something was added since the last look, or while the task waited for an answer.
             return self.revise(task)
         run = task['data'].get('run')
@@ -197,7 +218,7 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox
         stage, output = run['stage'], self.runs.text(run['id'], 'out')
         if stage in STEPS:
             return self.prepared(project, task, run, code, output)
-        if code == OWNER and stage in ('checks', 'show', 'commit'):
+        if code == OWNER and stage in ('before', 'checks', 'show', 'commit', 'ship'):
             words = (output + self.runs.text(run['id'], 'err')).strip()[-1000:]
             self.store.update('runs', run['id'], state='failed', finished=self.clock(), report={'summary': (words.splitlines() or [''])[-1][:300]})
             why = self.tr('Команда проекта не может работать на этом компьютере')
@@ -282,7 +303,9 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox
         data = task['data']
         if stage == 'place':
             return self.placed(project, task, report)
-        if stage in ('journey', 'architecture') and self.misplaced(task, report):
+        if stage == 'build' and str(report.get('elsewhere') or '').strip():
+            data['size_of_change'] = places.change(data['tree'], data['base'])[1]
+        if stage in PLACED and self.misplaced(task, report):
             return None
         if stage == 'architecture':
             data.update(size=report.get('size') if report.get('size') in ('S', 'M', 'L') else 'M', ui=report.get('ui') is True, notes=[], pages=pages_of(report))
@@ -303,6 +326,9 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox
             self.tell(task, self.tr('Так будет выглядеть: {0}').replace('{0}', task['title']) + f"\n{report['summary']}", can_stop=True, pictures=data['shots']['mockup'])
         if stage == 'build':
             return self.built(project, task)
+        if stage == 'checks' and state == 'ok':
+            data['checked'] = places.change(data['tree'], data['base'])[2]  # The rollout may trust these checks for this very content only.
+            data['sent'] = {name: times for name, times in data.get('sent', {}).items() if name != 'checks'}
         if stage == 'checks' and not self.store.one('repos', task['repo'])['settings']['show']:
             self.own_shots(task)  # The project's checks may have made screenshots.
         if state == 'changes' and stage in ('checks', 'show', 'commit', *REVIEWS):
@@ -319,28 +345,41 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox
         data, fresh = task['data'], self.own_shots(task)
         _, data['size_of_change'], exact = places.change(data['tree'], data['base'])
         if not data['size_of_change']:
-            return self.ask(task, self.tr('Агент ничего не изменил. Попробовать ещё раз?'), self.choice(data))
-        data['notes'] = []
+            return self.empty(project, task)
+        data.update(notes=[], emptied=False)
         # Only the commit message was wrong: the reviews have seen this very content.
         seen = exact == data.get('reviewed')
         if data.pop('redo', False) and not (seen or fresh):  # The pictures left are of the work before it was redone.
             data['shots'] = {**data.get('shots', {}), 'after': []}
-        return self.enter(project, task, 'commit' if seen else 'checks')
+        if seen:
+            return self.enter(project, task, 'commit')
+        if self.fitted(project, task):
+            return None
+        data['size_of_change'] = places.change(data['tree'], data['base'])[1]
+        return self.enter(project, task, 'checks')
 
     def back(self, project, task, report):
         data = task['data']
         self.blame(task)
         data['notes'] = notes_of(report)
         data['reviewed'] = places.change(data['tree'], data['base'])[2] if task['stage'] == 'commit' else ''
-        if data.get('round', 1) >= ROUNDS:
-            task['stage'] = 'build'
-            return self.ask(task, self.tr('Переделывали {0} раза, замечания остались. Продолжить?').replace('{0}', str(ROUNDS)), self.choice(data))
-        data.update(round=data.get('round', 1) + 1, redo=True)  # Until it is built again, the page shows no result.
+        if not self.sent_back(task):
+            if task['stage'] in POLISH:
+                self.left(task, report)
+                data['notes'] = []
+                return self.enter(project, task, following(task['stage'], data))
+            words = self.tr('Исправляли {0} раза, но проверка всё ещё не проходит. Попробовать иначе? Можно подсказать словами.').replace('{0}', str(RETURNS[task['stage']]))
+            task['stage'], data['stuck'] = 'build', True
+            return self.ask(task, f"{words}\n{data['notes'][0][-600:]}", self.choice(data))
+        if data.get('refitted'):
+            data['refitted'] = 'conflicts'  # The code changes again: the short way is no longer without a review.
+        data.update(round=data.get('round', 1) + 1, redo=not data.get('refitted'))  # Until it is built again, the page shows no result.
         return self.enter(project, task, 'build')
 
     def enter(self, project, task, stage):
         if stage == 'build':
             self.bring_back(task['data'])
+        task['data'].pop('stumbles', None)  # A step was made: trouble of the next one is counted anew.
         self.store.update('tasks', task['id'], stage=stage, data=task['data'])
         return self.launch(project, {**task, 'stage': stage})
 
@@ -363,6 +402,9 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox
             lines = [self.tr('Готово, ждёт в ветке {1}: {0}').replace('{0}', task['title']).replace('{1}', branch(task['id'])), built.get('summary') or '']
             if data.get('ui') and not pictures.get('after'):
                 lines.append(self.tr('Снимков результата нет'))
+            if not data.get('prepare') and not self.checks(self.store.one('projects', task['project']), repo):
+                lines.append(self.tr('Проверки не запускались: у проекта нет команды проверки'))
+            lines.append(self.leftovers(task))
             self.tell(task, '\n'.join(line for line in lines if line), pictures=[*pictures.get('before', []), *pictures.get('after', [])])
             self.hear(repo, task)
 
@@ -386,7 +428,8 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox
         repo, data = self.store.one('repos', task['repo']), {**task['data'], 'run': None}
         data['refits'] = data.get('refits', 0) + 1
         data['base'], conflicts = places.refit(repo, data['tree'], task['id'])
-        data['notes'], data['redo'] = [briefs.REFIT_NOTE + '\n'.join(conflicts)] if conflicts else [], bool(conflicts)
+        data['notes'], data['redo'] = [briefs.REFIT_NOTE + '\n'.join(conflicts)] if conflicts else [], False
+        data['refitted'] = 'conflicts' if conflicts else 'clean'
         self.store.say(task['project'], 'event', self.tr('Основная ветка изменилась, подгоняю под неё: {0}').replace('{0}', task['title']), task['id'])
         return self.enter(project, {**task, 'data': data}, 'build' if conflicts else 'checks')
 
@@ -396,6 +439,10 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox
                           report={'summary': (tail.splitlines() or [''])[-1][:300], 'notes': [tail] if code else []})
         if code == REFIT and task['data'].get('refits', 0) < REFITS:
             return self.refit(project, task)
+        if code == RED and self.store.one('repos', task['repo'])['settings']['base']:
+            data = {**task['data'], 'run': None, 'refitted': 'conflicts'}
+            data['base'] = places.uncommit(self.store.one('repos', task['repo']), data['tree'])
+            return self.back(project, {**task, 'data': data}, {'notes': [tail]})
         if code != 0:
             return self.ask(task, self.tr('Выкат не прошёл. Попробовать ещё раз?') + f'\n{tail[-600:]}')
         repo, data = self.store.one('repos', task['repo']), {**task['data'], 'run': None, 'shipped': True}
@@ -403,7 +450,7 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox
         self.store.update('tasks', task['id'], data=data)
         if self.store.move(task['id'], ('running',), 'done', finished=self.clock()):
             built = data.get('reports', {}).get('build', {}).get('summary') or ''
-            self.tell(task, f"{self.tr('Выкачено: {0}').replace('{0}', task['title'])}\n{built}".strip(), pictures=data.get('shots', {}).get('after', []))
+            self.tell(task, f"{self.tr('Выкачено: {0}').replace('{0}', task['title'])}\n{built}\n{self.leftovers(task)}".strip(), pictures=data.get('shots', {}).get('after', []))
 
     def note(self, repo, task):
         """The project's own tracker hears of the result; its trouble does not undo the work."""
@@ -420,7 +467,7 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox
         `known`: the owner has heard of it already, so only the conversation says it."""
         choice = choice or ('place' if task['stage'] == 'place' else '')
         # Any other question ends the waiting for limits, also a quiet one: it must be seen.
-        data = {name: value for name, value in task['data'].items() if name != 'spent' and (name != 'limit' or choice == 'limit')}
+        data = {name: value for name, value in task['data'].items() if name not in ('spent', 'writing', 'behind', 'stumbles', 'until') and (name != 'limit' or choice == 'limit')}
         # `asked` numbers the questions of a task: an answer counts only for the very question it was given to.
         self.store.update('tasks', task['id'], stage=task['stage'],
                           data={**data, 'question': question, 'choice': choice, 'run': None, 'asked': data.get('asked', 0) + 1})
@@ -469,8 +516,14 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox
                               stage='place' if place else 'journey', start_after=self.clock() + hold, created=self.clock(), data={**(more or {}), **({'number': card} if card else {}), **({'force': True} if now else {}), **({'files': list(files)} if files else {}), **({'local': True} if local else {})})
         if not place or not now and not (more or {}).get('like'):
             named = title if place else f"{repo['name']} · {title}"
-            self.tell(self.store.one('tasks', task), self.tr('Беру в работу: {0}' if now else 'В очереди: {0}').replace('{0}', named), can_stop=True)
+            self.tell(self.store.one('tasks', task), self.tr('Беру в работу: {0}' if now and not self.crowd(project, task) else 'В очереди: {0}').replace('{0}', named), can_stop=True)
         return task
+
+    def crowd(self, project, task):
+        """Does something else have to end before this task begins?"""
+        rows = self.store.rows("SELECT * FROM tasks WHERE project=? AND id<>? AND state IN ('queued', 'running')", project, task)
+        ahead = [row for row in rows if not row['data'].get('behind') and (row['state'] == 'running' or row['data'].get('force'))]
+        return len(ahead) >= AT_ONCE or self.follows(self.store.one('tasks', task))
 
     def act(self, d):
         """stop: also in the middle of a run; go: now, whatever the hour and the pace; answer: to the task's question;

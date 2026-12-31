@@ -1783,6 +1783,13 @@
     "Агентов запущено: {0}, сейчас работают: {1}": "Agents started: {0}, working now: {1}",
     "Ждут вашего ответа: {0}": "Waiting for your answer: {0}",
     "{0} · {1}: осталось {2}%": "{0} · {1}: {2}% left",
-    "{0} · {1}: осталось {2}%, сброс через {3}": "{0} · {1}: {2}% left, resets in {3}"
+    "{0} · {1}: осталось {2}%, сброс через {3}": "{0} · {1}: {2}% left, resets in {3}",
+    "Осталось на потом:": "Sonraya kalanlar:",
+    "Агент не смог ничего изменить. Что делать дальше?": "Ajan hiçbir şeyi değiştiremedi. Şimdi ne yapalım?",
+    "Продолжаю сам: {0}": "Kendim devam ediyorum: {0}",
+    "Исправляли {0} раза, но проверка всё ещё не проходит. Попробовать иначе? Можно подсказать словами.": "{0} kez düzeltildi, yine de geçmiyor. Başka türlü denensin mi? Sözlü bir ipucu yardımcı olur.",
+    "Проверки не запускались: у проекта нет команды проверки": "Denetim çalıştırılmadı: projenin denetim komutu yok",
+    "Сбой сети или Git. Попробую ещё раз сам.": "Ağ veya Git sorunu. Kendim yeniden deneyeceğim.",
+    "План готов. Начну писать код, когда закончится «{0}»": "Plan hazır. Kod, “{0}” bitince başlar"
   }
 }

@@ -6,7 +6,6 @@ from .controller_shots import SHOTS
 
 FAILS, LONGEST = 3, 3600  # Starts of a stage in a row without a result; seconds one may take.
 OPEN = ('queued', 'running', 'asks')
-ROUNDS = 3
 
 
 def branch(task):
@@ -28,6 +27,8 @@ def following(stage, data):
     """The next stage of a task that goes on: what is not needed for it is left out."""
     plan = ['card', 'journey', 'architecture', *([] if data.get('size') == 'S' else ['arch_review']), *(['samples', 'before'] if data.get('ui') and data.get('stand') else []), *(['mockup'] if data.get('ui') else []),
             'build', 'checks', 'code_review', *(['show', 'design_review'] if data.get('ui') else []), 'journey_review', 'commit']
+    if data.get('refitted') and stage in plan[plan.index('build'):]:  # Every review has seen this work: only the fitting is looked at.
+        plan = ['build', 'checks', *(['code_review'] if data['refitted'] == 'conflicts' else []), 'commit']
     return plan[plan.index(stage) + 1]
 
 
@@ -52,7 +53,7 @@ def given(task):
     built = data.get('reports', {}).get('build', {})
     return {'DECKAWAY_TASK': str(task['id']), 'DECKAWAY_TITLE': task['title'], 'DECKAWAY_BODY': task['body'], 'DECKAWAY_CARD': data.get('number') or card_number(data),
             'DECKAWAY_BRANCH': branch(task['id']), 'DECKAWAY_PAGES': '\n'.join(data.get('pages', [])), 'DECKAWAY_SHOTS': SHOTS, 'DECKAWAY_SAMPLES': (data.get('shots', {}).get('samples') or [''])[0],
-            'DECKAWAY_RESULT': str(built.get('summary') or '')[:4000], **({'DECKAWAY_GIT': data['git'], 'DECKAWAY_FOLDER': data.get('folder', '')} if data.get('git') else {})}
+            'DECKAWAY_CHECKED': data.get('checked', ''), 'DECKAWAY_RESULT': str(built.get('summary') or '')[:4000], **({'DECKAWAY_GIT': data['git'], 'DECKAWAY_FOLDER': data.get('folder', '')} if data.get('git') else {})}
 
 
 def commit_message(task):

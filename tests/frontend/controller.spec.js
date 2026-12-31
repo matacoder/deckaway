@@ -1152,3 +1152,15 @@ test('a repository keeps its fixed trees and its own commands',async ({ app, pag
   await page.locator('#ctl_form > .pri').click();
   await expect.poll(() => app.controllerActions.find(([action]) => action === 'repo')).toEqual(['repo', { id: 1, about: 'Сайт клуба', settings: { auto: '', trees: ['.claude/worktrees/w1', '.claude/worktrees/w2'], base: 'origin/main', show: 'just shots', card: '', note: '', commit: '', ship: '', setup: '', checks: '' } }]);
 });
+
+test('a planned task says whose end it waits for, and trouble says it is tried again', async ({ app, page }) => {
+  const planned = (id, title, extra) => task(id, title, 'running', { stage: 'build', runs: [run(id, 'architecture', 'ok', 'claude', 'План готов')], ...extra });
+  app.controllers = [several(planned(5, 'Напоминание о брони', { behind: { id: 4, title: 'Галерея снимков задачи' } }), planned(6, 'Фильтр по семье', { pause: 1 }))];
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  const card = title => page.locator('.ctl-card', { hasText: title });
+  await expect(card('Напоминание о брони').locator('.ctl-doing')).toHaveText('План готов. Начну писать код, когда закончится «Галерея снимков задачи»');
+  await expect(card('Фильтр по семье').locator('.ctl-doing')).toHaveText('Сбой сети или Git. Попробую ещё раз сам.');
+  await expect(page.locator('.ctl-card.asks')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});

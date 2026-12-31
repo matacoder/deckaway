@@ -82,9 +82,62 @@ def refit(repo, tree, task):
         fetch(path, base)
     work, new = git(tree, 'rev-parse', 'HEAD').strip(), git(path, 'rev-parse', '--verify', f"{base or 'HEAD'}^{{commit}}").strip()
     git(tree, 'update-ref', f'refs/deckaway/parked/{task}', work)
+    return new, laid(tree, new, work)
+
+
+def laid(tree, new, work):
+    """`work`, a commit, over the start `new` -> files with conflict marks. When git cannot do it at all, nothing has changed."""
+    before, dirty = git(tree, 'rev-parse', 'HEAD').strip(), git(tree, 'status', '--porcelain').strip()
     git(tree, 'reset', '-q', '--hard', new)
-    git(tree, 'merge', '-q', '--squash', work, check=False, timeout=300)  # Its exit code only says that there are conflicts.
-    return new, git(tree, 'diff', '--name-only', '--diff-filter=U').split('\n')[:-1]
+    try:
+        git(tree, '-c', 'merge.ff=true', 'merge', '-q', '--squash', work, timeout=300)
+    except (ValueError, OSError, subprocess.SubprocessError):
+        if conflicts := git(tree, 'diff', '--name-only', '--diff-filter=U').split('\n')[:-1]:
+            return conflicts
+        git(tree, 'reset', '-q', '--hard', before)
+        if dirty:
+            lay(tree, work)
+        raise
+    return []
+
+
+def newest(repo, base):
+    """The main branch as it is now, None when it cannot be told or is no continuation of `base`."""
+    branch, path = repo['settings']['base'], repo['path']
+    if not branch:
+        return None
+    try:
+        fetch(path, branch)
+        new = git(path, 'rev-parse', '--verify', f'{branch}^{{commit}}').strip()
+        return new if git(path, 'merge-base', base, new).strip() == base else None
+    except (ValueError, OSError, subprocess.SubprocessError):  # No network: the work goes on from where it is, the rollout looks again.
+        return None
+
+
+def freshen(repo, tree, base):
+    """A tree nothing was written in yet moves to the main branch as it is now -> its new start."""
+    if git(tree, 'status', '--porcelain').strip() or git(tree, 'rev-parse', 'HEAD').strip() != base:
+        return base
+    new = newest(repo, base)
+    if new and new != base:
+        git(tree, 'reset', '-q', '--hard', new)
+    return new or base
+
+
+def follow(repo, tree, base, task):
+    """What was written, not committed yet, laid over the main branch as it is now -> (its new start, files with conflict marks)."""
+    new = newest(repo, base)
+    if not new or new == base or git(tree, 'rev-parse', 'HEAD').strip() != base:
+        return base, []
+    work = keep(tree, base, f'refs/deckaway/parked/{task}')
+    return new, laid(tree, new, work)
+
+
+def uncommit(repo, tree):
+    """The rollout found the committed work wrong: it is in the tree again, over the main branch it was laid on -> that start."""
+    start = git(tree, 'merge-base', 'HEAD', repo['settings']['base']).strip()
+    git(tree, 'reset', '-q', '--soft', start)
+    return start
 
 
 def give_back(repo, tree, base, branch):

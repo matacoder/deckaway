@@ -1783,6 +1783,13 @@
     "Агентов запущено: {0}, сейчас работают: {1}": "Agents started: {0}, working now: {1}",
     "Ждут вашего ответа: {0}": "Waiting for your answer: {0}",
     "{0} · {1}: осталось {2}%": "{0} · {1}: {2}% left",
-    "{0} · {1}: осталось {2}%, сброс через {3}": "{0} · {1}: {2}% left, resets in {3}"
+    "{0} · {1}: осталось {2}%, сброс через {3}": "{0} · {1}: {2}% left, resets in {3}",
+    "Осталось на потом:": "Queda para después:",
+    "Агент не смог ничего изменить. Что делать дальше?": "El agente no pudo cambiar nada. ¿Qué hacemos?",
+    "Продолжаю сам: {0}": "Sigo por mi cuenta: {0}",
+    "Исправляли {0} раза, но проверка всё ещё не проходит. Попробовать иначе? Можно подсказать словами.": "Corregido {0} veces y sigue sin pasar. ¿Probar de otra forma? Una pista con palabras ayuda.",
+    "Проверки не запускались: у проекта нет команды проверки": "No se ejecutaron comprobaciones: el proyecto no tiene comando para ello",
+    "Сбой сети или Git. Попробую ещё раз сам.": "Fallo de red o de Git. Lo intentaré de nuevo por mi cuenta.",
+    "План готов. Начну писать код, когда закончится «{0}»": "El plan está listo. El código empieza cuando termine «{0}»"
   }
 }

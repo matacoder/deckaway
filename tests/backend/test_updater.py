@@ -64,6 +64,8 @@ class UpdaterTests(unittest.TestCase):
             self.assertTrue(updater.available(self.target, "matacoder/deckaway"))
             self.assertFalse(updater.available(self.target, "../other"))
             (self.directory / ".git").mkdir()
+            self.assertTrue(updater.available(self.target, "matacoder/deckaway"))
+            (self.directory / ".git/HEAD").write_text("ref: refs/heads/main\n")
             self.assertFalse(updater.available(self.target, "matacoder/deckaway"))
         with patch.object(updater.os, "geteuid", return_value=0):
             self.assertFalse(updater.available(self.target, "matacoder/deckaway"))

@@ -17,9 +17,20 @@ if ! git rebase -q origin/main; then
     GIT_EDITOR=true git rebase --continue
 fi
 python3 scripts/build-panel.py
-git diff --quiet || git commit -q -am "Rebuild the page"
-bash .deckaway/check.sh
-git push -q origin HEAD:main
+git diff --quiet || { git commit -q -am "Rebuild the page"; }
+# The controller names the content its checks have passed on; anything else is checked here.
+if [ "$(git rev-parse 'HEAD^{tree}')" != "${DECKAWAY_CHECKED:-}" ]; then
+    result=0
+    bash .deckaway/check.sh || result=$?
+    [ "$result" != 78 ] || exit 78
+    [ "$result" = 0 ] || exit 65  # The controller gives the work back to its builder.
+fi
+if ! git push -q origin HEAD:main; then
+    git fetch -q origin main
+    git merge-base --is-ancestor origin/main HEAD && exit 1
+    echo "Main has moved during the checks"
+    exit 75
+fi
 if [ "$(uname -s)" = Darwin ]; then
     # Everything from "Sign in with" on is the login and password: never into a log.
     bash ./install-macos.sh --no-open 2>&1 | sed '/Sign in with/,$d'

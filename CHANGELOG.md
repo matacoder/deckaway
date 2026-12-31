@@ -2,11 +2,19 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
-## 3.9.1
+## 3.11.0
 
-- **The answer to a project's question has one field and one send button.** The arrow stands in the row of the field, like everywhere else in the panel, instead of a separate "Answer" button under it. On a computer Enter sends the answer and Shift+Enter starts a new line.
-- On a phone the field of the conversation leaves the "Work" tab while a question waits for your answer, so two fields no longer stand on top of each other. It is on the "Conversation" tab all the time, and returns once the question is closed. A file pasted or dropped there goes to the answer.
-- When an answer could not be sent, the cursor stays in the field together with the text and files.
+- **A task no longer asks what the program can settle.** "Reworked 3 times, go on?" is gone: failed checks and every review have a count of their own, and what the design and journey reviews still wish for after two returns is listed in the result instead of holding it. Real faults that stay stop the task with the reason, and a hint in words helps the next try.
+- **Tasks of one repository write code one after another** where finished work rolls out by itself. They are still planned side by side; the card says whose end a task waits for. Finished work no longer has to be fitted to somebody else's again and again.
+- **Work always begins from the newest main branch**, also after hours in the queue. What was released while a task was being written is laid under it before the checks. After a conflict at the rollout only the fitting is checked, without new pictures and reviews.
+- **"The agent changed nothing" is looked into.** Its reason goes to the architect, who plans again or sends the task to the right repository; you are asked only when that does not help, and see the reason. The builder and the plan's reviewer can say too that a task belongs to another repository.
+- Network and Git trouble is tried again by itself after one and after five minutes. A broken task no longer holds the others.
+- The agent that writes code is told the project's check command and may run it, also where its sandbox does not start.
+- A wish that has to wait is said to be in the queue, not taken. A task that builds on another one waits for it.
+- The model you talk to knows the rules of the program and does not repeat a question you left unanswered.
+- Questions of these kinds left open by an earlier version are taken up by themselves after the update.
+- For projects with a rollout command of their own: its exit code 65 means that the work does not pass the checks on the newest main branch, and gives it back to the builder.
+
 ## 3.10.0
 
 - **A task that ran out of limits goes on by itself.** When every agent fit for the next step is out of its limit, the task waits and continues from that same step once one of them is free again, also after a restart of the panel. Tasks an earlier version left with "Try again?" for this reason begin to wait too.
@@ -15,6 +23,12 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 - When no agent on the computer can do the step at all, the card says which ones are missing and has one button, "Try again".
 - A limit whose reset time has passed holds no agent any more, and words about limits in a project's own files are not taken for a used up limit.
 - Slow reading of the limits no longer holds up the buttons of a task or answers from Telegram.
+
+## 3.9.1
+
+- **The answer to a project's question has one field and one send button.** The arrow stands in the row of the field, like everywhere else in the panel, instead of a separate "Answer" button under it. On a computer Enter sends the answer and Shift+Enter starts a new line.
+- On a phone the field of the conversation leaves the "Work" tab while a question waits for your answer, so two fields no longer stand on top of each other. It is on the "Conversation" tab all the time, and returns once the question is closed. A file pasted or dropped there goes to the answer.
+- When an answer could not be sent, the cursor stays in the field together with the text and files.
 
 ## 3.9.0
 

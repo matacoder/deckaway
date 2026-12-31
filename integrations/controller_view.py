@@ -39,6 +39,9 @@ class View:
             task['held'] = placed and task['state'] == 'queued' and task['repo'] in unready
             task['added'] = [{**one, 'files': [file['name'] for file in one['files']]} for one in data.get('added', [])]  # Never where they lie.
             task['like'] = self.earlier(data) if data.get('choice') == 'merge' else None
+            other = self.writer({**task, 'data': data}) if task['state'] == 'running' and data.get('behind') else None
+            task['behind'] = {'id': other['id'], 'title': other['title']} if other else None
+            task['pause'] = data['until'] if task['state'] == 'running' and data.get('until', 0) > self.clock() else None
             task['limit'], task['asked'] = self.limit_shown(data, usage), data.get('asked', 0)
             # Being redone: the earlier result is no result. It stands last, so the numbers `shot` takes stay right.
             pictures = [(kind, path) for kind, path in pictures_of(data) if kind != 'after' or not data.get('redo')]

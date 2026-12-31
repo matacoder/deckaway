@@ -11,12 +11,13 @@ import re
 from . import controller_briefs as briefs, controller_places as places
 from .controller_additions import titled
 from .controller_files import asked, folders, kept, numbered
-from .controller_rules import branch, takes
+from .controller_rules import OPEN, branch, takes
 
 # What belongs to the work done in one repository: a task sent to another begins without it.
 LEFT_BEHIND = ('tree', 'base', 'stand', 'run', 'reports', 'author', 'size', 'ui', 'pages', 'shots', 'notes', 'round', 'plans', 'again', 'redo', 'reviewed',
                'size_of_change', 'card', 'refits', 'tried', 'fails', 'spent', 'limit', 'question', 'choice', 'candidates', 'like', 'worded',
-               'fresh', 'aside', 'kept_notes', 'earlier_plan', 'removed')
+               'fresh', 'aside', 'kept_notes', 'earlier_plan', 'removed',
+               'sent', 'left', 'refitted', 'emptied', 'replan', 'stuck', 'writing', 'behind', 'newer', 'stumbles', 'until')
 GONE = 'Состояние задачи уже изменилось'
 
 
@@ -48,7 +49,8 @@ class Routing:
 
     def take_wish(self, project, repos, item, files, words, like=None):
         """`like`: the open task it may belong to; the card then only asks, and nothing begins."""
-        more = {**({'said': words} if words else {}), **({'like': like['id']} if like else {})}
+        after = self.named(project, {'task': number(item.get('after'))})  # Only a task that is there already: two can never wait for each other.
+        more = {**({'said': words} if words else {}), **({'after': after['id']} if after and after['state'] in OPEN else {}), **({'like': like['id']} if like else {})}
         task = self.new_task(project['id'], str(item.get('title') or item['body']).strip()[:200], item.get('body') or '', repos, more,
                              card=''.join(re.findall(r'\d', str(item.get('card') or '')))[:12], now=item.get('queue') is not True, files=files, local=item.get('local') is True)
         if like:
@@ -87,7 +89,7 @@ class Routing:
         """The repository is known: from here on it is an ordinary task in the queue."""
         data = {**task['data'], **({'fixed': True} if fixed else {})}
         if self.reroute(task, data, repo['id'], 'journey') and data.get('force'):
-            self.tell(task, self.tr('Беру в работу: {0}').replace('{0}', f"{repo['name']} · {task['title']}"), can_stop=True)
+            self.tell(task, self.tr('В очереди: {0}' if self.crowd(task['project'], task['id']) else 'Беру в работу: {0}').replace('{0}', f"{repo['name']} · {task['title']}"), can_stop=True)
 
     def reroute(self, task, data, repo, stage, **more):
         """Back to the queue in one write, without what belongs to the earlier repository."""

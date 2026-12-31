@@ -16,7 +16,8 @@ ASKS = {
                 '"requirements": ["what the solution must have so that people find and understand it"]}'),
     'architecture': ('You are the architect. Read the project\'s rules and the code this touches, then plan the smallest correct solution that fits '
                      'how the project is already built. Decide yourself whatever a good engineer would decide. Ask a question only when the '
-                     'answer changes the result for people, money or data and cannot be found in the project.',
+                     'answer changes the result for people, money or data and cannot be found in the project. Never ask about branches, versions, the age of this copy, '
+                     'commits, the rollout or the repository: the program takes care of them, and moves this copy to the newest main branch before the building.',
                      '{"summary": "the solution in two sentences", "size": "S", "M" or "L", "ui": true when anything a person sees changes, '
                      '"pages": ["addresses of the screens that change, as typed after the host: /bookings?tab=1; at most 4, [] when there is no address"], "plan": ["step", ...], "acceptance": ["what must be true, checkable", ...], "risks": ["..."], "question": "" or one question to the owner}'),
     'arch_review': ('You are the architecture reviewer; another agent wrote this plan. Look for a simpler way, a part of the project that already does '
@@ -36,7 +37,8 @@ ASKS = {
                '{"summary": "what the person will see now, one or two sentences", "decisions": ["what was chosen and why: order, size, spacing, states", ...]}'),
     'build': ('You are the engineer. Carry out the plan in this working tree, following the project\'s rules, with tests for the new behaviour. '
               'When a mockup is listed, open its HTML and pictures and build that screen: its order, sizes and spacing, in the project\'s own components and tokens. '
-              'When a file of sample data is listed, the screenshots of your result are made with it: update it there if the server now answers differently. Do not commit, push, deploy, change git settings, or start other agents.',
+              'When a file of sample data is listed, the screenshots of your result are made with it: update it there if the server now answers differently. Write only in this working tree: a copy or a patch anywhere else is lost. '
+              'If the work cannot be done here, change nothing and say why in the summary. Do not commit, push, deploy, change git settings, or start other agents.',
               '{"summary": "what is different now, for the owner", "was": "one sentence: before the whole task, not before the last round", "now": "one sentence: after it", "checked": ["what you ran and its result"], "left": ["what is not done or doubtful"], '
               '"commit": "the full commit message, by the project\'s own rules for commits"}'),
     'code_review': ('You are the code reviewer; another agent wrote this change. Look for bugs, missed cases, broken rules of the project, security, '
@@ -57,6 +59,10 @@ LOCAL_NOTE = ('## Rules of the project\nThey are not loaded for you. Look for AG
 REFIT_NOTE = ('The main branch changed the same lines while this was being done. Your finished work is laid over the new main branch, with conflict '
               'marks (<<<<<<<, =======, >>>>>>>) in the files below. Keep the meaning of both sides, remove every mark, rebuild what is generated, and '
               'change nothing else. Give the commit message and the summary of the whole task again, not of this step.\n')
+EMPTY_NOTE = ('The builder changed nothing. Its reason is below: find out who is right and plan again. When the work belongs to another repository, say so in '
+              '"elsewhere". When the project already does what is asked, say in the plan what proves it and plan what is still missing.\n')
+NEWER = ('## The main branch has moved\nThis copy is newer than the plan and the pictures: others\' work was released since. Where they differ, the code is right.')
+CHECKS = '## The checks\nA program runs them after you. Run them yourself before you finish, with exactly this command and a long time limit (up to ten minutes), and fix what they find. If it is refused or cannot work here, say so and go on:\n'
 ASIDE_NOTE = ('The owner changed what is asked for while this was being built, and it was planned again. The work written before that is back in the '
               'working tree, not committed: bring it to the new plan, keep what still fits, and take out what is not wanted any more. '
               'Give the commit message and the summary of the whole task, not of this step.')
@@ -139,7 +145,7 @@ def changes(data):
     return parts
 
 
-def brief(stage, task, repo, memory, language, reports, notes=(), diff='', shots=None, answers=(), card='', files=(), earlier=None, work='', repos=()):
+def brief(stage, task, repo, memory, language, reports, notes=(), diff='', shots=None, answers=(), card='', files=(), earlier=None, work='', repos=(), checks=''):
     """`repos`: where else the task may belong, for the stages that can tell."""
     asked, form = ASKS[stage]
     if stage not in ('build', 'mockup', 'samples'):
@@ -162,6 +168,10 @@ def brief(stage, task, repo, memory, language, reports, notes=(), diff='', shots
         parts.append(EARLIER + previous({'architecture': earlier}))
     if work:
         parts.append('## The code already written by that plan\nIt is not in the folder now and returns to it when the building begins.\n' + shortened(work, 'the rest is not shown'))
+    if stage == 'build' and task['data'].get('newer'):
+        parts.append(NEWER)
+    if stage == 'build' and checks:
+        parts.append(CHECKS + checks)
     if notes:
         parts.append('## Sent back. Fix exactly this\n' + '\n'.join(f'- {note}' for note in notes))
     named = [f'- {title}: {path}' for kind, title in PICTURES.items() for path in (shots or {}).get(kind, [])]
@@ -180,6 +190,7 @@ SORTING = ('## New messages and the tasks there are\n'
            '- It answers the question an open task asks the owner: "answers". A remark that does not answer the question is an addition, not an answer.\n'
            '- It has nothing to do with any open task, or belongs to another repository: a new task in "tasks". One message with two subjects can do both.\n'
            '- You are not sure whether it adds to one open task or is a new one: "unsure" with that task; the program asks the owner with two buttons, so do not ask it in "reply".\n'
+           '- Two wishes where one builds on what the other makes are one task. When a new task can only follow an open one, name that one in "after".\n'
            '- It may belong to two tasks: ask one short question in "reply" and do nothing about it yet.\n'
            '- The owner says that an addition does not belong to its task: "separate", with a title when it is to be done as a task of its own, without one when it is not wanted at all.\n'
            'A task "closed to additions" is being saved, released or prepared: name it in "additions" all the same when the message continues it, and a new task is made and explained by the program. '
@@ -193,7 +204,7 @@ FORM = ('{"reply": "short, may be empty", "waits": true only when "reply" asks t
         '"answers": [{"task": its number, "text": "the owner\'s answer", "files": [numbers]}], '
         '"separate": [{"task": its number, "addition": the number of the addition, "title": "title of the new task, empty when it is not wanted at all", "retitle": "a new title of the old task when the present one names what is taken out, else empty"}], '
         '"tasks": [{"title": "the result a person will notice", "body": "what is wanted and why, with the owner\'s own details", '
-        '"card": "its number in the tracker of the project when the owner named one, else empty", "files": [numbers of the attached files it needs], '
+        '"after": the number of the open task this one can only follow, else 0, "card": "its number in the tracker of the project when the owner named one, else empty", "files": [numbers of the attached files it needs], '
         '"local": true only when the owner plainly asked, in the conversation or under "Remember", that a local model does it, "queue": true only when the owner said it can wait}], '
         '"unsure": [the same fields as in "tasks", and "task": the number of the open task it may belong to]}')
 
@@ -233,13 +244,26 @@ def speaker(message, heard):
     return '[new] owner:' if message['id'] > heard else 'owner:'
 
 
+RULES = ('## How the program works\n'
+         'Two tasks at once; the rest wait their turn. In a repository that rolls out by itself only one task at a time writes code and rolls out. Limits, conflicts with the main branch, '
+         'network trouble and work sent back by the checks or reviews are settled by the program without the owner: tests may send work back 4 times in a row, the code review 4, the design and journey reviews 2 each, '
+         'after which what is left of the polish is only listed. A question in a task\'s card is asked when this did not help.\n'
+         'Ask one thing once: a question of yours that stands in the conversation without an answer is dropped, never repeated or mentioned again. '
+         'A message cut off in the middle is dictation: the rest comes in the next one, so do what is clear and do not ask about the end.')
+
+
+def released(repo):
+    settings = repo.get('settings') or {}
+    return 'rolls out by itself' if settings.get('ship') and settings.get('auto') else 'finished work waits for the button "Roll out"' if settings.get('ship') else 'has no rollout command: finished work waits in its branch'
+
+
 def talk(project, repos, tasks, messages, memory, language, states):
     """The conversation: a quick model turns what the owner says into an answer, additions to tasks and new ones."""
     lines = [f"You are the manager of the project \"{project['name']}\", the one place its owner talks to. You hand work to other agents and come back with it done; you do not do it yourself. "
              'Turn wishes into tasks at once, without asking to confirm; the owner is notified and can cancel. Ask only if you cannot tell what is wanted. '
              'The code of a task is written by a cloud agent, or by the owner\'s own local model when the owner asks for that. '
              'A described problem is a wish to have it solved. What the owner asks for is begun at once; put it in the queue only when the owner says it can wait. One result is one task. Answer questions about the work from the facts below; if they do not say, say so.',
-             '## Repositories\n' + '\n'.join(f"- {r['name']}: {r['note'] or r['path']}{' (on another computer: tasks cannot run there yet)' if r['deck'] else ''}" for r in repos),
+             RULES, '## Repositories\n' + '\n'.join(f"- {r['name']}: {r['note'] or r['path']} ({released(r)}){' (on another computer: tasks cannot run there yet)' if r['deck'] else ''}" for r in repos),
              '## Tasks\n' + ('\n'.join(listed(task, {r['id']: r['name'] for r in repos}) for task in tasks) or 'none'), SORTING,
              '## Limits of the agents\n' + ', '.join(f'{agent}: {state}' for agent, state in states.items())]
     if memory:

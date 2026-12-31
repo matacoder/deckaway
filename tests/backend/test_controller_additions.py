@@ -305,7 +305,9 @@ class StageTest(AdditionCase):
         self.until('code_review')
         self.add(task, 'A button')
         with patch.object(places, 'undo', side_effect=ValueError('git reset: busy')):
-            self.control.tick()
+            for seconds in (0, 61, 301):  # Twice it is tried again by itself.
+                self.now += seconds
+                self.control.tick()
         self.assertEqual(self.state(task)['state'], 'asks')
         self.control.act({'id': task, 'do': 'answer', 'text': 'again'})
         self.until('build', 2)

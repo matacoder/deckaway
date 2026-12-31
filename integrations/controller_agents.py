@@ -121,13 +121,15 @@ def model(agent, stage):
     return codex_model(kind) if agent == 'codex' else {'claude': CLAUDE_MODELS, 'antigravity': AGY_MODELS}[agent][kind]
 
 
-def command(agent, stage, chosen, tree, folders=()):
-    """The argument list; the brief comes on stdin (`stdin_text`). `folders`: outside the tree, it may read them."""
+def command(agent, stage, chosen, tree, folders=(), checks=''):
+    """The argument list; the brief comes on stdin (`stdin_text`). `folders`: outside the tree, it may read them.
+    `checks`: the project's own command, which the program runs on this very work anyway: whoever writes may run it too, also
+    where the sandbox does not start and every other command is refused."""
     agent, writes = SPEAKS.get(agent, agent), stage in WRITES
     extra = [] if agent == 'codex' else [part for folder in folders for part in ('--add-dir', str(folder))]
     path = program(agent) or PROGRAMS[agent]  # A missing one is reported by the launcher of a local model.
     if agent == 'claude':
-        mode = ['--permission-mode', 'acceptEdits', '--settings', SANDBOX, '--disallowedTools', ','.join(REFUSED)] if writes else ['--tools', '' if stage == 'talk' else 'Read,Grep,Glob']
+        mode = ['--permission-mode', 'acceptEdits', '--settings', json.dumps({**json.loads(SANDBOX), **({'permissions': {'allow': [f'Bash({checks})']}} if checks else {})}), '--disallowedTools', ','.join(REFUSED)] if writes else ['--tools', '' if stage == 'talk' else 'Read,Grep,Glob']
         return [path, '-p', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--model', chosen, *mode, *extra]
     if agent == 'codex':
         return [path, 'exec', '--json', '--skip-git-repo-check', '-c', 'approval_policy="never"', '-s', 'workspace-write' if writes else 'read-only',

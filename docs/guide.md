@@ -477,6 +477,14 @@ closed meanwhile, or its computer is off, the bot says so. News of tasks (queued
 come with their pictures, and "Wait, don't take it" under them cancels the task. Connected computers need DeckAway 3.8
 or later; the Telegram card names those that must be updated first.
 
+Where finished work rolls out by itself, the tasks of one repository are planned side by side, but write code and roll out
+one after another, each from the newest main branch; the card says whose end a task waits for. Failed checks, conflicts and
+network trouble are settled without you. A question means that this did not help, and says why; a hint in words is enough.
+
+On Linux the agents need `bubblewrap` and `socat` for their sandbox (`sudo apt install bubblewrap socat`; Ubuntu 24.04 also
+needs an AppArmor profile that allows `bwrap` user namespaces). Without it Codex takes no steps, and Claude may run little
+more than the project's check command.
+
 When every agent fit for the next step of a task is out of its limit, the task goes on by itself once a limit returns.
 Its card and the bot's message have two buttons: **Do it now** tries the agents at once, whatever their limits say, and
 **Wait for limits** takes the question away; the card then shows when the limit is expected back.

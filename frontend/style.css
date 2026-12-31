@@ -1593,6 +1593,8 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-mark{flex:none;padding:0 var(--s-8);border-radius:var(--r-xs);font-size:var(--t-12);font-weight:600;line-height:20px;white-space:nowrap;background:var(--sel);color:var(--fg)}
 .ctl-mark.bad{background:var(--bad-wash);color:var(--bad-text)}
 .ctl-doing-local{display:flex;flex-direction:column;gap:var(--s-8)}.ctl-under{margin-left:calc(var(--icon-lg) + var(--s-8))}
+.ctl-later{flex-wrap:nowrap;align-items:flex-start}
+.ctl-later svg{flex:none;margin-top:2px}
 .ctl-choice{display:flex;flex-wrap:wrap;gap:var(--s-8)}
 /* A task out of limits: the reason with what comes next, and the calm look once the owner chose to wait. */
 .ctl-limit{display:flex;flex-direction:column;gap:var(--s-4)}.ctl-limit .ctl-under{margin-left:calc(var(--icon-lg) + var(--s-8))}
