@@ -61,6 +61,11 @@ def commit_message(task):
     return (written.strip()[:4000] if isinstance(written, str) and written.strip() else task['title']) + '\n'
 
 
+def later_of(report):
+    """What a code review would leave as it is: small things, fixed on the way when the work goes back anyway."""
+    return [str(note)[:3000] for note in report['later'] if str(note).strip()][:20] if isinstance(report.get('later'), list) else []
+
+
 def notes_of(report):
     notes = [str(note)[:3000] for note in report.get('notes') or [] if str(note).strip()] if isinstance(report.get('notes'), list) else []
     return notes[:20] or [str(report.get('summary'))[:1000]]

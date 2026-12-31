@@ -8,7 +8,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from integrations import controller_agents as agents, controller_briefs as briefs, controller_places as places  # noqa: E402
-from integrations.controller_recovery import EMPTY, ROUNDS_OVER  # noqa: E402
+from integrations.controller_recovery import EMPTY, NOT_PASSED, ROUNDS_OVER  # noqa: E402
 from test_controller import OK, PLAN, ControllerCase  # noqa: E402
 from test_controller_routing import RoutingCase  # noqa: E402
 
@@ -22,6 +22,7 @@ class RolloutCase(ControllerCase):
 
     def setUp(self):
         super().setUp()
+        self.briefs = []
         self.git('checkout', '-q', '-b', 'elsewhere')
         self.answers['architecture'] = [SMALL]
         self.settle(base='main', ship=self.SHIP, auto='yes')
@@ -29,6 +30,7 @@ class RolloutCase(ControllerCase):
     def run_stage(self, run, argv, tree, text, folders, given=None):
         super().run_stage(run, argv, tree, text, folders, given)
         row = self.control.store.one('runs', run)
+        self.briefs.append((row['stage'], text))
         if row['stage'] == 'build':  # Two tasks never write the same words.
             (Path(tree) / f"task-{row['task']}.txt").write_text(f"round {row['round']}\n")
 
@@ -82,6 +84,37 @@ class TurnTest(RolloutCase):
             if self.state(first)['state'] == 'asks':
                 self.answers['code_review'] = [OK]
         self.assertEqual([self.state(task)['state'] for task in (first, second)], ['asks', 'done'])
+
+    def planned(self, task):
+        for _ in range(60):
+            if self.state(task)['data'].get('behind'):
+                return
+            self.control.tick()
+        self.fail('It never waited for its turn')
+
+    def test_the_oldest_waiting_task_writes_next(self):
+        self.answers['architecture'] = [{**SMALL, 'question': 'Which colour?'}, SMALL]
+        self.answers['code_review'] = [BAD, OK]
+        first = self.wish('one')
+        self.turn(10)
+        second = self.wish('two')
+        self.until('build')
+        self.control.act({'id': first, 'do': 'answer', 'text': 'Red'})
+        self.planned(first)
+        third = self.wish('three')
+        self.planned(third)
+        self.turn(90)
+        order = [row['task'] for row in self.control.store.rows("SELECT task FROM runs WHERE stage='build' ORDER BY id")]
+        self.assertEqual([task for i, task in enumerate(order) if task not in order[:i]], [second, first, third])
+        self.assertEqual([self.state(task)['state'] for task in (first, second, third)], ['done'] * 3)
+
+    def test_a_paused_task_does_not_hold_those_behind_it(self):
+        first, second = self.wish('one'), self.wish('two')
+        self.until('build')
+        data = self.state(first)['data']
+        self.control.store.update('tasks', first, data={**data, 'writing': False, 'behind': 99, 'until': self.now + 1000})
+        self.turn(60)
+        self.assertEqual(self.state(second)['state'], 'done')
 
     def test_an_addition_to_a_waiting_task_shows_its_work_again(self):
         first, second = self.wish('one'), self.wish('two')
@@ -320,6 +353,49 @@ class ReturnedTest(RolloutCase):
         self.turn(60)
         self.assertEqual((self.state(task)['state'], self.names().count('build')), ('done', 5))
 
+    FAULT = {**BAD, 'notes': ['a.py loses the order'], 'later': ['rename x'], 'owner': 'The order disappears'}
+
+    def stopped_by_the_review(self):
+        self.answers['code_review'] = [self.FAULT]
+        task = self.wish()
+        self.turn(90)
+        self.assertEqual((self.state(task)['state'], self.state(task)['data']['choice']), ('asks', 'stuck'))
+        return task
+
+    def test_a_repeated_review_is_told_what_was_sent_back_and_the_builder_gets_the_small_things_too(self):
+        self.answers['code_review'] = [self.FAULT, {**OK, 'later': ['a shorter name']}]
+        task = self.wish()
+        self.turn(60)
+        asked = [text for stage, text in self.briefs if stage == 'code_review']
+        self.assertEqual(['a.py loses the order' in text for text in asked], [False, True])
+        self.assertIn('sent this work back 1 times', asked[1])
+        self.assertIn('- rename x', [text for stage, text in self.briefs if stage == 'build'][1])
+        self.assertEqual((self.state(task)['state'], self.state(task)['data']['left']), ('done', ['a shorter name']))
+
+    def test_a_serious_fault_is_asked_about_in_plain_words(self):
+        task = self.stopped_by_the_review()
+        self.assertIn('The order disappears', self.question(task))
+        self.assertNotIn('a.py', self.question(task))
+        question = self.control.questions()[0]
+        self.assertEqual((question['actions'], question['free']), (['again', 'accept'], True))
+
+    def test_the_owner_may_take_the_work_as_it_is(self):
+        task = self.stopped_by_the_review()
+        with self.assertRaises(ValueError):
+            self.control.take_answer({'question': self.control.questions()[0]['name'], 'do': 'cloud'})
+        builds = self.names().count('build')
+        self.control.take_answer({'question': self.control.questions()[0]['name'], 'do': 'accept'})
+        self.turn(30)
+        self.assertEqual((self.state(task)['state'], self.names().count('build')), ('done', builds))
+        self.assertIn('a.py loses the order', self.state(task)['data']['left'])
+
+    def test_one_more_try_begins_the_count_anew(self):
+        task = self.stopped_by_the_review()
+        self.answers['code_review'] = [self.FAULT, OK]
+        self.control.take_answer({'question': self.control.questions()[0]['name'], 'do': 'again'})
+        self.turn(60)
+        self.assertEqual(self.state(task)['state'], 'done')
+
     def test_checks_that_never_pass_stop_with_their_last_words(self):
         self.control.save_project({'id': self.project, 'settings': {'checks': 'echo "test x is red"; exit 1'}})
         task = self.wish()
@@ -437,6 +513,12 @@ class EarlierQuestionsTest(RolloutCase):
         task = self.asked(ROUNDS_OVER.replace('{0}', '3'))
         self.turn()
         self.assertEqual((self.state(task)['state'], self.names()[0]), ('done', 'build'))
+
+    def test_a_question_with_the_notes_of_a_fifth_review_answers_itself(self):
+        words = NOT_PASSED.replace('{0}', '4') + '\nRename x'
+        self.assertTrue(self.control.over_notes({'question': words, 'sent': {'code_review': 5}}))
+        self.assertFalse(self.control.over_notes({'question': words, 'sent': {'checks': 5}}))
+        self.assertFalse(self.control.over_notes({'question': 'Which colour?', 'sent': {'code_review': 5}}))
 
     def test_a_question_about_nothing_changed_goes_to_the_architect(self):
         task = self.asked(EMPTY)

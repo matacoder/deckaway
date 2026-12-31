@@ -17,7 +17,7 @@ QUESTION_CHARS, NEWS_CHARS = 1500, 3000
 PICTURES, LARGEST, PNG = 10, 10 * 1024 * 1024, b'\x89PNG\r\n\x1a\n'
 QUESTIONS, NEWS = 'project_questions', 'project_news'
 ANSWER, STOP = re.compile(r'p:(\d{1,12}):([0-3])'), re.compile(r'n:(\d{1,12})')
-ACTIONS = {'again': 'Попробовать ещё раз', 'cloud': 'Передать облачному агенту', 'merge': 'Дополнить задачу', 'new': 'Новая задача',
+ACTIONS = {'again': 'Попробовать ещё раз', 'cloud': 'Передать облачному агенту', 'accept': 'Принять как есть', 'merge': 'Дополнить задачу', 'new': 'Новая задача',
            'now': 'Сделать сейчас', 'wait': 'Ждать лимитов'}
 
 

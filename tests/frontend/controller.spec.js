@@ -1256,3 +1256,17 @@ for (const width of [390, 1280]) test('reviewed work by model at ' + width, asyn
   await expect(work.locator('.ctl-share')).toHaveText(['0 из 1', '1 из 1']);
   expect(await work.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
 });
+
+test('a serious fault that stays is asked about with two buttons and a field for a hint', async ({ app, page }) => {
+  const one = project();
+  Object.assign(one.tasks[1], { state: 'asks', stage: 'build', choice: 'stuck', question: 'Код исправляли 4 раза, но серьёзная ошибка осталась. Исправлять дальше или принять как есть?\nПосле обрыва связи список записей остаётся пустым до обновления страницы.' });
+  app.controllers = [one];
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  const question = page.locator('.ctl-question');
+  await expect(question.locator('.ctl-choice').getByRole('button')).toHaveText(['Попробовать ещё раз', 'Принять как есть']);
+  await expect(question.locator('textarea')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await question.getByRole('button', { name: 'Принять как есть' }).click();
+  await expect.poll(() => app.controllerActions.at(-1)).toEqual(['act', { id: 2, do: 'accept' }]);
+});

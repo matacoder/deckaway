@@ -2,6 +2,13 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.13.1
+
+- **The oldest waiting task writes its code next.** The turn of a repository used to go to the task after the one that had just ended, so an earlier task could wait all day behind newer ones.
+- **Code reviews come to an end.** A repeated review sees what was sent back before, checks that first and returns the work only for a serious fault. Small remarks are fixed along with it, or listed in the result as left for later.
+- When a serious fault stays after four fixes, the question says in plain words what is wrong and has two buttons: "Try again" and "Accept as it is"; a hint in words works too, also in Telegram.
+- A task that stopped at the fifth code review in an earlier version goes on by itself after the update.
+
 ## 3.13.0
 
 - **Controller** shows who did each stage, which checks returned their work and which attempts ended without a result. Compare reviewed attempts by model over the last 30 calendar days.

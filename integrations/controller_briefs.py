@@ -42,7 +42,10 @@ ASKS = {
               '{"summary": "what is different now, for the owner", "was": "one sentence: before the whole task, not before the last round", "now": "one sentence: after it", "checked": ["what you ran and its result"], "left": ["what is not done or doubtful"], '
               '"commit": "the full commit message, by the project\'s own rules for commits"}'),
     'code_review': ('You are the code reviewer; another agent wrote this change. Look for bugs, missed cases, broken rules of the project, security, '
-                    'needless complexity, tests that prove nothing. Read the surrounding code. Send it back only for real problems.', VERDICT + '}'),
+                    'needless complexity, tests that prove nothing. Read the surrounding code, and name everything in this one look: every return costs the whole task a new round. '
+                    'Send it back ("changes") only for "notes": what gives its user a wrong result in a case that will really happen, loses or exposes data, breaks what worked, '
+                    'or breaks a rule of the project with such a consequence. Everything smaller (style, names, length, wording, tidying, rare cases, one more test) goes to "later" and never sends the work back.',
+                    VERDICT + ', "later": ["small things, may be empty"], "owner": "for changes: the worst of the notes in one sentence, as a person using the product would notice it, no file names, no code"}'),
     'design_review': ('You are the interface design reviewer, and a strict one. Open every screenshot listed: the screen before, the approved mockup and the result, at phone and desktop width. '
                       'Compare the result with the mockup and with the neighbouring screens of the product: spacing and its '
                       'rhythm, alignment, sizes, type, colour and contrast, the states (empty, loading, error, long text, one and many), phone width, '
@@ -88,6 +91,11 @@ ELSEWHERE_FORM = ', "elsewhere": "" or the number of the other repository or "no
 
 def places(repos):
     return '\n'.join(f"- {repo['id']}: {repo['name']}{' (on another computer: no work there yet)' if repo['deck'] else ''}. {repo['note'] or 'No description'}" for repo in repos)
+
+
+TOLD = ('## Sent back before\nCode reviews have sent this work back {0} times, for the notes below, and it was changed after each. First check in the code that they are settled: '
+        'one that is not goes to "notes" again. Then look at what was changed for them. A new note about code an earlier review has already let pass is only for lost or exposed data, '
+        'or a main path that does not work; anything else new goes to "later".\n')
 
 
 def replies(answers):
@@ -142,7 +150,7 @@ def changes(data):
     return parts
 
 
-def brief(stage, task, repo, memory, language, reports, notes=(), diff='', shots=None, answers=(), card='', files=(), earlier=None, work='', repos=(), checks=''):
+def brief(stage, task, repo, memory, language, reports, notes=(), diff='', shots=None, answers=(), card='', files=(), earlier=None, work='', repos=(), checks='', told=(0, ())):
     """`repos`: where else the task may belong, for the stages that can tell."""
     asked, form = ASKS[stage]
     if stage not in ('build', 'mockup', 'samples'):
@@ -169,6 +177,8 @@ def brief(stage, task, repo, memory, language, reports, notes=(), diff='', shots
         parts.append(NEWER)
     if stage == 'build' and checks:
         parts.append(CHECKS + checks)
+    if told[0]:
+        parts.append(TOLD.replace('{0}', str(told[0])) + '\n'.join(f'- {note[:1200]}' for note in told[1]))
     if notes:
         parts.append('## Sent back. Fix exactly this\n' + '\n'.join(f'- {note}' for note in notes))
     named = [f'- {title}: {path}' for kind, title in PICTURES.items() for path in (shots or {}).get(kind, [])]

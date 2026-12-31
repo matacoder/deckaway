@@ -7658,6 +7658,8 @@ function ctlQuestion(task){
   if(task.choice==="merge")return ctlMergeQuestion(task);
   if(task.choice==="local")return el("div","ctl-question",...locals,el("p","",task.question||""),
     el("div","ctl-choice",ctlRetry(task),ctlButton(tr("Передать облачному агенту"),()=>ctlSend("controller_act",{id:task.id,do:"cloud"},"Не передано"))));
+  if(task.choice==="stuck")return el("div","ctl-question",...locals,el("p","",task.question||""),
+    el("div","ctl-choice",ctlRetry(task),ctlButton(tr("Принять как есть"),()=>ctlSend("controller_act",{id:task.id,do:"accept"},"Не принято"))),ctlAnswerBox(task,tr("Подсказка")));
   // A command that failed has nothing to be told: it is only run again.
   if(task.prepare||["checks","show","commit","ship"].includes(task.stage))return el("div","ctl-question",...locals,el("p","ctl-tail",task.question||""),ctlRetry(task));
   return el("div","ctl-question",...locals,el("p","",task.question||""),ctlAnswerBox(task,tr("Ваш ответ")));

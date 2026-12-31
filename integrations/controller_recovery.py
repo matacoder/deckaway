@@ -1,21 +1,25 @@
 """How a task goes on by itself: what the program decides without the owner.
 
 One writer: where finished work rolls out by itself, tasks of one repository are planned beside each other, but only one at a
-time writes code, passes the checks and rolls out (`writing` in its data); the others wait before the building. So nobody's
-finished work has to be fitted to somebody else's, and every building starts from the main branch as it is by then.
+time writes code, passes the checks and rolls out (`writing` in its data); the others wait before the building, and the oldest
+of them is the next. So nobody's finished work has to be fitted to somebody else's, and every building starts from the main
+branch as it is by then.
 Sent back: every kind of check has its own count (`sent`), so a slip a test finds takes nothing from the reviews. The
 design and the journey reviews are asked for the last polish only so many times: then the task goes on and names what is left.
+A code review knows what was sent back before it (`told`) and tells apart what must be fixed and what can stay (`later`).
 Trouble: an error of the program's own work (network, git) is tried again after a pause before the owner hears of it.
 """
 from . import controller_briefs as briefs, controller_places as places
 from .controller_limits import everywhere
-from .controller_rules import notes_of
+from .controller_rules import following, notes_of
 
 WRITING = ('build', 'checks', 'code_review', 'show', 'design_review', 'journey_review', 'commit', 'ship')
 RETURNS = {'checks': 4, 'show': 3, 'commit': 3, 'ship': 2, 'code_review': 4, 'design_review': 2, 'journey_review': 2}  # Times one may send the work back.
 POLISH = ('design_review', 'journey_review')
 PAUSES = (60, 300)  # Seconds before the program's own failed work is tried again.
 # Questions of earlier versions that nobody has to answer any more.
+FAULT = 'Код исправляли {0} раза, но серьёзная ошибка осталась. Исправлять дальше или принять как есть?'
+NOT_PASSED = 'Исправляли {0} раза, но проверка всё ещё не проходит. Попробовать иначе? Можно подсказать словами.'
 EMPTY, ROUNDS_OVER = 'Агент ничего не изменил. Попробовать ещё раз?', 'Переделывали {0} раза, замечания остались. Продолжить?'
 
 
@@ -27,7 +31,9 @@ class Recovery:
         if task['data'].get('writing') or not (settings.get('auto') and settings.get('ship')):
             return None
         rows = self.store.rows("SELECT id, title, data FROM tasks WHERE repo=? AND state='running' AND id<>? ORDER BY id", task['repo'], task['id'])
-        return next((row for row in rows if row['data'].get('writing')), None)
+        # One tick looks at the tasks in turn: without the second line a turn set free always went to a later task, never to an earlier one.
+        return next((row for row in rows if row['data'].get('writing')), None) or next(
+            (row for row in rows if row['id'] < task['id'] and row['data'].get('behind') and row['data'].get('until', 0) <= self.clock()), None)
 
     def turn(self, task):
         """Does the task go on now? One that waits for its turn is looked at again at every tick."""
@@ -86,6 +92,30 @@ class Recovery:
         task['data']['sent'] = sent
         return sent[task['stage']] <= RETURNS[task['stage']]
 
+    def told(self, task):
+        """What the code reviews of the present plan have sent back so far -> (how many times, the notes)."""
+        times, notes = 0, []
+        for run in self.store.rows("SELECT stage, state, report FROM runs WHERE task=? AND stage IN ('architecture', 'code_review') ORDER BY id", task['id']):
+            if run['stage'] == 'architecture':
+                times, notes = 0, []
+            elif run['state'] == 'changes':
+                times, notes = times + 1, [*notes, *notes_of(run['report'])]
+        return times, notes[-20:]
+
+    def unsettled(self, task, report):
+        """A serious fault the builder could not get rid of: said as a person would notice it, with two buttons."""
+        words = self.tr(FAULT).replace('{0}', str(RETURNS['code_review']))
+        fault = report.get('owner') if isinstance(report.get('owner'), str) and report['owner'].strip() else notes_of(report)[0]
+        return self.ask(task, f"{words}\n{fault.strip()[:600]}", self.choice(task['data']) or 'stuck')
+
+    def accept(self, task):
+        """The owner takes the work as it is: what the review still says is kept for later, and a later review is told so."""
+        answers = [*task['data'].get('answers', []), {'question': task['data'].get('question', ''), 'answer': self.tr('Принять как есть')}]
+        data = {**task['data'], 'answers': answers, 'sent': {}, 'question': '', 'choice': '', 'run': None, 'tried': [], 'fails': 0, 'stuck': False}
+        self.left({'data': data}, {'notes': data.get('notes')})
+        data['notes'] = []
+        self.store.move(task['id'], ('asks',), 'running', stage=following('code_review', data), data=data)
+
     def left(self, task, report):
         """The last wishes of a review that is about polish: kept for the owner, in the way of nothing."""
         known = task['data'].get('left', [])
@@ -131,12 +161,12 @@ class Recovery:
 
     # Questions an earlier version left open.
     def answered_by_itself(self):
-        """Once after a start: "nothing was changed" and "three rounds" are decided by the program now."""
+        """Once after a start: "nothing was changed", "three rounds" and the notes of a code review are decided by the program now."""
         for task in self.store.rows("SELECT * FROM tasks WHERE state='asks' AND stage='build' ORDER BY id"):
             data, question = task['data'], task['data'].get('question')
-            if data.get('choice') or question not in self.once_asked():
+            if data.get('choice') or not (question in self.once_asked() or self.over_notes(data)):
                 continue
-            data = {**data, 'question': '', 'run': None, 'tried': [], 'fails': 0, 'sent': {}}
+            data = {**data, 'question': '', 'stuck': False, 'run': None, 'tried': [], 'fails': 0, 'sent': {}}
             data.update(round=data.get('round', 1) + 1, redo=True)
             if question in everywhere(EMPTY):
                 why = str(data.get('reports', {}).get('build', {}).get('summary') or '')
@@ -144,6 +174,12 @@ class Recovery:
                 task['stage'] = 'architecture'
             if self.store.move(task['id'], ('asks',), 'running', stage=task['stage'], data=data):
                 self.store.say(task['project'], 'event', self.tr('Продолжаю сам: {0}').replace('{0}', task['title']), task['id'])
+
+    @staticmethod
+    def over_notes(data):
+        """3.11 to 3.13 stopped at the fifth code review, also for a trifle."""
+        asked = tuple(words.replace('{0}', str(RETURNS['code_review'])) for words in everywhere(NOT_PASSED))
+        return data.get('sent', {}).get('code_review', 0) > RETURNS['code_review'] and str(data.get('question')).startswith(asked)
 
     def once_asked(self):
         return everywhere(EMPTY) | {words.replace('{0}', '3') for words in everywhere(ROUNDS_OVER)}

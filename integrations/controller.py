@@ -21,9 +21,9 @@ from .controller_outbox import Outbox
 from .controller_prepare import STEPS, Prepare
 from .controller_quality import Quality
 from .controller_queue import Queue
-from .controller_recovery import POLISH, RETURNS, Recovery
+from .controller_recovery import POLISH, NOT_PASSED, RETURNS, Recovery
 from .controller_routing import Routing
-from .controller_rules import FAILS, LONGEST, OPEN, branch, checked, clean, commit_message, following, given, notes_of, pages_of
+from .controller_rules import FAILS, LONGEST, OPEN, branch, checked, clean, commit_message, following, given, later_of, notes_of, pages_of
 from .controller_runs import Runs, git
 from .controller_seen import WAIT, WAIT_LOOKING, Seen
 from .controller_store import Store
@@ -155,7 +155,7 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
         earlier = data.get('earlier_plan') if stage == 'architecture' else None
         work = places.written(data['tree'], data['base'], data['aside']) if earlier and data.get('aside') else ''
         return briefs.brief(stage, task, repo, settings['memory'], self.language, reports, earlier=earlier, work=work,
-                            notes=data.get('notes', ()) if stage in ('architecture', 'samples', 'build') else (), diff=diff,
+                            notes=data.get('notes', ()) if stage in ('architecture', 'samples', 'build') else (), told=self.told(task) if stage == 'code_review' else (0, ()), diff=diff,
                             shots=data.get('shots', {}) if stage in SEEING else {}, answers=data.get('answers', ()), card=data.get('card', ''), files=self.paths(data),
                             repos=self.neighbours(task) if stage in PLACED else (), checks=self.checks(self.store.one('projects', task['project']), repo))
 
@@ -313,6 +313,8 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
             self.own_shots(task)  # The project's checks may have made screenshots.
         if state == 'changes' and stage in ('checks', 'show', 'commit', *REVIEWS):
             return self.back(project, task, report)
+        if stage == 'code_review' and (later := later_of(report)):
+            self.left(task, {'notes': later})
         return self.enter(project, task, following(stage, data)) if stage != 'commit' else self.committed(project, task)
 
     def own_shots(self, task):
@@ -344,7 +346,7 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
 
     def back(self, project, task, report):
         data = task['data']
-        data['notes'] = notes_of(report)
+        data['notes'] = notes_of(report) + (later_of(report) if task['stage'] == 'code_review' else [])
         data['reviewed'] = places.change(data['tree'], data['base'])[2] if task['stage'] == 'commit' else ''
         retry = self.sent_back(task)
         notes = not retry and task['stage'] in POLISH
@@ -354,8 +356,10 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
                 self.left(task, report)
                 data['notes'] = []
                 return self.enter(project, task, following(task['stage'], data))
-            words = self.tr('Исправляли {0} раза, но проверка всё ещё не проходит. Попробовать иначе? Можно подсказать словами.').replace('{0}', str(RETURNS[task['stage']]))
+            words, reviewed = self.tr(NOT_PASSED).replace('{0}', str(RETURNS[task['stage']])), task['stage'] == 'code_review'
             task['stage'], data['stuck'] = 'build', True
+            if reviewed:
+                return self.unsettled(task, report)
             return self.ask(task, f"{words}\n{data['notes'][0][-600:]}", self.choice(data))
         if data.get('refitted'):
             data['refitted'] = 'conflicts'  # The code changes again: the short way is no longer without a review.
@@ -521,6 +525,7 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
     def act(self, d):
         """stop: also in the middle of a run; go: now, whatever the hour and the pace; answer: to the task's question;
         mark: a local model's work as bad, or not; cloud: a cloud agent goes on instead of the local model;
+        accept: the work as it is, whatever the code review still says;
         place, merge, new, split: `Routing.route`; now, wait: `Limits.press`."""
         with self.lock:
             task, what = self.store.one('tasks', d.get('id')), d.get('do')
@@ -538,6 +543,8 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
                 self.mark(task, d.get('run'), d.get('bad'))
             elif what == 'cloud' and task['state'] == 'asks' and task['data'].get('choice') == 'local':
                 self.to_cloud(task)
+            elif what == 'accept' and task['state'] == 'asks' and task['data'].get('choice') == 'stuck':
+                self.accept(task)
             elif what in ('place', 'merge', 'new', 'split'):
                 self.route(task, what, d)
             elif what in ('now', 'wait'):
