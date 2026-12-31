@@ -50,7 +50,7 @@ function ctlNode(field){return document.querySelector(`.ctl-compose[data-field="
 function ctlTool(cls,icon,label,title,run){
   const button=el("button",cls,svgIcon(icon));button.type="button";button.setAttribute("aria-label",label);button.title=title;button.onclick=run;return button;
 }
-function ctlComposer(field,label,say=false){
+function ctlComposer(field,label,run){
   const root=el("div","ctl-compose"),input=el("textarea"),files=el("ul","ctl-files"),state=el("button","voice-state",el("i"),el("span"));
   root.dataset.field=field;
   input.rows=1;input.placeholder=label;input.setAttribute("aria-label",label);
@@ -60,14 +60,12 @@ function ctlComposer(field,label,say=false){
   const attach=ctlTool("attachbtn ctl-attach","paperclip",tr("Приложить файл"),tr("Приложить файл до 200 МБ · хранится 7 дней"),()=>ctlChoose(field));
   const mic=ctlTool("attachbtn micbtn","mic",tr("Диктовать"),tr("Диктовать: нажмите, чтобы начать и закончить; удерживайте — компьютеры и последние записи"),()=>toggleVoice({project:field}));
   watchMic(mic,field);
-  const row=el("div","ctl-compose-row",attach,input,mic);
-  if(say){
-    const send=ctlTool("sendbtn","arrow-up",tr("Отправить"),tr("Enter — отправить, Shift+Enter — новая строка"),null);
-    send.type="submit";send.dataset.send=field;row.append(send);
-    input.id="ctl_say";
-    input.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&!isTouch()){e.preventDefault();ctlSay()}};
-  }
-  root.append(files,state,row);ctlRenderField(field,root);
+  const send=ctlTool("sendbtn","arrow-up",tr("Отправить"),tr("Enter — отправить, Shift+Enter — новая строка"),run);
+  // The cursor stays in the field until the message has gone: after a refusal the owner types on.
+  send.onmousedown=e=>e.preventDefault();
+  input.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&!isTouch()){e.preventDefault();run()}};
+  if(ctlPlace(field).kind==="say")input.id="ctl_say";
+  root.append(files,state,el("div","ctl-compose-row",attach,input,mic,send));ctlRenderField(field,root);
   return root;
 }
 // Hidden (an answer behind a phone's other tab, any field behind the settings) it has no height yet; it is fitted when it is shown (ctlSettle).
@@ -78,9 +76,17 @@ function ctlFit(input){
 }
 function ctlSettle(){
   for(const input of document.querySelectorAll(".ctl-compose textarea"))if(!input.style.height)ctlFit(input);
-  // The question was answered elsewhere or its task is over: its microphone has no place on the page any more.
+  // The question was answered elsewhere, its task is over, or a question took the conversation's place on a narrow
+  // screen: the microphone has no field on the page any more.
   const spoken=(voice.rec||voice.starting)?.target?.project;
-  if(spoken&&!ctlNode(spoken))stopVoice();
+  if(spoken&&(!ctlNode(spoken)||spoken===ctlSayField()&&ctlCovered()))stopVoice();
+}
+// On a narrow screen an open question has the only field under "Work" (style.css); the conversation's is behind its tab.
+function ctlCovered(){return ctl.tab==="work"&&Boolean($("ctl_tabs").offsetParent)&&!$("ctl_reply").offsetParent}
+// A question that comes while the owner writes to the conversation does not take the field from under their fingers.
+function ctlHoldSay(){
+  const reply=$("ctl_reply"),stays=$("controller").dataset.tab===ctl.tab&&Boolean(reply.offsetParent);
+  reply.classList.toggle("held",stays&&reply.contains(document.activeElement));
 }
 function ctlLocked(field){const draft=ctlDraft(field);return draft.sending||draft.loading}
 // In place: neither the text being typed nor a button under the finger is replaced by an upload's progress.
@@ -94,7 +100,7 @@ function ctlRenderField(field,root=ctlNode(field)){
     rows.forEach((row,i)=>{if(list.children[i]!==row)list.insertBefore(row,list.children[i]||null);ctlMarkFile(row,draft.files[i],draft.sending)});
   });
   root.querySelector(".ctl-attach").disabled=draft.sending;
-  for(const button of [...root.querySelectorAll("[data-send]"),...document.querySelectorAll(`[data-send="${field}"]`)])button.disabled=ctlLocked(field);
+  root.querySelector(".sendbtn").disabled=ctlLocked(field);
   paintVoice(root.querySelector(".micbtn"),root.querySelector(".voice-state"),field);
 }
 // A conversation read at its end stays at its end when something under it grows.
@@ -198,12 +204,14 @@ function ctlDetach(field,entry){
   if(entry.preview)URL.revokeObjectURL(entry.preview);
   ctlForget(field,entry);ctlKeep();ctlRenderField(field);
 }
-// Files dropped or pasted on the page: the answer under the pointer or the cursor, otherwise the conversation.
+// Files dropped or pasted on the page: the answer under the pointer or the cursor, otherwise the conversation,
+// or the answer in sight where the conversation's field gave way to it.
 function ctlFieldAt(e){
   // The drop zone covers the page, so the card is looked for beneath it.
   const under=Number.isFinite(e.clientX)&&document.elementsFromPoint?document.elementsFromPoint(e.clientX,e.clientY):[e.target];
   const card=under.map(node=>node?.closest?.(".ctl-question")).find(Boolean);
-  return card?.querySelector(".ctl-compose")?.dataset.field||ctlSayField();
+  const answer=card?.querySelector(".ctl-compose")||ctlCovered()&&document.querySelector(".ctl-question .ctl-compose");
+  return answer?answer.dataset.field:ctlSayField();
 }
 function ctlFileGoal(e){
   const field=ctlFieldAt(e),{task}=ctlPlace(field);
@@ -239,8 +247,10 @@ async function ctlSubmit(field,action,body,failed){
   await loadController();loadControllers();
 }
 // On a phone the message and its answer are behind the other tab: without them the field would only look emptied.
+// An answered card is not drawn again under the cursor, so an answer's field lets it go.
 function ctlFollow(field){
-  if(ctl.on&&field===ctlSayField()&&ctl.tab==="work"&&$("ctl_tabs").offsetParent)ctlTab("talk");
+  if(ctlPlace(field).kind==="answer")ctlNode(field)?.querySelector("textarea").blur();
+  else if(ctl.on&&field===ctlSayField()&&ctl.tab==="work"&&$("ctl_tabs").offsetParent)ctlTab("talk");
 }
 function ctlSay(){return ctlSubmit(ctlSayField(),"controller_say",{project:ctl.id},"Не отправлено")}
 

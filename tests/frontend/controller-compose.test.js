@@ -87,6 +87,42 @@ test('dictation needs no session, stays in its field unsent, and stops when the 
   }finally{window.eval('stopVoice()');window.close()}
 });
 
+test('Enter sends an answer once, Shift+Enter does not, and a refusal keeps the text and the cursor',async()=>{
+  const window=await project(),doc=window.document,input=()=>doc.querySelector('.ctl-question textarea'),send=()=>doc.querySelector('.ctl-question .sendbtn');
+  const press=extra=>input().dispatchEvent(new window.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true,...extra}));
+  try{
+    const asked=[],real=window.api;let answer;
+    window.api=(path,body,...rest)=>path==='/api/controller_act'?(asked.push(body),new Promise((done,fail)=>{answer={done,fail}})):real(path,body,...rest);
+    expect(doc.querySelectorAll('.ctl-question .pri')).toHaveLength(0);
+    input().focus();input().value='Any';input().dispatchEvent(new window.Event('input'));
+    press({shiftKey:true});expect(asked).toEqual([]);
+    press();press();send().click();
+    expect(asked).toEqual([{id:4,do:'answer',text:'Any'}]);expect(send().disabled).toBe(true);
+    answer.fail(new Error('offline'));await settle();
+    expect(input().value).toBe('Any');expect(send().disabled).toBe(false);expect(doc.activeElement).toBe(input());
+    press();answer.done({ok:true});await settle();
+    expect(asked).toHaveLength(2);expect(input().value).toBe('');expect(doc.activeElement).not.toBe(input());
+  }finally{window.close()}
+});
+
+test('where a question took the place of the conversation, files go to the answer and its recording stops',async()=>{
+  const tracks=[],window=await project({setup:microphone(tracks)}),doc=window.document;
+  try{
+    window.runVoice=jest.fn();window.voiceEngine=async()=>'';
+    doc.querySelector('#ctl_reply .micbtn').click();await settle();
+    expect(window.eval('voice.rec?.target.project')).toBe('1:say');
+    // A narrow screen: jsdom has no layout, so what is in sight is said here.
+    Object.defineProperty(doc.getElementById('ctl_tabs'),'offsetParent',{value:doc.body});
+    window.renderController();
+    expect(window.eval('voice.rec')).toBeNull();expect(tracks[0].stop).toHaveBeenCalledTimes(1);
+    doc.body.dispatchEvent(carry(window,'paste','clipboardData'));await settle();
+    expect(files(window,'1:answer:4')).toBe('shot.png');expect(files(window,'1:say')).toBe('');
+    window.ctlTab('talk');
+    doc.body.dispatchEvent(carry(window,'paste','clipboardData'));await settle();
+    expect(files(window,'1:say')).toBe('shot.png');
+  }finally{window.eval('stopVoice()');window.close()}
+});
+
 test('another tab goes on recording for the field under both, and stops an answer hidden with its card',async()=>{
   const tracks=[],window=await project({setup:microphone(tracks)}),doc=window.document;
   const spoken=()=>window.eval('voice.rec?.target.project');

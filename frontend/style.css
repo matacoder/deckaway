@@ -1497,7 +1497,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-past>.ctl-runs{margin-bottom:16px}.ctl-past>.ctl-steps{margin:4px 0 16px}.ctl-past>.ctl-btn{margin:0 0 12px 36px}
 .ctl-empty{display:flex;flex-direction:column;align-items:center;gap:var(--s-12);max-width:360px;margin:0 auto;padding:48px 0;line-height:1.5;text-align:center;color:var(--mut)}
 .ctl-empty b{font-size:var(--t-16);color:var(--fg2)}.ctl-empty p{margin:0}
-.ctl-question{display:flex;flex-direction:column;gap:12px}.ctl-question p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.ctl-question{display:flex;flex-direction:column;gap:12px}.ctl-question p{margin:0;color:var(--fg2);white-space:pre-wrap;overflow-wrap:anywhere}
 .ctl-result{display:flex;flex-direction:column;gap:12px;margin:4px 0 12px}.ctl-result:empty{display:none}.ctl-result p{margin:0;overflow-wrap:anywhere}
 .ctl-was{display:grid;grid-template-columns:1fr 1fr;gap:16px}.ctl-was p{margin-top:4px}
 .ctl-shots{display:flex;flex-wrap:wrap;gap:16px 24px}.ctl-shot-group{min-width:0;max-width:100%;margin:0}.ctl-shot-group figcaption{margin-bottom:8px}
@@ -1539,6 +1539,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-compose{display:flex;flex-direction:column;gap:8px;min-width:0}
 .ctl-compose-row{display:flex;align-items:flex-end;gap:8px}
 .ctl-compose textarea{flex:1;width:0;min-width:0;min-height:var(--h);max-height:160px;resize:none;padding:10px var(--s-12);font-size:var(--t-13);line-height:18px;color:var(--fg2);background:var(--bg);border:1px solid var(--bd);border-radius:var(--r);outline:none}
+.ctl-question .ctl-compose textarea{border-color:var(--ctl-bd)}
 .ctl-compose textarea::placeholder{color:var(--mut);opacity:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ctl-compose .voice-state{margin:0}.ctl-compose .voice-state span{white-space:normal}
 .ctl-files{display:flex;flex-direction:column;gap:4px;max-height:156px;margin:0;padding:0;overflow-y:auto;list-style:none}
@@ -1609,7 +1610,8 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-place>.ui-icon{flex:none;width:var(--icon-md);height:var(--icon-md);color:var(--mut)}
 .ctl-place.add{min-height:var(--h);background:none;color:var(--acc-text)}.ctl-place.add>.ui-icon{color:inherit}
 .ctl-place:disabled{opacity:.45;cursor:default}
-.ctl-question>.ctl-btn{align-self:flex-start}
+/* Words are the second way to answer beside the places: the arrow there is not the main button. */
+.ctl-places+.ctl-compose .sendbtn{border:1px solid var(--bd);background:var(--side2);color:var(--fg2)}
 .ctl-asked .ctl-btn{flex:none;align-self:flex-start;margin-top:var(--s-4)}
 @media (hover:hover){.ctl-place:not(:disabled):hover{border-color:var(--bd-strong);background:var(--sel)}}
 .ctl-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
@@ -1630,7 +1632,14 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
   .ctl-work,.ctl-side{flex:1}.ctl-work{padding-bottom:var(--s-16)}.ctl-side{border:0;padding-left:0}
   /* Under the work only the field is left of the conversation: the list runs up to its line. */
   .ctl-page[data-tab=work] .ctl-side{flex:none;margin-top:calc(-1*var(--s-16))}
+  /* An open question has its own field there, and one is enough: only the limits stay under it, or nothing. */
+  .ctl-page[data-tab=work]:has(.ctl-question .ctl-compose) .ctl-reply:not(.held){display:none}
+  .ctl-page[data-tab=work]:has(.ctl-question .ctl-compose) .ctl-reply:not(.held)+#ctl_limits{margin:0;padding-top:var(--s-12);border-top:1px solid var(--bd)}
+  .ctl-page[data-tab=work]:has(.ctl-question .ctl-compose) .ctl-side:has(.ctl-reply:not(.held)+#ctl_limits:empty),
+  body.keyboard-open .ctl-page[data-tab=work]:has(.ctl-question .ctl-compose) .ctl-side:has(.ctl-reply:not(.held)){display:none}
+  .ctl-page[data-tab=work]:has(.ctl-question .ctl-compose):has(#ctl_limits:empty) .ctl-work{padding-bottom:calc(var(--s-16) + var(--sab))}
 }
+@media (max-width:360px){.ctl-question .ctl-compose-row{gap:var(--s-4)}}
 @media (max-width:760px),(pointer:coarse) and (max-height:500px){
   .ctl-page{font-size:var(--t-15)}
   .ctl-dim,.ctl-verdict{font-size:var(--t-13)}

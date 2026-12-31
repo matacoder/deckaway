@@ -136,7 +136,7 @@ test('a question waits for an answer, and the page returns to the project after 
   await app.open({ width: 1280, height: 860 });
   await page.locator('.ctl-row').click();
   await page.locator('.ctl-question textarea').fill('Любой');
-  await page.locator('.ctl-question .pri').click();
+  await page.locator('.ctl-question .sendbtn').click();
   await expect.poll(() => app.controllerActions.at(-1)).toEqual(['act', { id: 2, do: 'answer', text: 'Любой' }]);
   await page.reload();
   await expect(page.locator('#controller')).toBeVisible();
@@ -245,7 +245,7 @@ test('an answer sent on a phone leaves the owner at the work, and an empty proje
   await app.open({ width: 390, height: 844 });
   await page.evaluate(() => openController('1'));
   await page.locator('.ctl-question textarea').fill('Любой');
-  await page.locator('.ctl-question .pri').click();
+  await page.locator('.ctl-question .sendbtn').click();
   await expect.poll(() => app.controllerActions.at(-1)?.[1].text).toBe('Любой');
   await expect(page.locator('.ctl-question textarea')).toHaveValue('');
   await expect(page.locator('#controller')).toHaveAttribute('data-tab', 'work');
@@ -253,6 +253,96 @@ test('an answer sent on a phone leaves the owner at the work, and an empty proje
   await page.evaluate(() => loadController());
   await page.locator('.ctl-empty').getByRole('button', { name: 'Добавить репозиторий' }).click();
   await expect(page.locator('#ctl_form')).toBeVisible();
+});
+
+const asking = (extra = {}) => {
+  const one = project();
+  Object.assign(one.tasks[1], { state: 'asks', stage: 'architecture', question: 'Какой банк?', ...extra });
+  return one;
+};
+
+for (const width of [320, 390, 900]) test(`under the work an open question has the only field and the only send button (${width}) @smoke`, async ({ app, page }) => {
+  const one = asking();
+  app.controllers = [one];
+  await app.open({ width, height: 844 });
+  await page.evaluate(() => openController('1'));
+  const card = page.locator('.ctl-question'), field = card.locator('textarea'), fields = page.locator('#controller textarea:visible'), arrows = page.locator('#controller .sendbtn:visible');
+  await expect(field).toBeVisible();
+  await expect(fields).toHaveCount(1);
+  await expect(arrows).toHaveCount(1);
+  await expect(card.locator('.pri')).toHaveCount(0);
+  // One row: paperclip, field, microphone, arrow.
+  const row = await Promise.all(['.ctl-attach', 'textarea', '.micbtn', '.sendbtn'].map(part => card.locator(part).boundingBox()));
+  row.slice(1).forEach((box, i) => { expect(box.x).toBeGreaterThan(row[i].x + row[i].width - 1);expect(Math.abs(box.y - row[i].y)).toBeLessThan(1); });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await expect(page.locator('#ctl_limits')).toBeVisible();
+  await field.focus();
+  await page.evaluate(() => document.body.classList.add('keyboard-open'));
+  await expect(page.locator('.ctl-side')).toBeHidden();
+  await page.evaluate(() => document.body.classList.remove('keyboard-open'));
+  await expect(page.locator('.ctl-side')).toBeVisible();
+
+  // The conversation is one tab away, with its own field.
+  await page.locator('#ctl_tabs [data-tab=talk]').click();
+  await expect(page.locator('#ctl_say')).toBeVisible();
+  await expect(fields).toHaveCount(1);
+  await page.locator('#ctl_tabs [data-tab=work]').click();
+  await expect(page.locator('#ctl_say')).toBeHidden();
+
+  await field.fill('Любой');
+  await page.route('**/api/controller_act', async route => {
+    Object.assign(one.tasks[1], { state: 'running', question: '' });
+    await route.fallback();
+  });
+  await card.locator('.sendbtn').click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('#controller')).toHaveAttribute('data-tab', 'work');
+  await expect(page.locator('#ctl_say')).toBeVisible();
+  await expect(arrows).toHaveCount(1);
+  expect(app.controllerActions.at(-1)).toEqual(['act', { id: 2, do: 'answer', text: 'Любой' }]);
+});
+
+for (const extra of [{ stage: 'show' }, { stage: 'build', choice: 'local' }]) test(`a question answered with buttons leaves the conversation its field (${extra.stage})`, async ({ app, page }) => {
+  app.controllers = [asking(extra)];
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  await expect(page.locator('.ctl-question .pri')).toBeVisible();
+  await expect(page.locator('#ctl_say')).toBeVisible();
+});
+
+test('a question that comes while the owner writes to the conversation waits for its field', async ({ app, page }) => {
+  const one = project();
+  app.controllers = [one];
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  await expect(page.locator('.ctl-card')).toBeVisible();
+  await page.locator('#ctl_say').fill('Поправь');
+  Object.assign(one.tasks[1], { state: 'asks', stage: 'architecture', question: 'Какой банк?' });
+  await page.evaluate(() => loadController());
+  await expect(page.locator('.ctl-question textarea')).toBeVisible();
+  await expect(page.locator('#ctl_say')).toBeFocused();
+  await page.evaluate(() => { document.activeElement.blur();renderController(); });
+  await expect(page.locator('#ctl_say')).toBeHidden();
+  await page.locator('#ctl_tabs [data-tab=talk]').click();
+  await expect(page.locator('#ctl_say')).toHaveValue('Поправь');
+});
+
+test('a file pasted under the work goes to the answer in sight, and goes alone', async ({ app, page }) => {
+  app.controllers = [asking()];
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  const card = page.locator('.ctl-question');
+  await expect(card).toBeVisible();
+  await page.evaluate(() => {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: { types: ['Files'], files: [new File(['x'], 'вставка.txt')], getData: () => '' } });
+    document.body.dispatchEvent(event);
+  });
+  await expect(card.locator('.ctl-file')).toContainText('вставка.txt');
+  await expect(card.locator('.ctl-file progress')).toHaveCount(0);
+  await card.locator('.sendbtn').click();
+  await expect.poll(() => app.controllerActions.at(-1)?.[1]).toMatchObject({ id: 2, do: 'answer', text: '', attachments: [{ name: 'вставка.txt' }] });
+  await expect(card.locator('.ctl-file')).toHaveCount(0);
 });
 
 test('on a wide screen the one field stays under the conversation, and sending changes no tab', async ({ app, page }) => {
@@ -400,14 +490,14 @@ test('an answer carries its own files, and a draft outlives a refusal and a relo
   await expect(card.locator('.ctl-file progress')).toHaveCount(0);
   await card.locator('textarea').fill('Вот письмо');
   await page.route('**/api/controller_act', route => route.fulfill({ status: 400, json: { error: 'файл не найден; приложите его заново' } }), { times: 1 });
-  await card.locator('.pri').click();
+  await card.locator('.sendbtn').click();
   await expect(page.locator('#toast')).toContainText('Ответ не отправлен');
   await expect(card.locator('textarea')).toHaveValue('Вот письмо');
   await page.reload();
   await expect(card.locator('textarea')).toHaveValue('Вот письмо');
   await expect(card.locator('.ctl-file')).toContainText('письмо банка.txt');
   await expect(page.locator('#ctl_say')).toHaveValue('');
-  await card.locator('.pri').click();
+  await card.locator('.sendbtn').click();
   await expect.poll(() => app.controllerActions.at(-1)).toEqual(['act', { id: 2, do: 'answer', text: 'Вот письмо', attachments: [{ attachment: '1'.padStart(32, '0') + '--file.txt', name: 'письмо банка.txt' }] }]);
   await expect(card.locator('.ctl-file')).toHaveCount(0);
 });
@@ -941,7 +1031,8 @@ test('a place may be told in words', async ({ app, page }) => {
   await app.open({ width: 390, height: 844 });
   await page.evaluate(() => openController('1'));
   await page.locator('.ctl-question textarea').fill('В приложение');
-  await page.locator('.ctl-question').getByRole('button', { name: 'Ответить', exact: true }).click();
+  await expect(page.locator('#controller textarea:visible')).toHaveCount(1);
+  await page.locator('.ctl-question').getByRole('button', { name: 'Отправить', exact: true }).click();
   await expect.poll(() => lastAct(app)).toEqual({ id: 5, do: 'answer', text: 'В приложение' });
 });
 

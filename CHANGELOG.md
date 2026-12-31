@@ -2,6 +2,12 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.9.1
+
+- **The answer to a project's question has one field and one send button.** The arrow stands in the row of the field, like everywhere else in the panel, instead of a separate "Answer" button under it. On a computer Enter sends the answer and Shift+Enter starts a new line.
+- On a phone the field of the conversation leaves the "Work" tab while a question waits for your answer, so two fields no longer stand on top of each other. It is on the "Conversation" tab all the time, and returns once the question is closed. A file pasted or dropped there goes to the answer.
+- When an answer could not be sent, the cursor stays in the field together with the text and files.
+
 ## 3.9.0
 
 - **A task goes to the repository it is about.** In a project with several repositories an agent first looks into them and finds the place; the model you talk to no longer names one. When it is not clear, the card asks: one button per repository, the likely ones first, or an answer in words. Nothing is started in a guessed repository. A project with one repository works as before, without an extra step.

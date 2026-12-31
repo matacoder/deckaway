@@ -32,7 +32,7 @@ function ctlPlaceQuestion(task){
   const rows=ctlPlaceOrder(ctl.data.repos,task.candidates).map(repo=>ctlOption(repo.name,repo.note||tr("Без описания"),"chevron-right",()=>ctlRoute(task,{do:"place",repo:repo.id})));
   return el("div","ctl-question",el("p","",task.question||""),
     el("ul","ctl-places",...rows,ctlOption(tr("Добавить репозиторий"),"","plus",async()=>{ctlAdd()},"add")),
-    ...ctlAnswerBox(task,tr("Или ответьте словами"),"ctl-btn"));
+    ctlAnswerBox(task,tr("Или ответьте словами")));
 }
 function ctlMergeQuestion(task){
   const like=task.like;

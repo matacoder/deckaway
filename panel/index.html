@@ -1511,7 +1511,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-past>.ctl-runs{margin-bottom:16px}.ctl-past>.ctl-steps{margin:4px 0 16px}.ctl-past>.ctl-btn{margin:0 0 12px 36px}
 .ctl-empty{display:flex;flex-direction:column;align-items:center;gap:var(--s-12);max-width:360px;margin:0 auto;padding:48px 0;line-height:1.5;text-align:center;color:var(--mut)}
 .ctl-empty b{font-size:var(--t-16);color:var(--fg2)}.ctl-empty p{margin:0}
-.ctl-question{display:flex;flex-direction:column;gap:12px}.ctl-question p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.ctl-question{display:flex;flex-direction:column;gap:12px}.ctl-question p{margin:0;color:var(--fg2);white-space:pre-wrap;overflow-wrap:anywhere}
 .ctl-result{display:flex;flex-direction:column;gap:12px;margin:4px 0 12px}.ctl-result:empty{display:none}.ctl-result p{margin:0;overflow-wrap:anywhere}
 .ctl-was{display:grid;grid-template-columns:1fr 1fr;gap:16px}.ctl-was p{margin-top:4px}
 .ctl-shots{display:flex;flex-wrap:wrap;gap:16px 24px}.ctl-shot-group{min-width:0;max-width:100%;margin:0}.ctl-shot-group figcaption{margin-bottom:8px}
@@ -1553,6 +1553,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-compose{display:flex;flex-direction:column;gap:8px;min-width:0}
 .ctl-compose-row{display:flex;align-items:flex-end;gap:8px}
 .ctl-compose textarea{flex:1;width:0;min-width:0;min-height:var(--h);max-height:160px;resize:none;padding:10px var(--s-12);font-size:var(--t-13);line-height:18px;color:var(--fg2);background:var(--bg);border:1px solid var(--bd);border-radius:var(--r);outline:none}
+.ctl-question .ctl-compose textarea{border-color:var(--ctl-bd)}
 .ctl-compose textarea::placeholder{color:var(--mut);opacity:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ctl-compose .voice-state{margin:0}.ctl-compose .voice-state span{white-space:normal}
 .ctl-files{display:flex;flex-direction:column;gap:4px;max-height:156px;margin:0;padding:0;overflow-y:auto;list-style:none}
@@ -1623,7 +1624,8 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-place>.ui-icon{flex:none;width:var(--icon-md);height:var(--icon-md);color:var(--mut)}
 .ctl-place.add{min-height:var(--h);background:none;color:var(--acc-text)}.ctl-place.add>.ui-icon{color:inherit}
 .ctl-place:disabled{opacity:.45;cursor:default}
-.ctl-question>.ctl-btn{align-self:flex-start}
+/* Words are the second way to answer beside the places: the arrow there is not the main button. */
+.ctl-places+.ctl-compose .sendbtn{border:1px solid var(--bd);background:var(--side2);color:var(--fg2)}
 .ctl-asked .ctl-btn{flex:none;align-self:flex-start;margin-top:var(--s-4)}
 @media (hover:hover){.ctl-place:not(:disabled):hover{border-color:var(--bd-strong);background:var(--sel)}}
 .ctl-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
@@ -1644,7 +1646,14 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
   .ctl-work,.ctl-side{flex:1}.ctl-work{padding-bottom:var(--s-16)}.ctl-side{border:0;padding-left:0}
   /* Under the work only the field is left of the conversation: the list runs up to its line. */
   .ctl-page[data-tab=work] .ctl-side{flex:none;margin-top:calc(-1*var(--s-16))}
+  /* An open question has its own field there, and one is enough: only the limits stay under it, or nothing. */
+  .ctl-page[data-tab=work]:has(.ctl-question .ctl-compose) .ctl-reply:not(.held){display:none}
+  .ctl-page[data-tab=work]:has(.ctl-question .ctl-compose) .ctl-reply:not(.held)+#ctl_limits{margin:0;padding-top:var(--s-12);border-top:1px solid var(--bd)}
+  .ctl-page[data-tab=work]:has(.ctl-question .ctl-compose) .ctl-side:has(.ctl-reply:not(.held)+#ctl_limits:empty),
+  body.keyboard-open .ctl-page[data-tab=work]:has(.ctl-question .ctl-compose) .ctl-side:has(.ctl-reply:not(.held)){display:none}
+  .ctl-page[data-tab=work]:has(.ctl-question .ctl-compose):has(#ctl_limits:empty) .ctl-work{padding-bottom:calc(var(--s-16) + var(--sab))}
 }
+@media (max-width:360px){.ctl-question .ctl-compose-row{gap:var(--s-4)}}
 @media (max-width:760px),(pointer:coarse) and (max-height:500px){
   .ctl-page{font-size:var(--t-15)}
   .ctl-dim,.ctl-verdict{font-size:var(--t-13)}
@@ -1889,7 +1898,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
         <div id="ctl_tabs" class="ctl-tabs"><button type="button" data-tab="work" onclick="ctlTab('work')">Работа</button><button type="button" data-tab="talk" onclick="ctlTab('talk')">Разговор</button></div>
         <div class="ctl-work"><div id="ctl_now"></div><div id="ctl_queue"></div><div id="ctl_past"></div></div>
         <div class="ctl-side"><div id="ctl_talk" class="ctl-talk" tabindex="0" role="log" aria-label="Разговор"></div>
-          <form id="ctl_reply" class="ctl-reply" onsubmit="event.preventDefault();ctlSay()"></form>
+          <div id="ctl_reply" class="ctl-reply"></div>
           <div id="ctl_limits" class="composer-status"></div></div>
       </div>
       <input type="file" id="ctl_files" multiple hidden onchange="ctlChosen(this)" oncancel="choosingImages=false">
@@ -7442,7 +7451,7 @@ function openController(key,form=""){
     ctl.open.clear();ctl.logs.clear();quotaOpen.delete($("ctl_limits"));
   }
   ctl.deck=deck;ctl.id=Number(id);ctl.key=key;ctl.back="";ctl.on=true;ctl.form=form;ctl.error="";
-  if(!ctlNode(ctlSayField()))$("ctl_reply").replaceChildren(ctlComposer(ctlSayField(),tr("Что изменить?"),true));
+  if(!ctlNode(ctlSayField()))$("ctl_reply").replaceChildren(ctlComposer(ctlSayField(),tr("Что изменить?"),ctlSay));
   document.body.classList.add("ctl-on");boardStore("controller",key);drawer(false);
   $("board_title").replaceChildren(ctl.projects.find(p=>p.key===key)?.name||tr("Проект"),el("span","ctl-dim"," "+[tr("Контроллер"),deckDirectory.decks.length?deckName(deck):""].filter(Boolean).join(" · ")));
   clearInterval(ctl.timer);ctl.timer=setInterval(loadController,CTL_POLL);
@@ -7456,7 +7465,8 @@ function closeController(){
   ctl.on=ctl.read=false;clearInterval(ctl.timer);document.body.classList.remove("ctl-on");boardStore("controller",null);
   $("board_title").textContent=tr("Пульт");renderTabs();
 }
-// The conversation's field stands under both tabs, so what is spoken to it goes on; an answer is hidden with its card.
+// The conversation's field stands under both tabs, so what is spoken to it goes on, unless a question has its place
+// there (ctlSettle); an answer is hidden with its card.
 function ctlTab(tab){
   if(tab!==ctl.tab&&(voice.rec||voice.starting)?.target?.project!==ctlSayField())leaveVoice();
   ctl.tab=tab;renderController();
@@ -7475,7 +7485,7 @@ function ctlDraw(id,shown,build){
 function renderController(){
   if(!ctl.on)return;
   const data=ctl.data,view=$("controller");
-  view.dataset.tab=ctl.tab;$("ctl_form").hidden=!ctl.form;$("ctl_body").hidden=Boolean(ctl.form);
+  ctlHoldSay();view.dataset.tab=ctl.tab;$("ctl_form").hidden=!ctl.form;$("ctl_body").hidden=Boolean(ctl.form);
   $("ctl_gear").setAttribute("aria-pressed",String(Boolean(ctl.form)));
   for(const button of $("ctl_tabs").children)button.setAttribute("aria-pressed",String(button.dataset.tab===ctl.tab));
   $("ctl_error").hidden=!ctl.error;$("ctl_error").textContent=ctl.error;
@@ -7564,13 +7574,10 @@ function ctlCurrent(task){
   return card;
 }
 function ctlRetry(task){return ctlButton(tr("Попробовать ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"answer",text:tr("Попробовать ещё раз")},"Ответ не отправлен"),"ctl-btn pri")}
-// The field for an answer in words and its button, which is blue only where words are the main answer.
-function ctlAnswerBox(task,label,cls){
-  const field=ctlAnswerField(task),box=ctlComposer(field,label);
-  // The field lets the cursor go first: a card is not drawn again under it.
-  const send=()=>{box.querySelector("textarea").blur();ctlSubmit(field,"controller_act",{id:task.id,do:"answer"},"Ответ не отправлен")};
-  const answer=ctlButton(tr("Ответить"),send,cls);answer.dataset.send=field;answer.disabled=ctlLocked(field);
-  return [box,answer];
+// The field for an answer in words, with its send button in the same row.
+function ctlAnswerBox(task,label){
+  const field=ctlAnswerField(task);
+  return ctlComposer(field,label,()=>ctlSubmit(field,"controller_act",{id:task.id,do:"answer"},"Ответ не отправлен"));
 }
 function ctlQuestion(task){
   if(task.choice==="place")return ctlPlaceQuestion(task);
@@ -7580,7 +7587,7 @@ function ctlQuestion(task){
     el("div","ctl-choice",ctlRetry(task),ctlButton(tr("Передать облачному агенту"),()=>ctlSend("controller_act",{id:task.id,do:"cloud"},"Не передано"))));
   // A command that failed has nothing to be told: it is only run again.
   if(task.prepare||["checks","show","commit","ship"].includes(task.stage))return el("div","ctl-question",...locals,el("p","ctl-tail",task.question||""),ctlRetry(task));
-  return el("div","ctl-question",...locals,el("p","",task.question||""),...ctlAnswerBox(task,tr("Ваш ответ"),"ctl-btn pri"));
+  return el("div","ctl-question",...locals,el("p","",task.question||""),ctlAnswerBox(task,tr("Ваш ответ")));
 }
 async function ctlStop(task){
   if(task.state!=="queued"&&task.stage!=="place"&&!await confirmAction(tr("Отменить задачу?"),{text:tr("Агент остановится. Сделанное останется в отдельной рабочей копии."),confirm:tr("Отменить задачу"),danger:true}))return;
@@ -8020,7 +8027,7 @@ function ctlNode(field){return document.querySelector(`.ctl-compose[data-field="
 function ctlTool(cls,icon,label,title,run){
   const button=el("button",cls,svgIcon(icon));button.type="button";button.setAttribute("aria-label",label);button.title=title;button.onclick=run;return button;
 }
-function ctlComposer(field,label,say=false){
+function ctlComposer(field,label,run){
   const root=el("div","ctl-compose"),input=el("textarea"),files=el("ul","ctl-files"),state=el("button","voice-state",el("i"),el("span"));
   root.dataset.field=field;
   input.rows=1;input.placeholder=label;input.setAttribute("aria-label",label);
@@ -8030,14 +8037,12 @@ function ctlComposer(field,label,say=false){
   const attach=ctlTool("attachbtn ctl-attach","paperclip",tr("Приложить файл"),tr("Приложить файл до 200 МБ · хранится 7 дней"),()=>ctlChoose(field));
   const mic=ctlTool("attachbtn micbtn","mic",tr("Диктовать"),tr("Диктовать: нажмите, чтобы начать и закончить; удерживайте — компьютеры и последние записи"),()=>toggleVoice({project:field}));
   watchMic(mic,field);
-  const row=el("div","ctl-compose-row",attach,input,mic);
-  if(say){
-    const send=ctlTool("sendbtn","arrow-up",tr("Отправить"),tr("Enter — отправить, Shift+Enter — новая строка"),null);
-    send.type="submit";send.dataset.send=field;row.append(send);
-    input.id="ctl_say";
-    input.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&!isTouch()){e.preventDefault();ctlSay()}};
-  }
-  root.append(files,state,row);ctlRenderField(field,root);
+  const send=ctlTool("sendbtn","arrow-up",tr("Отправить"),tr("Enter — отправить, Shift+Enter — новая строка"),run);
+  // The cursor stays in the field until the message has gone: after a refusal the owner types on.
+  send.onmousedown=e=>e.preventDefault();
+  input.onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey&&!e.isComposing&&!isTouch()){e.preventDefault();run()}};
+  if(ctlPlace(field).kind==="say")input.id="ctl_say";
+  root.append(files,state,el("div","ctl-compose-row",attach,input,mic,send));ctlRenderField(field,root);
   return root;
 }
 // Hidden (an answer behind a phone's other tab, any field behind the settings) it has no height yet; it is fitted when it is shown (ctlSettle).
@@ -8048,9 +8053,17 @@ function ctlFit(input){
 }
 function ctlSettle(){
   for(const input of document.querySelectorAll(".ctl-compose textarea"))if(!input.style.height)ctlFit(input);
-  // The question was answered elsewhere or its task is over: its microphone has no place on the page any more.
+  // The question was answered elsewhere, its task is over, or a question took the conversation's place on a narrow
+  // screen: the microphone has no field on the page any more.
   const spoken=(voice.rec||voice.starting)?.target?.project;
-  if(spoken&&!ctlNode(spoken))stopVoice();
+  if(spoken&&(!ctlNode(spoken)||spoken===ctlSayField()&&ctlCovered()))stopVoice();
+}
+// On a narrow screen an open question has the only field under "Work" (style.css); the conversation's is behind its tab.
+function ctlCovered(){return ctl.tab==="work"&&Boolean($("ctl_tabs").offsetParent)&&!$("ctl_reply").offsetParent}
+// A question that comes while the owner writes to the conversation does not take the field from under their fingers.
+function ctlHoldSay(){
+  const reply=$("ctl_reply"),stays=$("controller").dataset.tab===ctl.tab&&Boolean(reply.offsetParent);
+  reply.classList.toggle("held",stays&&reply.contains(document.activeElement));
 }
 function ctlLocked(field){const draft=ctlDraft(field);return draft.sending||draft.loading}
 // In place: neither the text being typed nor a button under the finger is replaced by an upload's progress.
@@ -8064,7 +8077,7 @@ function ctlRenderField(field,root=ctlNode(field)){
     rows.forEach((row,i)=>{if(list.children[i]!==row)list.insertBefore(row,list.children[i]||null);ctlMarkFile(row,draft.files[i],draft.sending)});
   });
   root.querySelector(".ctl-attach").disabled=draft.sending;
-  for(const button of [...root.querySelectorAll("[data-send]"),...document.querySelectorAll(`[data-send="${field}"]`)])button.disabled=ctlLocked(field);
+  root.querySelector(".sendbtn").disabled=ctlLocked(field);
   paintVoice(root.querySelector(".micbtn"),root.querySelector(".voice-state"),field);
 }
 // A conversation read at its end stays at its end when something under it grows.
@@ -8168,12 +8181,14 @@ function ctlDetach(field,entry){
   if(entry.preview)URL.revokeObjectURL(entry.preview);
   ctlForget(field,entry);ctlKeep();ctlRenderField(field);
 }
-// Files dropped or pasted on the page: the answer under the pointer or the cursor, otherwise the conversation.
+// Files dropped or pasted on the page: the answer under the pointer or the cursor, otherwise the conversation,
+// or the answer in sight where the conversation's field gave way to it.
 function ctlFieldAt(e){
   // The drop zone covers the page, so the card is looked for beneath it.
   const under=Number.isFinite(e.clientX)&&document.elementsFromPoint?document.elementsFromPoint(e.clientX,e.clientY):[e.target];
   const card=under.map(node=>node?.closest?.(".ctl-question")).find(Boolean);
-  return card?.querySelector(".ctl-compose")?.dataset.field||ctlSayField();
+  const answer=card?.querySelector(".ctl-compose")||ctlCovered()&&document.querySelector(".ctl-question .ctl-compose");
+  return answer?answer.dataset.field:ctlSayField();
 }
 function ctlFileGoal(e){
   const field=ctlFieldAt(e),{task}=ctlPlace(field);
@@ -8209,8 +8224,10 @@ async function ctlSubmit(field,action,body,failed){
   await loadController();loadControllers();
 }
 // On a phone the message and its answer are behind the other tab: without them the field would only look emptied.
+// An answered card is not drawn again under the cursor, so an answer's field lets it go.
 function ctlFollow(field){
-  if(ctl.on&&field===ctlSayField()&&ctl.tab==="work"&&$("ctl_tabs").offsetParent)ctlTab("talk");
+  if(ctlPlace(field).kind==="answer")ctlNode(field)?.querySelector("textarea").blur();
+  else if(ctl.on&&field===ctlSayField()&&ctl.tab==="work"&&$("ctl_tabs").offsetParent)ctlTab("talk");
 }
 function ctlSay(){return ctlSubmit(ctlSayField(),"controller_say",{project:ctl.id},"Не отправлено")}
 
@@ -8249,7 +8266,7 @@ function ctlPlaceQuestion(task){
   const rows=ctlPlaceOrder(ctl.data.repos,task.candidates).map(repo=>ctlOption(repo.name,repo.note||tr("Без описания"),"chevron-right",()=>ctlRoute(task,{do:"place",repo:repo.id})));
   return el("div","ctl-question",el("p","",task.question||""),
     el("ul","ctl-places",...rows,ctlOption(tr("Добавить репозиторий"),"","plus",async()=>{ctlAdd()},"add")),
-    ...ctlAnswerBox(task,tr("Или ответьте словами"),"ctl-btn"));
+    ctlAnswerBox(task,tr("Или ответьте словами")));
 }
 function ctlMergeQuestion(task){
   const like=task.like;

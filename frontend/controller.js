@@ -167,7 +167,7 @@ function openController(key,form=""){
     ctl.open.clear();ctl.logs.clear();quotaOpen.delete($("ctl_limits"));
   }
   ctl.deck=deck;ctl.id=Number(id);ctl.key=key;ctl.back="";ctl.on=true;ctl.form=form;ctl.error="";
-  if(!ctlNode(ctlSayField()))$("ctl_reply").replaceChildren(ctlComposer(ctlSayField(),tr("Что изменить?"),true));
+  if(!ctlNode(ctlSayField()))$("ctl_reply").replaceChildren(ctlComposer(ctlSayField(),tr("Что изменить?"),ctlSay));
   document.body.classList.add("ctl-on");boardStore("controller",key);drawer(false);
   $("board_title").replaceChildren(ctl.projects.find(p=>p.key===key)?.name||tr("Проект"),el("span","ctl-dim"," "+[tr("Контроллер"),deckDirectory.decks.length?deckName(deck):""].filter(Boolean).join(" · ")));
   clearInterval(ctl.timer);ctl.timer=setInterval(loadController,CTL_POLL);
@@ -181,7 +181,8 @@ function closeController(){
   ctl.on=ctl.read=false;clearInterval(ctl.timer);document.body.classList.remove("ctl-on");boardStore("controller",null);
   $("board_title").textContent=tr("Пульт");renderTabs();
 }
-// The conversation's field stands under both tabs, so what is spoken to it goes on; an answer is hidden with its card.
+// The conversation's field stands under both tabs, so what is spoken to it goes on, unless a question has its place
+// there (ctlSettle); an answer is hidden with its card.
 function ctlTab(tab){
   if(tab!==ctl.tab&&(voice.rec||voice.starting)?.target?.project!==ctlSayField())leaveVoice();
   ctl.tab=tab;renderController();
@@ -200,7 +201,7 @@ function ctlDraw(id,shown,build){
 function renderController(){
   if(!ctl.on)return;
   const data=ctl.data,view=$("controller");
-  view.dataset.tab=ctl.tab;$("ctl_form").hidden=!ctl.form;$("ctl_body").hidden=Boolean(ctl.form);
+  ctlHoldSay();view.dataset.tab=ctl.tab;$("ctl_form").hidden=!ctl.form;$("ctl_body").hidden=Boolean(ctl.form);
   $("ctl_gear").setAttribute("aria-pressed",String(Boolean(ctl.form)));
   for(const button of $("ctl_tabs").children)button.setAttribute("aria-pressed",String(button.dataset.tab===ctl.tab));
   $("ctl_error").hidden=!ctl.error;$("ctl_error").textContent=ctl.error;
@@ -289,13 +290,10 @@ function ctlCurrent(task){
   return card;
 }
 function ctlRetry(task){return ctlButton(tr("Попробовать ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"answer",text:tr("Попробовать ещё раз")},"Ответ не отправлен"),"ctl-btn pri")}
-// The field for an answer in words and its button, which is blue only where words are the main answer.
-function ctlAnswerBox(task,label,cls){
-  const field=ctlAnswerField(task),box=ctlComposer(field,label);
-  // The field lets the cursor go first: a card is not drawn again under it.
-  const send=()=>{box.querySelector("textarea").blur();ctlSubmit(field,"controller_act",{id:task.id,do:"answer"},"Ответ не отправлен")};
-  const answer=ctlButton(tr("Ответить"),send,cls);answer.dataset.send=field;answer.disabled=ctlLocked(field);
-  return [box,answer];
+// The field for an answer in words, with its send button in the same row.
+function ctlAnswerBox(task,label){
+  const field=ctlAnswerField(task);
+  return ctlComposer(field,label,()=>ctlSubmit(field,"controller_act",{id:task.id,do:"answer"},"Ответ не отправлен"));
 }
 function ctlQuestion(task){
   if(task.choice==="place")return ctlPlaceQuestion(task);
@@ -305,7 +303,7 @@ function ctlQuestion(task){
     el("div","ctl-choice",ctlRetry(task),ctlButton(tr("Передать облачному агенту"),()=>ctlSend("controller_act",{id:task.id,do:"cloud"},"Не передано"))));
   // A command that failed has nothing to be told: it is only run again.
   if(task.prepare||["checks","show","commit","ship"].includes(task.stage))return el("div","ctl-question",...locals,el("p","ctl-tail",task.question||""),ctlRetry(task));
-  return el("div","ctl-question",...locals,el("p","",task.question||""),...ctlAnswerBox(task,tr("Ваш ответ"),"ctl-btn pri"));
+  return el("div","ctl-question",...locals,el("p","",task.question||""),ctlAnswerBox(task,tr("Ваш ответ")));
 }
 async function ctlStop(task){
   if(task.state!=="queued"&&task.stage!=="place"&&!await confirmAction(tr("Отменить задачу?"),{text:tr("Агент остановится. Сделанное останется в отдельной рабочей копии."),confirm:tr("Отменить задачу"),danger:true}))return;
