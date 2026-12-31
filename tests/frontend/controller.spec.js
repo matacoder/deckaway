@@ -1049,6 +1049,77 @@ test('an addition or a new task is one tap, and a finished task takes no additio
   await expect.poll(() => lastAct(app)).toEqual({ id: 6, do: 'new' });
 });
 
+const limited = (id, title, quiet, extra = {}) => task(id, title, 'asks', { stage: 'build', choice: 'limit', asked: 1, question: 'Лимит кончился у Claude и Codex, поэтому этот шаг сейчас взять некому.',
+  limit: { quiet, agents: ['claude', 'codex'], tried: [], at: null }, runs: [run(1, 'architecture', 'ok', 'claude', 'План готов')], ...extra });
+for (const width of [390, 1280]) test(`a task out of limits is started now or told to wait (${width}) @smoke`, async ({ app, page }) => {
+  const one = several(limited(5, 'Напоминание о брони', false));
+  app.controllers = [one];
+  await app.open({ width, height: 844 });
+  await page.evaluate(() => openController('1'));
+  const card = page.locator('.ctl-card'), buttons = card.locator('.ctl-pair button');
+  await expect(card).toHaveClass(/asks/);
+  await expect(card).toContainText('Когда лимит вернётся, задача продолжится сама.');
+  await expect(buttons).toHaveText(['Сделать сейчас', 'Ждать лимитов']);
+  await expect(card.locator('textarea')).toHaveCount(0);
+  const [reason, first, stages] = await Promise.all([card.locator('.ctl-limit'), buttons.first(), card.locator('.ctl-steps')].map(part => part.boundingBox()));
+  expect(reason.y + reason.height).toBeLessThanOrEqual(first.y);
+  expect(first.y + first.height).toBeLessThanOrEqual(stages.y);
+  for (const button of await buttons.all()) expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(width < 761 ? 44 : 40);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  // Words that do not fit beside each other put the second button under the first, never a second line into a button.
+  const tall = (await buttons.first().boundingBox()).height;
+  const say = words => buttons.evaluateAll((all, texts) => all.forEach((button, i) => { button.textContent = texts[i]; }), words);
+  await say(['Attendre les limites encore', 'Attendre les limites encore']);
+  const [upper, lower] = [await buttons.first().boundingBox(), await buttons.nth(1).boundingBox()];
+  expect([upper.height, lower.height]).toEqual([tall, tall]);
+  if (width < 761) expect(lower.y).toBeGreaterThanOrEqual(upper.y + upper.height);
+  else expect(lower.y).toBe(upper.y);
+  await say(['Сделать сейчас', 'Ждать лимитов']);
+  await buttons.nth(1).click();
+  await expect.poll(() => lastAct(app)).toEqual({ id: 5, do: 'wait' });
+  one.tasks[0].limit.quiet = true;
+  await page.evaluate(() => loadController());
+  await expect(card).not.toHaveClass(/asks/);
+  await expect(card).toContainText('Ждёт лимитов, продолжится сама');
+  await expect(card).toContainText('Когда вернётся, пока неизвестно.');
+  await expect(card.locator('.ctl-step.limit')).toHaveCount(1);
+  await expect(buttons).toHaveText(['Сделать сейчас']);
+  await buttons.click();
+  await expect.poll(() => lastAct(app)).toEqual({ id: 5, do: 'now' });
+});
+
+test('a project that only waits for limits has a grey dot, a free one a green dot', async ({ app, page }) => {
+  await app.open({ width: 1280, height: 844 });
+  await page.route('**/api/controllers', route => route.fulfill({ json: { projects: [
+    { id: 1, name: 'Клуб', counts: { limits: 1 }, now: { title: 'Напоминание', stage: 'build', question: '' } }, { id: 2, name: 'Склад', counts: {} }] } }));
+  await page.evaluate(() => loadControllers());
+  const row = name => page.locator('.ctl-row', { hasText: name });
+  const colour = token => page.evaluate(name => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.color = `var(${name})`;
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  }, token);
+  await expect(row('Клуб')).toContainText('ждёт лимитов');
+  await expect(row('Клуб').locator('.dot')).toHaveCSS('background-color', await colour('--dim'));
+  await expect(row('Склад').locator('.dot')).toHaveCSS('background-color', await colour('--ok'));
+});
+
+test('a failed start says who was tried, and a step without agents has one button and no field', async ({ app, page }) => {
+  const tried = 'Сейчас пробовали Claude и Codex: лимит ещё не вернулся.';
+  app.controllers = [several(limited(5, 'Пробовали', true, { question: tried, limit: { quiet: true, agents: ['claude', 'codex'], tried: ['claude', 'codex'], at: null } }),
+    limited(6, 'Некому', false, { choice: 'again', limit: null, question: 'На этом компьютере нет агента' }))];
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  await expect(page.locator('.ctl-card', { hasText: 'Пробовали' })).toContainText(tried);
+  const again = page.locator('.ctl-card', { hasText: 'Некому' });
+  await expect(again.locator('.ctl-question button')).toHaveText(['Попробовать ещё раз']);
+  await expect(again.locator('textarea')).toHaveCount(0);
+  await again.locator('.ctl-question button').click();
+  await expect.poll(() => lastAct(app)).toEqual({ id: 6, do: 'answer', text: 'Попробовать ещё раз' });
+});
+
 test('the repository stands on the card, in the queue and in the history, and an addition can be taken out', async ({ app, page }) => {
   const added = (n, text, split) => ({ n, text, files: [], at: at - 60, ...(split ? { split } : {}) });
   app.controllers = [several(task(8, 'Ждёт места', 'queued', { stage: 'place' }), task(7, 'Ждёт очереди', 'queued', { repo: 2 }),

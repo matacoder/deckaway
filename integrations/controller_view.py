@@ -2,7 +2,7 @@
 from pathlib import Path
 
 from . import controller_agents as agents
-from .controller_rules import branch, card_number, pictures_of, takes
+from .controller_rules import branch, card_number, pictures_of, quiet, takes
 
 
 class View:
@@ -10,10 +10,15 @@ class View:
         counts = {}
         for row in self.store.rows("SELECT project, state, COUNT(*) AS n FROM tasks WHERE stage<>'merged' GROUP BY project, state"):
             counts.setdefault(row['project'], {})[row['state']] = row['n']
-        # What a list or the board says about a project: the task that waits for the owner, else the one worked on.
-        now = {}
-        for row in self.store.rows("SELECT project, title, stage, state, data FROM tasks WHERE state IN ('asks', 'running') ORDER BY state DESC, id DESC"):
-            now[row['project']] = {'title': row['title'], 'stage': row['stage'], 'question': row['data'].get('question') or '' if row['state'] == 'asks' else ''}
+        # What a list or the board says about a project: the task that waits for the owner, else the one worked on, else
+        # one that was told to wait for the limits; such tasks are counted apart (`limits`), they ask nothing.
+        now, rows = {}, self.store.rows("SELECT project, title, stage, state, data FROM tasks WHERE state IN ('asks', 'running') ORDER BY id DESC")
+        for row in sorted(rows, key=lambda row: 0 if quiet(row) else 1 if row['state'] == 'running' else 2):
+            asks = row['state'] == 'asks' and not quiet(row)
+            now[row['project']] = {'title': row['title'], 'stage': row['stage'], 'question': row['data'].get('question') or '' if asks else ''}
+            if quiet(row):
+                count = counts.setdefault(row['project'], {})
+                count.update(asks=max(0, count.get('asks', 0) - 1), limits=count.get('limits', 0) + 1)
         return {'projects': [{'id': p['id'], 'name': p['name'], 'counts': counts.get(p['id'], {}), 'now': now.get(p['id'])} for p in self.store.rows('SELECT * FROM projects ORDER BY name')]}
 
     def payload(self, identity):
@@ -34,6 +39,7 @@ class View:
             task['held'] = placed and task['state'] == 'queued' and task['repo'] in unready
             task['added'] = [{**one, 'files': [file['name'] for file in one['files']]} for one in data.get('added', [])]  # Never where they lie.
             task['like'] = self.earlier(data) if data.get('choice') == 'merge' else None
+            task['limit'], task['asked'] = self.limit_shown(data, usage), data.get('asked', 0)
             # Being redone: the earlier result is no result. It stands last, so the numbers `shot` takes stay right.
             pictures = [(kind, path) for kind, path in pictures_of(data) if kind != 'after' or not data.get('redo')]
             task.update({name: data.get(name) for name in ('size', 'ui', 'stand', 'shipped', 'round', 'question', 'choice', 'candidates', 'size_of_change')}, number=data.get('number') or card_number(data), branch=branch(task['id']) if data.get('base') and not data.get('prepare') else '',

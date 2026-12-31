@@ -15,7 +15,7 @@ from .controller_rules import branch, takes
 
 # What belongs to the work done in one repository: a task sent to another begins without it.
 LEFT_BEHIND = ('tree', 'base', 'stand', 'run', 'reports', 'author', 'size', 'ui', 'pages', 'shots', 'notes', 'round', 'plans', 'again', 'redo', 'reviewed',
-               'size_of_change', 'card', 'refits', 'tried', 'fails', 'question', 'choice', 'candidates', 'like', 'worded',
+               'size_of_change', 'card', 'refits', 'tried', 'fails', 'spent', 'limit', 'question', 'choice', 'candidates', 'like', 'worded',
                'fresh', 'aside', 'kept_notes', 'earlier_plan', 'removed')
 GONE = 'Состояние задачи уже изменилось'
 

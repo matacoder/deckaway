@@ -240,7 +240,15 @@ const test = base.extend({
           app.streamRequests.push(url.searchParams.get('name'));
           if (app.screenStream === null) return json({ error: 'session not found' }, 404);
           return route.fulfill({ contentType: 'text/event-stream', body: app.screenStream });
-        case '/api/controllers': return json({ projects: app.controllers.map(c => ({ id: c.id, name: c.name, now: (t => t ? { title: t.title, stage: t.stage, question: t.question } : null)(c.tasks.find(t => t.state === 'asks') || c.tasks.find(t => t.state === 'running')), counts: c.tasks.reduce((n, t) => ({ ...n, [t.state]: (n[t.state] || 0) + 1 }), {}) })) });
+        case '/api/controllers': {
+          // A task told to wait for the limits is counted apart and asks nothing.
+          const state = t => t.state === 'asks' && t.limit?.quiet ? 'limits' : t.state;
+          return json({ projects: app.controllers.map(c => {
+            const shown = ['asks', 'running', 'limits'].map(kind => c.tasks.find(t => state(t) === kind)).find(Boolean);
+            return { id: c.id, name: c.name, now: shown ? { title: shown.title, stage: shown.stage, question: state(shown) === 'limits' ? '' : shown.question } : null,
+              counts: c.tasks.reduce((n, t) => ({ ...n, [state(t)]: (n[state(t)] || 0) + 1 }), {}) };
+          }) });
+        }
         case '/api/controller': return json(app.controllers.find(c => String(c.id) === url.searchParams.get('id')) || { error: 'Запись не найдена' }, app.controllers.length ? 200 : 400);
         case '/api/github/repos': return json({ repos: [{ full_name: 'me/site', private: true, pushed_at: '2026-12-01T00:00:00Z', description: 'Site' }] });
         case '/api/controller_repos': return json({ repos: app.controllerRepos });

@@ -1,9 +1,48 @@
-const {ctlModel,ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit,ctlLocals,ctlJudged}=require('../../frontend/controller.js');
+const {ctlModel,ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit,ctlLocals,ctlJudged,ctlQuiet}=require('../../frontend/controller.js');
 const {ctlChoices,ctlWanted,ctlPickState,ctlCounted}=require('../../frontend/controller-new.js');
 const {ctlPlace,ctlNameParts,ctlRest}=require('../../frontend/controller-compose.js');
 const {ctlPlaceOrder,ctlPlaceName}=require('../../frontend/controller-place.js');
+const {ctlReturns}=require('../../frontend/controller-limit.js');
 const run=(stage,state,round=1)=>({stage,state,round,agent:'claude',report:{}});
 const states=task=>Object.fromEntries(ctlSteps(task).map(step=>[step.stage,step.state]));
+// Which of `keys` a language lacks, leaves in English or gives with other places for values.
+const untranslated=keys=>{
+  const fs=require('fs'),path=require('path'),dir=path.join(__dirname,'../../locales');
+  const read=name=>JSON.parse(fs.readFileSync(path.join(dir,name),'utf8')).messages;
+  const english=read('en.json'),left=[],marks=text=>(text.match(/\{\d\}/g)||[]).sort().join();
+  for(const name of fs.readdirSync(dir).filter(name=>name.endsWith('.json')&&name!=='en.json')){
+    const own=read(name);
+    for(const key of keys)if(!own[key]||own[key]===english[key]||marks(own[key])!==marks(key))left.push(`${name}: ${key}`);
+  }
+  return left;
+};
+
+describe('a task out of limits',()=>{
+  const limited=(id,quiet)=>({id,state:'asks',stage:'build',choice:'limit',limit:{quiet,agents:['claude'],tried:[],at:null},runs:[]});
+  test('waits quietly only on the owner\'s word',()=>{
+    expect([limited(1,true),limited(1,false),{state:'asks',choice:''},{state:'asks',choice:'limit'},{...limited(1,true),state:'running'}].map(ctlQuiet)).toEqual([true,false,false,false,false]);
+  });
+  test('has its phase waiting, not asking, once told to wait',()=>{
+    const build=task=>ctlPhases(task).find(phase=>phase.phase==='build').state;
+    expect([build(limited(1,false)),build(limited(1,true))]).toEqual(['asks','limit']);
+  });
+  test('stands after questions and running work once told to wait',()=>{
+    expect(ctlSplit([limited(1,true),{id:2,state:'running'},limited(3,false)]).now.map(task=>task.id)).toEqual([3,2,1]);
+  });
+  test('names the hour today, the day as well later, and nothing that is unknown or over',()=>{
+    const at=Date.parse('2026-12-01T10:00:00')/1000,later=ctlReturns(at+2*86400,at,'en-GB');
+    expect(ctlReturns(at+3600,at,'en-GB')).toEqual({when:'11:00',today:true});
+    expect(later.today).toBe(false);expect(later.when).toMatch(/3 Dec.*10:00/);
+    for(const passed of [null,at,at-60])expect(ctlReturns(passed,at,'en-GB').when).toBe('');
+  });
+  test('is told in every language of the panel, not in English',()=>{
+    expect(untranslated(['Сделать сейчас','Ждать лимитов','ждёт лимитов','Ждёт лимитов, продолжится сама','Когда лимит вернётся, задача продолжится сама.','Она ждёт лимитов и продолжится сама.',
+      'Лимит кончился у {0}, поэтому этот шаг сейчас взять некому.','Лимит кончился у {0}.','Сейчас пробовали {0}: лимит ещё не вернулся.',
+      'На этом компьютере нет агента, который может взять этот шаг: {0} не установлены или не могут здесь работать.','{0} и {1}','Лимиты вернулись, продолжаю: {0}',
+      'Пробую ещё раз, хотя агент недавно отказал: {0}','Примерно в {0}.','Примерно {0}.','Вернётся примерно в {0}.','Вернётся примерно {0}.','Когда вернётся, пока неизвестно.',
+      'Проект на паузе: задача продолжится после её снятия.'])).toEqual([]);
+  });
+});
 
 describe('where a task is done',()=>{
   const repos=[{id:1,name:'site',deck:''},{id:2,name:'app',deck:''},{id:3,name:'far',deck:'d1'},{id:4,name:'bot',deck:''}];
@@ -21,18 +60,11 @@ describe('where a task is done',()=>{
     expect(ctlPhases({state:'asks',stage:'place',runs:[run('place','ok')]})[0]).toMatchObject({phase:'plan',state:'asks'});
   });
   test('is asked and told in every language of the panel, not in English',()=>{
-    const fs=require('fs'),path=require('path'),dir=path.join(__dirname,'../../locales');
-    const read=name=>JSON.parse(fs.readFileSync(path.join(dir,name),'utf8')).messages;
     const keys=['Не понял, в каком репозитории делать эту задачу. Куда её направить?','Это в {0}, а он на другом компьютере: там я пока не работаю. Где делать задачу?','Похоже, эта задача не для репозитория {0}. Куда её направить?',
       'Перенёс в {0}: {1}','Это дополнение к задаче «{0}» или новая задача?','Выберите репозиторий этого проекта на этом компьютере','Не получилось убрать рабочую копию',
       'Задача уже закончена, дополнить её нельзя','Выбор репозитория','выбирает репозиторий','репозиторий ещё не выбран','Без описания','Или ответьте словами','Дополнить задачу','Новая задача',
       'вынесено в отдельную задачу','Сделать отдельной задачей','Что здесь находится','По этому описанию контроллер решает, куда направить задачу.'];
-    const english=read('en.json'),left=[],marks=text=>(text.match(/\{\d\}/g)||[]).sort().join();
-    for(const name of fs.readdirSync(dir).filter(name=>name.endsWith('.json')&&name!=='en.json')){
-      const own=read(name);
-      for(const key of keys)if(!own[key]||own[key]===english[key]||marks(own[key])!==marks(key))left.push(`${name}: ${key}`);
-    }
-    expect(left).toEqual([]);
+    expect(untranslated(keys)).toEqual([]);
   });
 });
 

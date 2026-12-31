@@ -8,7 +8,8 @@ import hashlib
 from pathlib import Path
 import threading
 
-from .controller_rules import clean
+from .controller_limits import GOES_ON
+from .controller_rules import clean, quiet
 from .controller_shots import PNG
 
 RETRIED = ('checks', 'show', 'commit', 'ship')  # A failed command: the page offers only to run it again.
@@ -19,6 +20,10 @@ CLOSED = 'Этот вопрос уже закрыт, ответ не перед�
 
 def accepts(task):
     """(buttons, whether the owner's own words are taken), as `ctlQuestion` on the page has it."""
+    if task['data'].get('choice') == 'limit':
+        return ['now', 'wait'], False
+    if task['data'].get('choice') == 'again':
+        return ['again'], False
     if task['data'].get('choice') == 'local':
         return ['again', 'cloud'], False
     if task['data'].get('choice') == 'merge':
@@ -45,23 +50,28 @@ class Outbox:
         self.store.report(task['project'], task['id'], text, can_stop, kept)
         self.notice(task, text)
 
-    def alert(self, task, text):
-        """A question: Telegram reads it from the task itself."""
+    def alert(self, task, text, known=False):
+        """A question: Telegram reads it from the task itself. `known`: no notification, the owner has had one."""
         self.store.say(task['project'], 'event', text, task['id'])
-        self.notice(task, text)
+        if not known:
+            self.notice(task, text)
+
+    def explained(self, question, choice):
+        """Where there is no card to say it: a task out of limits needs no answer to go on."""
+        return f'{question}\n{self.tr(GOES_ON)}' if choice == 'limit' else question
 
     def notice(self, task, text):
         threading.Thread(target=self.notify, args=(text, task['id']), daemon=True).start()
 
     def questions(self):
-        """Every open question; its name is never given to another one."""
+        """Every open question; its name is never given to another one. A task told to wait for the limits asks nothing."""
         mark, names = self.store.mark(), {project['id']: project['name'] for project in self.store.rows('SELECT id, name FROM projects')}
         found = []
         for task in self.store.rows("SELECT * FROM tasks WHERE state='asks' ORDER BY id"):
-            if question := task['data'].get('question'):
+            if (question := task['data'].get('question')) and not quiet(task):
                 actions, free = accepts(task)
                 found.append({'name': f"{mark}.{task['id']}.{task['data'].get('asked', 0)}", 'project': names[task['project']], 'project_id': task['project'],
-                              'task': task['title'], 'task_id': task['id'], 'text': question, 'actions': actions, 'free': free})
+                              'task': task['title'], 'task_id': task['id'], 'text': self.explained(question, task['data'].get('choice')), 'actions': actions, 'free': free})
         # Of a conversation only the last question, until the owner writes there; what they wrote while it was being made counts too.
         for row in self.store.rows("""SELECT * FROM messages AS q WHERE asks<>'' AND id=(SELECT MAX(id) FROM messages WHERE project=q.project AND asks<>'')
                 AND NOT EXISTS (SELECT 1 FROM messages WHERE project=q.project AND who='owner' AND task IS NULL AND id>CAST(q.asks AS INTEGER)) ORDER BY id"""):
@@ -107,4 +117,4 @@ class Outbox:
             text = clean(d.get('text'), 4000, 'Ответ') if what == 'text' else self.tr('Попробовать ещё раз')
             if found['task_id'] is None:
                 return self.say({'project': found['project_id'], 'text': text})
-            return self.act({'id': found['task_id'], 'do': what} if what in ('cloud', 'merge', 'new') else {'id': found['task_id'], 'do': 'answer', 'text': text})
+            return self.act({'id': found['task_id'], 'do': what} if what in ('cloud', 'merge', 'new', 'now', 'wait') else {'id': found['task_id'], 'do': 'answer', 'text': text})

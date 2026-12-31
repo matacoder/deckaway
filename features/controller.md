@@ -178,6 +178,16 @@ Which repository (3.9.0, `controller_routing.py`):
 - Every new task passes `place` in a project with several repositories, also one made of an addition that came too late.
 - Before a return to an earlier version: end or cancel tasks at `place`; that version does not know the stage.
 
+Waiting for limits (3.10.0, `controller_limits.py`):
+- A task no fit agent can take stays in the state `asks` with `choice: 'limit'`, so an earlier version still shows it as a
+  question. It goes on by itself in either case; "wait" only makes it quiet, and that lasts until any other question.
+- The oldest waiting task goes first, one at a look, before the queue and whatever the hour and the pace: its work has begun.
+- The limits are read before the engine's lock and only while a task waits for them. A window whose reset has passed counts
+  as free: the next refusal corrects it at the cost of one try.
+- An agent that refuses while its limit looks free is tried after 15, 30, then every 60 minutes, without a notification.
+- "Now" tries every fit agent once, on a pause too. It is the owner's word, so it may go beyond two tasks at once.
+- No fit agent on the computer is another trouble (`choice: 'again'`): no limit will return there, so nothing is promised.
+
 Learned from the first live run: Codex cannot work in a tree where Linux forbids its sandbox (Ubuntu 24.04 without
 an AppArmor permission), so it is left out there and the page says so; an agent without a browser takes no screenshots,
 and the design review then judges by code only.

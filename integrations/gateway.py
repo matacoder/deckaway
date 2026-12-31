@@ -158,7 +158,7 @@ class Gateway:
             # Taken apart here: one malformed answer must not stop the messages of every computer.
             return {'mark': str(data['mark']), 'after': int(data['after']),
                     'questions': [{'name': str(q['name']), 'project': str(q['project']), 'task': str(q['task']), 'text': str(q['text']), 'free': q['free'] is True,
-                                   'actions': [action for action in q['actions'] if action in ('again', 'cloud', 'merge', 'new')]} for q in data['questions']],
+                                   'actions': [action for action in q['actions'] if action in ('again', 'cloud', 'merge', 'new', 'now', 'wait')]} for q in data['questions']],
                     'news': [{'id': int(n['id']), 'project': str(n['project']), 'task_id': int(n['task_id']), 'text': str(n['text']), 'can_stop': n['can_stop'] is True,
                               'pictures': int(n['pictures'])} for n in data['news']]}
         asked = [(deck, data) for deck, data, error in each(self.connected(), fetch) if not error]

@@ -477,6 +477,10 @@ closed meanwhile, or its computer is off, the bot says so. News of tasks (queued
 come with their pictures, and "Wait, don't take it" under them cancels the task. Connected computers need DeckAway 3.8
 or later; the Telegram card names those that must be updated first.
 
+When every agent fit for the next step of a task is out of its limit, the task goes on by itself once a limit returns.
+Its card and the bot's message have two buttons: **Do it now** tries the agents at once, whatever their limits say, and
+**Wait for limits** takes the question away; the card then shows when the limit is expected back.
+
 The bot also says when an agent finishes working (the same event as the "finished" notification). With
 notifications on a device as well, each event is told once: Telegram gets the questions and the finished work
 that waits for your answer or approval, a notification the rest. Without subscribed devices, or when no

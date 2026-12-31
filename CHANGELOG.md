@@ -7,6 +7,14 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 - **The answer to a project's question has one field and one send button.** The arrow stands in the row of the field, like everywhere else in the panel, instead of a separate "Answer" button under it. On a computer Enter sends the answer and Shift+Enter starts a new line.
 - On a phone the field of the conversation leaves the "Work" tab while a question waits for your answer, so two fields no longer stand on top of each other. It is on the "Conversation" tab all the time, and returns once the question is closed. A file pasted or dropped there goes to the answer.
 - When an answer could not be sent, the cursor stays in the field together with the text and files.
+## 3.10.0
+
+- **A task that ran out of limits goes on by itself.** When every agent fit for the next step is out of its limit, the task waits and continues from that same step once one of them is free again, also after a restart of the panel. Tasks an earlier version left with "Try again?" for this reason begin to wait too.
+- **Two buttons instead of an answer field**, right under the explanation and in Telegram: "Do it now" really starts an agent, whatever its limit says and also on a pause, and if it is refused, the card names who was tried. "Wait for limits" calms the card down: it says when the limit is expected back, is no longer counted among the questions, and its message leaves Telegram.
+- An agent that refuses although its limit looks free is tried again after 15 minutes, then 30, then every hour. No more than two tasks of a project go on by themselves at once, and none during a pause.
+- When no agent on the computer can do the step at all, the card says which ones are missing and has one button, "Try again".
+- A limit whose reset time has passed holds no agent any more, and words about limits in a project's own files are not taken for a used up limit.
+- Slow reading of the limits no longer holds up the buttons of a task or answers from Telegram.
 
 ## 3.9.0
 

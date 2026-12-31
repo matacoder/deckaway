@@ -19,6 +19,11 @@ def takes(task):
     return task['state'] in OPEN and not task['data'].get('prepare') and not task['data'].get('like') and task['stage'] not in ('commit', 'ship')
 
 
+def quiet(task):
+    """Does the task wait for the agents' limits by the owner's own choice? Then it asks nothing of the owner."""
+    return task['state'] == 'asks' and task['data'].get('choice') == 'limit' and bool(task['data']['limit'].get('quiet'))
+
+
 def following(stage, data):
     """The next stage of a task that goes on: what is not needed for it is left out."""
     plan = ['card', 'journey', 'architecture', *([] if data.get('size') == 'S' else ['arch_review']), *(['samples', 'before'] if data.get('ui') and data.get('stand') else []), *(['mockup'] if data.get('ui') else []),

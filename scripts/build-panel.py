@@ -46,6 +46,7 @@ SCRIPTS = (
     "controller-new.js",
     "controller-compose.js",
     "controller-place.js",
+    "controller-limit.js",
     "hub.js",
     "hub-cards.js",
     "hub-models.js",

@@ -15,6 +15,7 @@ from .limits_plan import pace, verdict
 
 FOLDERS = ('~/.local/bin', '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin')
 PROGRAMS = {'claude': 'claude', 'codex': 'codex', 'antigravity': 'agy'}
+TITLES = {'claude': 'Claude', 'codex': 'Codex', 'antigravity': 'Antigravity'}
 SPEAKS = {'local': 'claude'}  # A local model works through Claude Code: the same command and the same events.
 # Antigravity only reads: without a window it cannot ask for a command's permission and gives up at the first one.
 FIT = {
@@ -70,18 +71,31 @@ def workers():
     return [agent for agent in PROGRAMS if program(agent) and (agent != 'codex' or sandboxed())]
 
 
+def windows(usage, agent, now):
+    """The agent's limits with their pace. Antigravity's Gemini and "Claude and GPT" groups are separate accounts of use;
+    only the Gemini one counts here. A window whose reset has passed says nothing any more: it was read before that."""
+    known = (usage or {}).get(agent) or {}
+    found = [*(known.get('windows') or []), *(known.get('short') or [])]
+    if agent == 'antigravity':
+        found = [w for w in found if 'Gemini' in str(w.get('label'))]
+    paced = [w for w in (pace(window, now) for window in found) if w]
+    return [w for w in paced if w['resets_at'] is None or w['resets_at'] > now]
+
+
 def standing(usage, now):
-    """{agent: state} from the panel's limits. Antigravity's Gemini and "Claude and GPT" groups are separate
-    accounts of use; only the Gemini one counts here."""
-    states = {}
-    for agent in PROGRAMS:
-        known = (usage or {}).get(agent) or {}
-        windows = [*(known.get('windows') or []), *(known.get('short') or [])]
-        if agent == 'antigravity':
-            windows = [w for w in windows if 'Gemini' in str(w.get('label'))]
-        paced = [w for w in (pace(window, now) for window in windows) if w]
-        states[agent] = verdict(paced) if paced else 'unknown'
-    return states
+    """{agent: state} from the panel's limits."""
+    paced = {agent: windows(usage, agent, now) for agent in PROGRAMS}
+    return {agent: verdict(known) if known else 'unknown' for agent, known in paced.items()}
+
+
+def returns(usage, names, now):
+    """When the first of these agents is expected to work again, None when no reset is known."""
+    times = []
+    for agent in names:
+        spent = [w['resets_at'] for w in windows(usage, agent, now) if verdict([w]) == 'blocked']
+        if spent and None not in spent:
+            times.append(max(spent))
+    return min(times, default=None)
 
 
 def pick(stage, states, available, avoid=(), tried=()):
@@ -156,11 +170,21 @@ class Spent(RuntimeError):
 
 
 def spent(output, errors):
-    """Does a run without an answer say that its limit is used up? Claude Code names its commands and the state of its
-    limit in every run, also while there is plenty: such lines count only when the limit refuses."""
+    """Does a run without an answer say that its limit is used up? Only the program's own word counts: files the agent
+    read, output of its commands and its prose may speak of limits too. Claude Code names its commands and the state of
+    its limit in every run, also while there is plenty: such lines count only when the limit refuses."""
     def heard(line):
         event = next(events(line), {})
-        return event.get('type') not in ('system', 'rate_limit_event') or (event.get('rate_limit_info') or {}).get('status') == 'rejected'
+        kind, item, result = event.get('type'), event.get('item'), event.get('result')
+        if kind == 'rate_limit_event':
+            return (event.get('rate_limit_info') or {}).get('status') == 'rejected'
+        if kind in ('system', 'assistant', 'user', 'stream_event') or event.get('event') == 'step_update':
+            return False
+        if kind == 'result':
+            return event.get('is_error') is not False
+        if isinstance(item, dict):
+            return item.get('type') == 'error'
+        return not (isinstance(result, dict) and result.get('response'))
     return bool(LIMIT.search(errors[-4000:] + '\n' + '\n'.join(line for line in output.splitlines() if heard(line))[-4000:]))
 
 

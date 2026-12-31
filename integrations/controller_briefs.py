@@ -210,11 +210,17 @@ def listed(task, repos):
         waits = f", not released: its work waits in the branch {branch(task['id'])}" if state == 'done' and not data.get('prepare') else ''
         return f"- #{task['id']} [{state}{', released' if data.get('shipped') else waits}] {task['title']}"
     place = 'repository not chosen yet' if task['stage'] == 'place' else f"repository {repos.get(task['repo'], '?')}"
-    where = f"{state}, {task['stage']}, {place}, {'takes additions' if takes(task) else 'closed to additions'}"
+    limited = state == 'asks' and data.get('choice') == 'limit'
+    where = f"{'waits for limits' if limited else state}, {task['stage']}, {place}, {'takes additions' if takes(task) else 'closed to additions'}"
     lines = [f"- #{task['id']} [{where}] {task['title']}", *([f"  asked for: {told(task['body'])}"] if task['body'] else []),
              *(f"  addition {one['n']}: {told(one['text'])}{attached(one)}" for one in data.get('added', []))]
-    if state == 'asks':
-        how = 'press of one of the two buttons in its card, which no "answers" can replace' if data.get('choice') not in ('', None, 'place') else 'answer to'
+    if limited:
+        lines.append('  waits until the used up limits of the agents return, not for an answer of the owner, and then goes on by itself; '
+                     'only the button in its card starts it at once')
+    elif state == 'asks':
+        choice = data.get('choice')
+        button = 'the one button' if choice == 'again' else 'one of the two buttons'
+        how = f'press of {button} in its card, which no "answers" can replace' if choice not in ('', None, 'place') else 'answer to'
         lines.append(f"  waits for the owner's {how}: {told(data.get('question', ''))}")
     return '\n'.join(lines)
 

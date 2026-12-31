@@ -16,6 +16,7 @@ from . import controller_agents as agents, controller_briefs as briefs, controll
 from .controller_additions import Additions
 from .controller_files import Files, folders, worded
 from .controller_judge import Judge, named
+from .controller_limits import Limits
 from .controller_outbox import Outbox
 from .controller_prepare import STEPS, Prepare
 from .controller_routing import Routing
@@ -35,7 +36,7 @@ REFITS = 3
 CROWDED = 60  # Seconds before a busy pool of trees is looked at again.
 
 
-class Controller(View, Prepare, Files, Judge, Additions, Routing, Outbox):
+class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Outbox):
     def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time, local=lambda: None, models=list):
         self.store, self.runs = Store(Path(directory) / 'controllers.sqlite3', clock), Runs(Path(directory) / 'controller', tmux)
         self.usage, self.language, self.tr, self.clock = usage, language, tr, clock
@@ -59,14 +60,25 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Outbox):
             time.sleep(EVERY)
 
     def tick(self):
-        with self.lock:
-            for project in self.store.rows('SELECT * FROM projects'):
-                running = self.store.rows("SELECT * FROM tasks WHERE project=? AND state='running'", project['id'])
-                for task in running:
-                    self.guard(task, self.follow, project, task)
-                task = self.due(project) if len(running) < AT_ONCE else None
-                if task and (not running or task['data'].get('force')):
-                    self.guard(task, self.begin, project, task)
+        self.usage_read = self.look()  # Before the lock: it may be slow.
+        try:
+            with self.lock:
+                self.renew()
+                for project in self.store.rows('SELECT * FROM projects'):
+                    self.advance(project)
+        finally:
+            self.usage_read = None
+
+    def advance(self, project):
+        running = self.store.rows("SELECT * FROM tasks WHERE project=? AND state='running'", project['id'])
+        for task in running:
+            self.guard(task, self.follow, project, task)
+        if len(running) < AT_ONCE and (task := self.returned(project)):  # Before those in the queue, whatever the hour and the pace.
+            running.append(task)
+            self.guard(task, self.follow, project, task)
+        task = self.due(project) if len(running) < AT_ONCE else None
+        if task and (not running or task['data'].get('force')):
+            self.guard(task, self.begin, project, task)
 
     def guard(self, task, step, *arguments):
         try:
@@ -135,7 +147,7 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Outbox):
                 return self.nothing_lent(task)
             agent = 'local' if lent else self.choose(stage, data)
             if agent is None:
-                return self.ask(task, self.tr('Ни один агент сейчас не может взять этот шаг: лимиты исчерпаны или агенты не отвечают. Попробовать ещё раз?'))
+                return self.nobody(task)
             chosen, pictures = lent['model'] if lent else agents.model(agent, stage), self.runs.shots(task['id'], 'x').parent
             seen = [*([str(pictures)] if stage in SEEING and pictures.is_dir() else []), *folders(self.paths(data))]
             tree, seen, words = self.scout(project, task) if stage == 'place' else (tree, seen, self.brief(stage, task, repo, settings))
@@ -154,11 +166,6 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Outbox):
             self.store.add('runs', task=task['id'], stage=task['stage'], round=task['data'].get('round', 1), agent='code', model='', state='skipped',
                            started=self.clock(), finished=self.clock(), report={'summary': self.tr(why)})
         return self.enter(project, task, following(task['stage'], task['data']))
-
-    def choose(self, stage, data):
-        author = data.get('author', {}).get('architecture' if stage == 'arch_review' else 'build')
-        return agents.pick(stage, agents.standing(self.usage(), self.clock()), agents.workers(),
-                           avoid=(author,) if stage == 'arch_review' or stage in REVIEWS else (), tried=data.get('tried', ()))
 
     def brief(self, stage, task, repo, settings):
         data = task['data']
@@ -213,7 +220,7 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Outbox):
             return self.failed(project, task, run, code, output, 'Агент не подготовил файл')
         state = 'changes' if report.get('verdict') == 'changes' else 'ok'
         self.store.update('runs', run['id'], state=state, finished=self.clock(), report=report, local={**run['local'], 'end': 'done'} if run['agent'] == 'local' else {})
-        data = {**task['data'], 'run': None, 'tried': [], 'fails': 0}
+        data = {name: value for name, value in task['data'].items() if name not in ('spent', 'limit')} | {'run': None, 'tried': [], 'fails': 0}
         if stage not in COMMANDS:
             data['reports'] = {**data.get('reports', {}), stage: report}
             data['author'] = {**data.get('author', {}), stage: run['agent']}
@@ -254,16 +261,19 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Outbox):
 
     def failed(self, project, task, run, code, output, why='', tail=''):
         """No usable answer: another vendor takes the same stage."""
-        spent = agents.LIMIT.search(self.runs.text(run['id'], 'err')[-4000:] + output[-4000:])
+        by_agent = run['agent'] != 'code' and code is not None
+        spent = by_agent and agents.spent(output, self.runs.text(run['id'], 'err'))
         why = self.tr('Прервано' if code is None else 'Лимит исчерпан' if spent else why or 'Агент не дал ответа в нужном виде')
         self.store.update('runs', run['id'], state='failed', finished=self.clock(), report={'summary': why, 'notes': [tail] if tail else []})
         data = {**task['data'], 'run': None, 'fails': task['data'].get('fails', 0) + 1}
-        if code is not None:
+        if by_agent:
             data['tried'] = [*data.get('tried', []), run['agent']]
-            if set(agents.FIT.get(run['stage'], ())) & set(agents.workers()) <= set(data['tried']):
-                data['tried'] = []  # Nobody else can do it here: the same ones again, and a spent one is held by its limit.
+        if spent:
+            data['spent'] = [*data.get('spent', []), run['agent']]
         self.store.update('tasks', task['id'], data=data)
         if data['fails'] >= FAILS:
+            if self.by_limit({**task, 'data': data}):
+                return self.limited({**task, 'data': data})
             return self.ask({**task, 'data': data}, self.tr('Три попытки подряд не дали результата. Попробовать ещё раз?') + f' ({why})')
         return self.launch(project, {**task, 'data': data})
 
@@ -404,15 +414,18 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Outbox):
             print(f'Controller tracker: {type(error).__name__}', flush=True)
             self.store.say(task['project'], 'event', self.tr('Не получилось отметить результат в трекере проекта'), task['id'])
 
-    def ask(self, task, question, choice=''):
+    def ask(self, task, question, choice='', known=False):
         """`choice`: what the page offers to press. local: again or a cloud agent; place: the project's repositories, also
-        whenever the search for one stops; merge: the earlier task or a new one."""
+        whenever the search for one stops; merge: the earlier task or a new one; limit: now or wait (`Limits`); again: only that.
+        `known`: the owner has heard of it already, so only the conversation says it."""
         choice = choice or ('place' if task['stage'] == 'place' else '')
+        # Any other question ends the waiting for limits, also a quiet one: it must be seen.
+        data = {name: value for name, value in task['data'].items() if name != 'spent' and (name != 'limit' or choice == 'limit')}
         # `asked` numbers the questions of a task: an answer counts only for the very question it was given to.
         self.store.update('tasks', task['id'], stage=task['stage'],
-                          data={**task['data'], 'question': question, 'choice': choice, 'run': None, 'asked': task['data'].get('asked', 0) + 1})
+                          data={**data, 'question': question, 'choice': choice, 'run': None, 'asked': data.get('asked', 0) + 1})
         if self.store.move(task['id'], ('queued', 'running'), 'asks'):
-            self.alert(task, f"{task['title']}\n{question}")
+            self.alert(task, f"{task['title']}\n{self.explained(question, choice)}", known)
 
     # What the owner does.
     def save_project(self, d):
@@ -462,7 +475,7 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Outbox):
     def act(self, d):
         """stop: also in the middle of a run; go: now, whatever the hour and the pace; answer: to the task's question;
         mark: a local model's work as bad, or not; cloud: a cloud agent goes on instead of the local model;
-        place, merge, new, split: `Routing.route`."""
+        place, merge, new, split: `Routing.route`; now, wait: `Limits.press`."""
         with self.lock:
             task, what = self.store.one('tasks', d.get('id')), d.get('do')
             if what == 'stop' and task['stage'] == 'ship' and task['state'] == 'running':
@@ -481,6 +494,8 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Outbox):
                 self.to_cloud(task)
             elif what in ('place', 'merge', 'new', 'split'):
                 self.route(task, what, d)
+            elif what in ('now', 'wait'):
+                self.press(task, what)
             elif what == 'again':
                 self.prepare_again(task)
             elif what == 'go' and task['state'] == 'queued':

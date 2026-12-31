@@ -30,13 +30,15 @@ function ctlSteps(task){
     return {stage,agent:run?.agent||"",state};
   });
 }
+// Told by the owner to wait for the limits: it asks nothing, and a computer that says no limit has no such tasks.
+function ctlQuiet(task){return task.state==="asks"&&task.choice==="limit"&&Boolean(task.limit?.quiet)}
 // Five phases out of the stages: a phase is over when nothing of it is ahead, and is left out when it has no stages.
 function ctlPhases(task){
   const steps=ctlSteps(task),ended=task.state==="done"||task.state==="cancelled",current=ended?"":task.stage;
   if(task.prepare)return steps.map(({stage,state})=>({phase:stage,title:CTL_PREPARE[stage],state:stage===current?task.state==="asks"?"asks":"running":state==="ok"||task.state==="done"?"ok":"ahead",any:true}));
   return Object.entries(CTL_PHASES).map(([phase,[title,stages]])=>{
     const inside=steps.filter(step=>stages.includes(step.stage)),over=inside.every(step=>["ok","skipped","failed"].includes(step.state));
-    const state=task.state!=="queued"&&stages.includes(current)?task.state==="asks"?"asks":"running":inside.some(step=>step.state!=="ahead")&&over||phase==="ship"&&task.shipped?"ok":"ahead";
+    const state=task.state!=="queued"&&stages.includes(current)?ctlQuiet(task)?"limit":task.state==="asks"?"asks":"running":inside.some(step=>step.state!=="ahead")&&over||phase==="ship"&&task.shipped?"ok":"ahead";
     return {phase,title,state,any:inside.length>0};
   }).filter(phase=>phase.any);
 }
@@ -70,8 +72,10 @@ function ctlJudged(task){
   const done=task.runs.filter(run=>run.agent==="local"&&run.local?.end==="done"),marked=done.filter(run=>run.local.mark);
   return marked.length?marked:done.slice(-1);
 }
+// First what waits for the owner, then what is done, then what waits for the limits.
 function ctlSplit(tasks){
-  return {now:tasks.filter(t=>t.state==="running"||t.state==="asks").sort((a,b)=>(a.state==="asks"?0:1)-(b.state==="asks"?0:1)||a.id-b.id),
+  const rank=task=>ctlQuiet(task)?2:task.state==="asks"?0:1;
+  return {now:tasks.filter(t=>t.state==="running"||t.state==="asks").sort((a,b)=>rank(a)-rank(b)||a.id-b.id),
     queue:tasks.filter(t=>t.state==="queued").sort((a,b)=>a.id-b.id),past:tasks.filter(t=>CTL_ENDED[t.state])};
 }
 
@@ -130,11 +134,12 @@ async function ctlSend(action,body,failed){
 }
 
 /* ---------- sidebar: a computer's projects stand above its sessions ---------- */
-// `now` is the task that waits for the owner or is worked on; a computer on an earlier version sends counts only.
+// `now` is the task that waits for the owner, is worked on or, last, waits for the limits (`counts.limits`); a computer
+// on an earlier version sends counts only.
 function ctlNow(p){
   const n=p.counts,phase=p.now&&(CTL_PREPARE[p.now.stage]||Object.values(CTL_PHASES).find(([,stages])=>stages.includes(p.now.stage))?.[0]);
-  const state=n.asks?"asks":n.running?"busy":"idle";
-  const word=n.asks?tr("ждёт вас"):p.now?tr(phase||"работает"):n.running?tr("работает"):n.queued?tr("в очереди: {0}",[n.queued]):tr("свободен");
+  const state=n.asks?"asks":n.running?"busy":n.limits?"limits":"idle";
+  const word=n.asks?tr("ждёт вас"):state==="limits"?tr("ждёт лимитов"):p.now?tr(phase||"работает"):n.running?tr("работает"):n.queued?tr("в очереди: {0}",[n.queued]):tr("свободен");
   return {state,word,text:p.now?.title||(state==="idle"?tr("Контроллер"):"")};
 }
 function ctlRows(deck,q=""){
@@ -207,7 +212,7 @@ function renderController(){
   $("ctl_error").hidden=!ctl.error;$("ctl_error").textContent=ctl.error;
   if(!data)return;
   const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open],repos=data.repos.map(repo=>[repo.id,repo.name,repo.note]);
-  ctlDraw("ctl_now",[parts.now,repos,minute,opened,[...ctl.logs.keys()]],()=>parts.now.map(ctlCurrent));
+  ctlDraw("ctl_now",[parts.now,data.settings.paused,repos,minute,opened,[...ctl.logs.keys()]],()=>parts.now.map(ctlCurrent));
   ctlDraw("ctl_queue",[parts.queue,data.waits,data.settings,repos,parts.now.length,Math.floor(now()/10),opened],()=>ctlQueue(parts,data));
   ctlDraw("ctl_past",[parts.past,repos,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[]);
   // Just opened (the other tab, the settings or another page stood here), the conversation begins at its last message.
@@ -266,16 +271,16 @@ function ctlButton(text,run,cls="ctl-btn"){const b=el("button",cls,text);b.type=
 function ctlPipeline(task){
   const list=el("ol","ctl-steps");
   for(const {title,state} of ctlPhases(task)){
-    const item=el("li","ctl-step "+state,el("span","ctl-dot",...(state==="ok"?[svgIcon("check")]:[])),el("span","ctl-step-name",tr(title)));
-    item.title=tr(title)+" · "+tr({ok:"готово",running:"идёт",asks:"ждёт вас",ahead:"впереди"}[state]);
-    if(state==="running"||state==="asks")item.setAttribute("aria-current","step");
+    const item=el("li","ctl-step "+state,el("span","ctl-dot",...(state==="ok"?[svgIcon("check")]:state==="limit"?[svgIcon("hands")]:[])),el("span","ctl-step-name",tr(title)));
+    item.title=tr(title)+" · "+tr({ok:"готово",running:"идёт",asks:"ждёт вас",limit:"ждёт лимитов",ahead:"впереди"}[state]);
+    if(["running","asks","limit"].includes(state))item.setAttribute("aria-current","step");
     list.append(item);
   }
   return list;
 }
 function ctlCurrent(task){
   const run=task.runs.at(-1),asks=task.state==="asks",rounds=ctlRounds(task);
-  const card=el("article","ctl-card"+(asks?" asks":""),el("div","ctl-card-top",el("div","ctl-card-title",el("h3","",task.title),...ctlWhere(task)),ctlButton(tr(task.stage==="place"?"Не брать":"Отменить"),()=>ctlStop(task))));
+  const card=el("article","ctl-card"+(asks&&!ctlQuiet(task)?" asks":""),el("div","ctl-card-top",el("div","ctl-card-title",el("h3","",task.title),...ctlWhere(task)),ctlButton(tr(task.stage==="place"?"Не брать":"Отменить"),()=>ctlStop(task))));
   const locals=ctlLocals(task),mine=run?.agent==="local"&&locals.find(found=>found.run===run);
   if(asks)card.append(ctlQuestion(task));
   else if(run){
@@ -296,9 +301,11 @@ function ctlAnswerBox(task,label){
   return ctlComposer(field,label,()=>ctlSubmit(field,"controller_act",{id:task.id,do:"answer"},"Ответ не отправлен"));
 }
 function ctlQuestion(task){
+  const locals=ctlLocals(task).map(found=>ctlLocalLine(found,task));
+  if(task.choice==="limit")return ctlLimitQuestion(task,locals);
+  if(task.choice==="again")return ctlAgainQuestion(task,locals);
   if(task.choice==="place")return ctlPlaceQuestion(task);
   if(task.choice==="merge")return ctlMergeQuestion(task);
-  const locals=ctlLocals(task).map(found=>ctlLocalLine(found,task));
   if(task.choice==="local")return el("div","ctl-question",...locals,el("p","",task.question||""),
     el("div","ctl-choice",ctlRetry(task),ctlButton(tr("Передать облачному агенту"),()=>ctlSend("controller_act",{id:task.id,do:"cloud"},"Не передано"))));
   // A command that failed has nothing to be told: it is only run again.
@@ -476,4 +483,4 @@ function ctlSettings(){
     el("div","ctl-fields",ctlField(tr("Начинать с, час"),from),ctlField(tr("и до, час"),to),ctlField(tr("Задач в час"),pace)),
     el("label","ctl-check",paused,el("span","",tr("Пауза: новые задачи не начинать"))),ctlButton(tr("Сохранить"),save,"ctl-btn pri")];
 }
-if(typeof module!=="undefined")module.exports={ctlModel,ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit,ctlLocals,ctlJudged};
+if(typeof module!=="undefined")module.exports={ctlModel,ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit,ctlLocals,ctlJudged,ctlQuiet};

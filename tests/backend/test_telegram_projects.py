@@ -159,6 +159,15 @@ class QuestionTest(RelayCase):
         self.tap(keyboard[1][0]['callback_data'], message)
         self.answer.assert_called_once_with(MAC, 'm.1.1', 'cloud', '')
 
+    def test_a_task_out_of_limits_is_told_to_wait_and_its_question_leaves_the_chat(self):
+        self.waiting[MAC] = self.computer([asked('m.1.1', 'The limit is used up', actions=('now', 'wait'), free=False)])
+        self.look()
+        keyboard, message = self.sent()[0]['reply_markup']['inline_keyboard'], self.last()
+        self.assertEqual([row[0]['text'] for row in keyboard], ['Сделать сейчас', 'Ждать лимитов'])
+        self.tap(keyboard[1][0]['callback_data'], message)
+        self.answer.assert_called_once_with(MAC, 'm.1.1', 'wait', '')
+        self.assertEqual([data['message_id'] for data in self.sent('deleteMessage')], [message])
+
     def test_a_second_tap_changes_nothing(self):
         self.waiting[''] = self.computer([asked('s.1.1', actions=('again',), free=False)])
         self.look()

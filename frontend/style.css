@@ -1594,6 +1594,12 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-mark.bad{background:var(--bad-wash);color:var(--bad-text)}
 .ctl-doing-local{display:flex;flex-direction:column;gap:var(--s-8)}.ctl-under{margin-left:calc(var(--icon-lg) + var(--s-8))}
 .ctl-choice{display:flex;flex-wrap:wrap;gap:var(--s-8)}
+/* A task out of limits: the reason with what comes next, and the calm look once the owner chose to wait. */
+.ctl-limit{display:flex;flex-direction:column;gap:var(--s-4)}.ctl-limit .ctl-under{margin-left:calc(var(--icon-lg) + var(--s-8))}
+.ctl-limit .ctl-doing .ui-icon{flex:none;width:var(--icon-lg);height:var(--icon-lg);color:var(--mut)}
+.ctl-pair .ctl-btn{white-space:nowrap}
+.ctl-step.limit{color:var(--fg2);font-weight:600}.ctl-step.limit .ctl-dot{border-color:var(--mut);color:var(--fg2)}
+.ctl-step.limit .ctl-dot .ui-icon{width:16px;height:16px;stroke-width:2}
 .ctl-judge{margin:0 0 var(--s-16);border:1px solid var(--bd);border-radius:var(--r-md);background:var(--side)}.ctl-past>.ctl-judge{margin-left:36px}
 .ctl-judge-row{display:flex;align-items:center;gap:var(--s-16);padding:var(--s-12) var(--s-16)}.ctl-judge-row+.ctl-judge-row{border-top:1px solid var(--bd)}
 .ctl-judge-text{display:flex;flex-direction:column;align-items:flex-start;gap:var(--s-4);flex:1;min-width:0}
@@ -1659,7 +1665,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
   .ctl-past>.ctl-asked{margin-left:0}
   .ctl-past>.ctl-result,.ctl-past>.ctl-runs,.ctl-past>.ctl-btn{margin-left:0}
   .ctl-was{grid-template-columns:1fr;gap:12px}
-  .ctl-local-who,.ctl-mark{font-size:var(--t-13)}.ctl-choice .ctl-btn{flex:1 1 100%}
+  .ctl-local-who,.ctl-mark{font-size:var(--t-13)}.ctl-choice .ctl-btn{flex:1 1 100%}.ctl-pair .ctl-btn{flex:1 1 auto}
   .ctl-past>.ctl-judge{margin-left:0}.ctl-judge-row{flex-direction:column;align-items:stretch;gap:var(--s-12);padding:var(--s-12)}
   .ctl-run-head.local{flex-wrap:wrap;row-gap:var(--s-4)}.ctl-run-head.local .ctl-run-name{flex:1 1 calc(100% - 30px)}.ctl-run-head.local>:last-child{margin-left:30px}
   .ctl-pick{height:clamp(160px,22vh,240px)}

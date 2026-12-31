@@ -104,7 +104,7 @@ class Additions:
         if retitle and retitle != task['title']:
             lines.append(self.tr('Теперь она называется „{0}“').replace('{0}', retitle))
         if task['state'] == 'asks':
-            lines.append(self.tr('Она всё ещё ждёт вашего ответа.'))
+            lines.append(self.tr('Она ждёт лимитов и продолжится сама.' if data.get('choice') == 'limit' else 'Она всё ещё ждёт вашего ответа.'))
         return self.tell(task, '\n'.join(lines))
 
     def worded(self, notice, task, text):
@@ -173,12 +173,13 @@ class Additions:
                 'files': [*task['data'].get('files', []), *files]}
         if task['data'].get('choice') in ('place', 'merge'):
             return self.answered_where(task, data)
-        if data.get('round', 1) >= ROUNDS:
+        stopped = task['data'].get('choice') in ('limit', 'again')  # Only an agent was missing: the same step in the same round.
+        if data.get('round', 1) >= ROUNDS and not stopped:
             data['round'] = data['round'] + 1 - ROUNDS  # Another set of rounds; the history keeps every run.
             data['redo'] = data.get('redo', False) or task['stage'] == 'build'
         self.store.update('tasks', task['id'], data=data)
-        # Never begun: it goes back to the queue, where its tree is made.
-        self.store.move(task['id'], ('asks',), 'running' if data.get('base') else 'queued')
+        # Never begun: it goes back to the queue, where its tree is made. The search for a repository needs none.
+        self.store.move(task['id'], ('asks',), 'running' if data.get('base') or stopped else 'queued')
 
     # Work already begun.
     def revise(self, task):
@@ -201,7 +202,7 @@ class Additions:
         data['reports'] = {name: report for name, report in reports.items() if name == 'journey' and stage != 'journey'}
         data['shots'] = {'before': pictures['before']} if pictures.get('before') else {}
         data['notes'] = data.get('notes', []) if stage == 'architecture' else []
-        for name in ('fresh', 'tried', 'fails', 'again', 'reviewed', 'plans', 'size_of_change'):
+        for name in ('fresh', 'tried', 'fails', 'spent', 'again', 'reviewed', 'plans', 'size_of_change'):
             data.pop(name, None)
         self.store.update('tasks', task['id'], stage=stage if stage in PLANNING else 'architecture', data=data)
 
