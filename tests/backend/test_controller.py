@@ -443,6 +443,20 @@ class PoolTest(ControllerCase):
         time.sleep(0.2)
         self.assertEqual((self.repo / 'noted').read_text(), f'77 deckaway/task-{task}\n')
 
+    def test_busy_pool_does_not_block_urgent_work_in_another_repo(self):
+        other = self.root / 'other'
+        self.git('clone', str(self.repo), str(other))
+        repo = self.control.add_repo({'project': self.project, 'path': str(other)})['id']
+        self.control.runs.terminals = lambda: list(map(str, self.trees))
+        first = self.control.add_task(self.project, self.place, 'one', now=True)
+        second = self.control.add_task(self.project, repo, 'two', now=True)
+        self.turn(2)
+        self.assertEqual(self.state(first)['state'], 'queued')
+        self.assertEqual(self.state(second)['state'], 'running')
+        self.control.runs.terminals = lambda: []
+        self.control.tick()
+        self.assertEqual(self.state(first)['state'], 'running')
+
     def test_a_tree_someone_uses_is_not_taken_and_the_task_waits(self):
         (self.trees[0] / 'mine.txt').write_text('unsaved')
         self.control.runs.terminals = lambda: [str(self.trees[1] / 'deep')]
@@ -574,6 +588,68 @@ class PoolTest(ControllerCase):
         for wrong in ({'trees': 'w1'}, {'trees': ['']}, {'base': '--upload-pack=x'}, {'show': 1}):
             with self.assertRaises(ValueError):
                 places.checked(wrong)
+
+
+class QueueTest(ControllerCase):
+    def wait_for(self, identity):
+        return next(t['wait'] for t in self.control.payload(self.project)['tasks'] if t['id'] == identity)
+
+    def test_only_the_named_dependency_can_be_skipped(self):
+        first = self.control.add_task(self.project, self.place, 'one', now=True)
+        self.control.tick()
+        second = self.control.add_task(self.project, self.place, 'two', now=True, more={'after': first})
+        go = {'do': 'go', 'id': second}
+        self.control.act(go)
+        self.control.tick()
+        wait = self.wait_for(second)
+        self.assertEqual((wait['reason'], wait['urgent'], wait['accepted']), ('after', True, False))
+        for bad in (True, '1', None, -1):
+            with self.assertRaises(ValueError):
+                self.control.act(dict(go, without=bad))
+        for stale in (0, second):
+            self.assertEqual(self.control.act(dict(go, without=stale)), {'ok': False, 'task': {'id': first, 'title': 'one'}})
+        self.assertEqual(self.state(second)['data']['after'], first)
+        self.control.act(dict(go, without=first))
+        self.control.tick()
+        self.assertEqual([self.state(i)['state'] for i in (first, second)], ['running', 'running'])
+
+    def test_finished_dependency_and_busy_slots(self):
+        first = self.task()
+        second = self.control.add_task(self.project, self.place, 'two', more={'after': first})
+        self.control.act({'do': 'stop', 'id': first})
+        self.assertTrue(self.control.act({'do': 'go', 'id': second, 'without': first})['ok'])
+        third, fourth = [self.control.add_task(self.project, self.place, title, now=True) for title in ('three', 'four')]
+        self.turn(2)
+        self.assertEqual(self.wait_for(fourth)['reason'], 'places')
+        self.assertFalse(self.wait_for(fourth)['accepted'])
+        self.control.act({'do': 'go', 'id': fourth, 'without': 0})
+        self.assertTrue(self.wait_for(fourth)['accepted'])
+        self.control.act({'do': 'stop', 'id': third})
+        self.control.tick()
+        self.assertEqual(self.state(fourth)['state'], 'running')
+
+    def test_retry_delay_and_busy_tree(self):
+        task = self.task()
+        go = {'do': 'go', 'id': task, 'without': 0}
+        self.control.act(go)
+        with patch.object(self.control, 'preparing', return_value={self.place}):
+            self.control.tick()
+            self.assertEqual(self.wait_for(task)['reason'], 'repo')
+        with patch.object(places, 'take', return_value=None):
+            self.control.tick()
+            self.assertEqual(self.wait_for(task)['reason'], 'trees')
+        with patch.object(places, 'take', side_effect=OSError):
+            self.control.tick()
+            wait = self.wait_for(task)
+            self.assertEqual((wait['reason'], wait['at']), ('pause', self.state(task)['data']['until']))
+            self.control.act(go)
+            self.assertNotIn('until', self.state(task)['data'])
+            self.assertEqual(self.state(task)['data']['stumbles'], 1)
+            self.control.tick()
+            self.assertGreater(self.wait_for(task)['at'], wait['at'])
+        self.now = self.wait_for(task)['at']
+        self.control.tick()
+        self.assertEqual(self.state(task)['state'], 'running')
 
 
 class StartTest(ControllerCase):

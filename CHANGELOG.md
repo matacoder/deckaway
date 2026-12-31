@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.12.1
+
+- **Start now** shows which task is holding up the work and lets you start without its changes after confirmation. The queue shows when a slot, a working copy or a repository is unavailable and when a failed start will be retried.
+
 ## 3.12.0
 
 - **The controller looks at the screenshots and files you send.** In a project's conversation it opens pictures, PDFs and text files and answers by what is in them, so a screen no longer has to be described in words. A screenshot whose name ends in `.heic` opens too when the browser has turned it into an ordinary picture.

@@ -1485,6 +1485,18 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-step.asks{color:var(--fg2);font-weight:600}.ctl-step.asks .ctl-dot{border-color:var(--warn);background:var(--warn)}
 .ctl-step.changes .ctl-dot{border-color:var(--warn);color:var(--warn)}.ctl-step.failed .ctl-dot{border-color:var(--bad);color:var(--bad-text)}
 .ctl-heading{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:var(--t-13);font-weight:600;color:var(--fg2)}
+.ctl-task-when .ctl-dim{overflow-wrap:anywhere;min-width:0}
+.ctl-btn.go{min-width:128px}
+/* Pressed: answers at once, cannot be pressed twice, stays readable (no .45 fade of a disabled button). */
+.ctl-btn[aria-busy=true]{display:inline-flex;align-items:center;justify-content:center;gap:var(--s-8);color:var(--mut)}
+.ctl-btn[aria-busy=true]:disabled{opacity:1}
+.ctl-btn .spinner{flex:none;width:var(--icon-sm);height:var(--icon-sm)}
+@media (max-width:760px),(pointer:coarse) and (max-height:500px){
+  /* Alone in its row, "Не брать" stays in the right half: it never slides under the finger that pressed "Начать сейчас". */
+  .ctl-task>.ctl-btn:only-of-type{flex:0 0 calc(50% - var(--s-4));margin-left:auto}
+  /* The question stands in the middle of the screen, not at its upper edge. */
+  #confirm_dlg{bottom:0}
+}
 .ctl-task,.ctl-past{border-top:1px solid var(--bd)}
 .ctl-task{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 0}
 .ctl-task-text{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;text-align:left}
@@ -7416,8 +7428,8 @@ async function loadController(){
   // Three polls without an answer (a hidden tab, a lost connection): the model's last speed is no longer its speed.
   if(ctl.data?.local&&Date.now()-ctl.answered>CTL_POLL*3){ctl.data.local=null;renderController()}
   if(document.hidden||ctl.busy===ctl.key)return;
-  const key=ctl.key;ctl.busy=key;
-  try{const data=await ctlApi("/api/controller?id="+ctl.id);if(ctl.key!==key)return;const first=!ctl.data;ctl.data=data;ctl.answered=Date.now();ctl.error="";for(const task of data.tasks)for(const run of task.runs)if(run.state==="running"&&run.agent==="code"&&ctl.open.has("r"+run.id))ctlLog(run);if(first&&ctl.form)ctlForm()}
+  const key=ctl.key,accepted=ctlAccepted(key);ctl.busy=key;
+  try{const data=await ctlApi("/api/controller?id="+ctl.id);if(ctl.key!==key)return;for(const id of accepted)ctlStarting.delete(id);const first=!ctl.data;ctl.data=data;ctl.answered=Date.now();ctl.error="";for(const task of data.tasks)for(const run of task.runs)if(run.state==="running"&&run.agent==="code"&&ctl.open.has("r"+run.id))ctlLog(run);if(first&&ctl.form)ctlForm()}
   catch(e){if(ctl.key===key){ctl.error=e.message;if(ctl.data)ctl.data.local=null}}finally{if(ctl.busy===key)ctl.busy=""}
   renderController();
 }
@@ -7506,7 +7518,7 @@ function renderController(){
   if(!data)return;
   const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open],repos=data.repos.map(repo=>[repo.id,repo.name,repo.note]);
   ctlDraw("ctl_now",[parts.now,data.settings.paused,repos,minute,opened,[...ctl.logs.keys()]],()=>parts.now.map(ctlCurrent));
-  ctlDraw("ctl_queue",[parts.queue,data.waits,data.settings,repos,parts.now.length,Math.floor(now()/10),opened],()=>ctlQueue(parts,data));
+  ctlDrawQueue(parts,data,repos,opened);
   ctlDraw("ctl_past",[parts.past,repos,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[]);
   // Just opened (the other tab, the settings or another page stood here), the conversation begins at its last message.
   ctlStayLow(()=>{ctlDrawLimits(data);ctlDraw("ctl_talk",[data.messages,data.thinking,data.thinker],()=>ctlTalk(data));ctlSettle()},!ctl.read);
@@ -7609,18 +7621,6 @@ function ctlQuestion(task){
 async function ctlStop(task){
   if(task.state!=="queued"&&task.stage!=="place"&&!await confirmAction(tr("Отменить задачу?"),{text:tr("Агент остановится. Сделанное останется в отдельной рабочей копии."),confirm:tr("Отменить задачу"),danger:true}))return;
   ctlSend("controller_act",{id:task.id,do:"stop"},"Не отменено");
-}
-function ctlQueue({queue,now:current},data){
-  const [from,to]=data.settings.hours,why={paused:tr("Проект на паузе"),hours:tr("Новые задачи начинаются с {0}:00 до {1}:00",[from,to]),pace:tr("Темп: задач в час — {0}",[data.settings.per_hour]),trees:tr("Все рабочие деревья заняты")}[data.waits];
-  if(!data.repos.length)return [el("div","ctl-empty",el("b","",tr("Добавьте репозитории")),el("p","",tr("Контроллер покажет те, что уже есть на этом компьютере, и те, что есть в GitHub.")),ctlButton(tr("Добавить репозиторий"),ctlAdd,"ctl-btn pri"))];
-  if(!queue.length)return current.length?[]:[el("div","ctl-empty",el("b","",tr("Сейчас задач нет")),el("p","",tr("Напишите контроллеру, что должно измениться: он сам заведёт задачу и начнёт.")))];
-  const rows=queue.map((task,i)=>{
-    const wait=Math.round(task.start_after-now());
-    const when=task.held?tr("Начну, когда репозиторий будет готов"):i||current.length?tr("после текущей"):wait>0?tr("начну через {0} с",[wait]):why||tr("начинаю");
-    const where=[task.stage==="place"?tr("репозиторий ещё не выбран"):ctlRepoOf(task),when].filter(Boolean).join(" · ");
-    return el("div","ctl-task",el("div","ctl-task-text",el("b","",task.title),el("div","ctl-task-when",el("span","ctl-dim",where),...ctlAskedLink(task))),...(ctl.open.has("a"+task.id)?ctlAskedList(task):[]),ctlButton(tr("Начать сейчас"),()=>ctlSend("controller_act",{id:task.id,do:"go"},"Не начато")),ctlButton(tr("Не брать"),()=>ctlStop(task)));
-  });
-  return [ctlHeading(tr("Очередь"),queue.length),...rows];
 }
 // The newest result stands open while nothing else is going on: what was done is seen without looking for it.
 function ctlPast(task,newest){
@@ -7778,6 +7778,98 @@ function ctlSettings(){
     el("label","ctl-check",paused,el("span","",tr("Пауза: новые задачи не начинать"))),ctlButton(tr("Сохранить"),save,"ctl-btn pri")];
 }
 if(typeof module!=="undefined")module.exports={ctlModel,ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit,ctlLocals,ctlJudged,ctlQuiet};
+function ctlQueue({queue,now:current},data){
+  const [from,to]=data.settings.hours,why={paused:tr("Проект на паузе"),hours:tr("Новые задачи начинаются с {0}:00 до {1}:00",[from,to]),pace:tr("Темп: задач в час — {0}",[data.settings.per_hour]),trees:tr("Все рабочие деревья заняты")}[data.waits];
+  if(!data.repos.length)return [el("div","ctl-empty",el("b","",tr("Добавьте репозитории")),el("p","",tr("Контроллер покажет те, что уже есть на этом компьютере, и те, что есть в GitHub.")),ctlButton(tr("Добавить репозиторий"),ctlAdd,"ctl-btn pri"))];
+  if(!queue.length)return current.length?[]:[el("div","ctl-empty",el("b","",tr("Сейчас задач нет")),el("p","",tr("Напишите контроллеру, что должно измениться: он сам заведёт задачу и начнёт.")))];
+  const rows=queue.map((task,i)=>{
+    const pending=ctlStarting.has(ctlStartKey(task)),wait=task.wait;
+    const seconds=Math.round(task.start_after-now());
+    const legacy=()=>task.held?tr("Начну, когда репозиторий будет готов"):i||current.length?tr("после текущей"):seconds>0?tr("начну через {0} с",[seconds]):why||tr("начинаю");
+    const when=pending?"":wait?ctlReason(wait,data.settings):legacy();
+    const where=[task.stage==="place"?tr("репозиторий ещё не выбран"):ctlRepoOf(task),when].filter(Boolean).join(" · ");
+    const row=el("div","ctl-task",el("div","ctl-task-text",el("b","",task.title),el("div","ctl-task-when",el("span","ctl-dim",where),...ctlAskedLink(task))),...(ctl.open.has("a"+task.id)?ctlAskedList(task):[]));
+    if(pending||ctlMayStart(task)){
+      const button=ctlButton(tr("Начать сейчас"),()=>ctlStart(task),"ctl-btn go");
+      if(pending){
+        button.disabled=true;button.setAttribute("aria-busy","true");
+        button.replaceChildren(el("span","spinner"),tr("Начинаю…"));
+      }
+      row.append(button);
+    }
+    row.append(ctlButton(tr("Не брать"),()=>ctlStop(task)));
+    return row;
+  });
+  return [ctlHeading(tr("Очередь"),queue.length),...rows];
+}
+
+function ctlMayStart({wait,held}){
+  return wait?wait.reason==="after"||wait.reason!=="repo"&&!wait.accepted&&(!wait.urgent||["pause","hold"].includes(wait.reason)):!held;
+}
+function ctlReason(wait,settings){
+  switch(wait.reason){
+    case "repo":return tr("Начну, когда репозиторий будет готов");
+    case "after":return tr("начну после «{0}»",[wait.task.title]);
+    case "places":return tr("Начну, как только освободится место");
+    case "trees":return tr("Начну, как только освободится рабочая копия");
+    case "turn":return tr("после текущей");
+    case "hold":return tr("начну через {0} с",[Math.max(0,Math.round(wait.at-now()))]);
+    case "paused":return tr("Проект на паузе");
+    case "hours":return tr("Новые задачи начинаются с {0}:00 до {1}:00",settings.hours);
+    case "pace":return tr("Темп: задач в час — {0}",[settings.per_hour]);
+    case "pause":return tr("Сбой сети или Git. Попробую ещё раз в {0}",[new Intl.DateTimeFormat(document.documentElement.lang||undefined,{hour:"2-digit",minute:"2-digit"}).format(wait.at*1000)]);
+    default:return tr("начинаю");
+  }
+}
+
+// A read already in flight when the command succeeded cannot acknowledge it.
+const ctlStarting=new Map();
+function ctlStartKey(task){return ctl.key+":"+task.id}
+function ctlAccepted(key){return [...ctlStarting].filter(([,project])=>project===key).map(([id])=>id)}
+async function ctlStart(task){
+  const key=ctl.key,id=ctlStartKey(task);
+  let first=task.wait?.task;
+  while(ctl.key===key&&!ctlStarting.has(id)){
+    if(first&&!await confirmAction(tr("Начать, не дожидаясь?"),{text:tr("Задача «{0}» ещё не закончена, её изменений в этой работе не будет.",[first.title]),confirm:tr("Начать сейчас")}))return;
+    if(ctl.key!==key||!ctl.on||ctlStarting.has(id))return;
+    ctlStarting.set(id,null);renderController();
+    try{
+      const answer=await ctlApi("/api/controller_act",{id:task.id,do:"go",without:first?.id||0});
+      if(answer.ok===false){
+        if(!answer.task)throw new Error(tr("Состояние задачи уже изменилось"));
+        first=answer.task;ctlStarting.delete(id);renderController();continue;
+      }
+      ctlStarting.set(id,key);
+      if(!task.wait)toast(tr("Принято. Если задача не начнётся, обновите DeckAway на компьютере проекта"),true,null,10000);
+      loadController();loadControllers();
+    }catch(e){
+      ctlStarting.delete(id);renderController();toast(tr("Не начато")+": "+e.message);
+    }
+    return;
+  }
+}
+
+function ctlDrawQueue(parts,data,repos,opened){
+  const box=$("ctl_queue");
+  if(box.pressed)return;
+  if(!box.watching)box.addEventListener("pointerdown",event=>{
+    if(!event.target.closest("button"))return;
+    box.pressed=true;
+    const release=e=>{
+      if(e.pointerId!==event.pointerId)return;
+      window.removeEventListener("pointerup",release,true);
+      window.removeEventListener("pointercancel",release,true);
+      box.pressed=false;
+      // The matching click is dispatched after pointerup.
+      setTimeout(renderController,0);
+    };
+    window.addEventListener("pointerup",release,true);
+    window.addEventListener("pointercancel",release,true);
+  });box.watching=true;
+  const countdown=parts.queue.some((t,i)=>t.wait?t.wait.reason==="hold":!i&&!parts.now.length&&!t.held&&t.start_after>now());
+  ctlDraw("ctl_queue",[parts.queue,data.waits,data.settings,repos,parts.now.length,countdown&&Math.floor(now()/10),opened,[...ctlStarting.keys()]],()=>ctlQueue(parts,data));
+}
+if(typeof module!=="undefined")module.exports={ctlMayStart,ctlReason};
 // A controller for a project that exists: the "+" of a computer or of a folder offers it beside a single agent and
 // lists the repositories of that computer, then of the owner's GitHub. Every row has a box to tick; the chosen ones
 // stand under the list with the commands they bring. The same list adds more to a project later. Bundled before
@@ -11465,7 +11557,7 @@ function setConnection(next){
   }else{pill.className="conn bad";pill.textContent=tr("Нет связи с панелью · повторяю");pill.hidden=false}
   connection=next;
 }
-function toast(m,info,action){
+function toast(m,info,action,duration){
   if(m===STALE)return;
   // The phone drawer is not in the top layer and clips what is inside it: the toast stays on the page, above it.
   const drawer=document.body.classList.contains("project-drawer")?$("project_dlg"):null;
@@ -11475,7 +11567,7 @@ function toast(m,info,action){
   // The whole toast closes on a tap; the mark only says so.
   const close=svgIcon("x");close.classList.add("toast-x");t.append(close);
   t.setAttribute("role",info?"status":"alert");t.setAttribute("aria-live",info?"polite":"assertive");
-  t.classList.add("on");clearTimeout(t._h);t._h=setTimeout(hideToast,action?12000:(info?2200:8000));
+  t.classList.add("on");clearTimeout(t._h);t._h=setTimeout(hideToast,duration??(action?12000:info?2200:8000));
 }
 function hideToast(){$("toast").classList.remove("on")}
 $("toast").addEventListener("click",hideToast);

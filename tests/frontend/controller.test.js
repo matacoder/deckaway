@@ -213,3 +213,18 @@ test('a chosen repository says what is wrong with it without being opened',()=>{
 test('a button repeats how many are chosen, and nothing when none is',()=>{
   expect([ctlCounted('Создать',0),ctlCounted('Создать',2)]).toEqual(['Создать','Создать · 2']);
 });
+
+const {ctlMayStart}=require('../../frontend/controller-queue.js');
+test('priority alone does not confirm skipping a prerequisite or retry delay',()=>{
+  const shown=(reason,urgent,accepted)=>ctlMayStart({wait:{reason,urgent,accepted}});
+  expect(shown('after',true,true)).toBe(true);
+  expect(shown('pause',true,false)).toBe(true);
+  expect(shown('pause',true,true)).toBe(false);
+  for(const reason of ['places','trees','repo']){
+    expect(shown(reason,true,false)).toBe(false);
+    expect(shown(reason,true,true)).toBe(false);
+  }
+  expect(shown('turn',false,false)).toBe(true);
+  expect(shown('repo',false,false)).toBe(false);
+  expect(ctlMayStart({})).toBe(true);
+});

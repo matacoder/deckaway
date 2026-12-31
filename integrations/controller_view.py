@@ -27,16 +27,18 @@ class View:
         tasks = self.store.rows("SELECT * FROM tasks WHERE project=? AND stage<>'merged' ORDER BY id DESC LIMIT 100", project['id'])
         runs = self.store.rows("SELECT * FROM runs WHERE task IN (SELECT id FROM tasks WHERE project=? AND stage<>'merged' ORDER BY id DESC LIMIT 100) ORDER BY id", project['id'])
         repos = self.store.rows('SELECT * FROM repos WHERE project=? ORDER BY id', project['id'])
-        unready = self.preparing(project)
+        queue = self.queue_state(project)
         ships = {repo['id'] for repo in repos if repo['settings'].get('ship')}
         for run in runs:
             if run['state'] == 'running' and run['agent'] == 'code':  # What a long command says meanwhile.
                 run['tail'] = next((line.strip()[:200] for line in reversed(self.runs.text(run['id'], 'out').splitlines()) if line.strip()), '')
         for task in tasks:
+            if task['state'] == 'queued':
+                task['wait'] = self.queue_wait(task, queue)
             data = task.pop('data')
             placed = task['stage'] != 'place'  # Until then the task's repository is only a stand-in.
             task['ships'], task['prepare'] = placed and task['repo'] in ships and not data.get('prepare'), data.get('prepare') is True
-            task['held'] = placed and task['state'] == 'queued' and task['repo'] in unready
+            task['held'] = placed and task['state'] == 'queued' and task['wait']['reason'] == 'repo'
             task['added'] = [{**one, 'files': [file['name'] for file in one['files']]} for one in data.get('added', [])]  # Never where they lie.
             task['like'] = self.earlier(data) if data.get('choice') == 'merge' else None
             other = self.writer({**task, 'data': data}) if task['state'] == 'running' and data.get('behind') else None
@@ -52,7 +54,7 @@ class View:
             message['files'] = [file['name'] for file in message['files']]  # Never where they lie.
         thinker = self.thinking.get(project['id'])  # Without the lock: a page does not wait for a task's git.
         return {'id': project['id'], 'name': project['name'], 'settings': settings, 'tasks': tasks, 'usage': usage,
-                'standing': agents.standing(usage, self.clock()), 'workers': agents.workers(), 'waits': self.waits(project, settings, self.clock()),
+                'standing': agents.standing(usage, self.clock()), 'workers': agents.workers(), 'waits': queue[-1],
                 'repos': repos, 'messages': messages, 'attaches': True,  # The page offers no files to a computer that would lose them.
                 'thinking': thinker is not None, 'thinker': thinker or None, 'local': self.local()}
 

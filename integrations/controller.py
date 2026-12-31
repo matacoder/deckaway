@@ -19,6 +19,7 @@ from .controller_judge import Judge, named
 from .controller_limits import Limits
 from .controller_outbox import Outbox
 from .controller_prepare import STEPS, Prepare
+from .controller_queue import Queue
 from .controller_recovery import POLISH, RETURNS, Recovery
 from .controller_routing import Routing
 from .controller_rules import FAILS, LONGEST, OPEN, branch, checked, clean, commit_message, following, given, notes_of, pages_of
@@ -32,15 +33,11 @@ REVIEWS = ('code_review', 'design_review', 'journey_review')
 SEEING = ('samples', 'mockup', 'build', 'design_review', 'journey_review')  # Stages that are given the pictures.
 PLACED = ('journey', 'architecture', 'arch_review', 'build')  # Stages that may say the task belongs to another repository.
 COMMANDS = ('card', 'before', 'checks', 'show', 'commit', 'ship')
-AT_ONCE = 2  # What the owner asks for does not wait for a task already running.
 RED = 65  # EX_DATAERR from the ship command: the work does not pass its checks on the newest main branch.
 OWNER = 78  # EX_CONFIG from a project's own command: the computer is at fault, not the work; the owner decides.
 REFIT = 75  # EX_TEMPFAIL from the rollout: the branch has moved on and the work no longer fits it.
 REFITS = 3
-CROWDED = 60  # Seconds before a busy pool of trees is looked at again.
-
-
-class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Recovery, Outbox):
+class Controller(Queue, View, Prepare, Files, Judge, Additions, Routing, Limits, Recovery, Outbox):
     def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time, local=lambda: None, models=list):
         self.store, self.runs = Store(Path(directory) / 'controllers.sqlite3', clock), Runs(Path(directory) / 'controller', tmux)
         self.usage, self.language, self.tr, self.clock = usage, language, tr, clock
@@ -77,19 +74,6 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Recove
         finally:
             self.usage_read = None
 
-    def advance(self, project):
-        running = self.store.rows("SELECT * FROM tasks WHERE project=? AND state='running'", project['id'])
-        for task in running:
-            self.guard(task, self.follow, project, task)
-        behind = [task for task in running if task['data'].get('behind')]  # Planned, waiting to write: they take nobody's place, but no more are planned ahead.
-        running = [task for task in running if task not in behind] if len(behind) < AT_ONCE else running
-        if len(running) < AT_ONCE and (task := self.returned(project)):  # Before those in the queue, whatever the hour and the pace.
-            running.append(task)
-            self.guard(task, self.follow, project, task)
-        task = self.due(project) if len(running) < AT_ONCE else None
-        if task and (not running or task['data'].get('force')):
-            self.guard(task, self.begin, project, task)
-
     def guard(self, task, step, *arguments):
         try:
             step(*arguments)
@@ -97,31 +81,6 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Recove
             if self.stumbled(task, error):
                 return
             self.ask(self.as_left(task), self.tr('Не могу продолжить: {0}. Продолжить ещё раз?').replace('{0}', str(error)[:300] if isinstance(error, ValueError) else type(error).__name__))
-
-    # When a task starts.
-    def due(self, project):
-        settings, now, unready = self.store.settings(project), self.clock(), self.preparing(project)
-        queue = self.store.rows("SELECT * FROM tasks WHERE project=? AND state='queued' AND start_after<=? ORDER BY id", project['id'], now)
-        queue = [task for task in queue if (task['stage'] == 'place' or task['repo'] not in unready) and not self.follows(task)]
-        forced = next((task for task in queue if task['data'].get('force')), None)
-        return forced or (queue[0] if queue and not self.waits(project, settings, now) else None)
-
-    def follows(self, task):
-        """Does it build on another task that is still open?"""
-        first = task['data'].get('after')
-        return bool(first and self.store.rows("SELECT id FROM tasks WHERE id=? AND id<>? AND state IN ('queued', 'running', 'asks')", first, task['id']))
-
-    def waits(self, project, settings, now):
-        """Why nothing new starts now, '' when it may."""
-        start, end = settings['hours']
-        if settings['paused']:
-            return 'paused'
-        if not start <= time.localtime(now).tm_hour < end:
-            return 'hours'
-        recent = self.store.rows('SELECT id FROM tasks WHERE project=? AND started>?', project['id'], now - 3600)
-        if len(recent) >= settings['per_hour']:
-            return 'pace'
-        return 'trees' if self.crowded.get(project['id'], 0) > now - CROWDED else ''
 
     def begin(self, project, task):
         if task['stage'] == 'place':  # Only a look around: no tree, and it does not count for the pace.
@@ -131,9 +90,10 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Recove
         repo = self.store.one('repos', task['repo'])
         place = places.take(repo, self.runs.tree(task['id']), branch(task['id']), self.held(), self.runs.terminals())
         if place is None:  # Every fixed tree is busy.
-            self.crowded[project['id']] = self.clock()
+            self.crowded[project['id']] = self.crowded['task', task['id']] = self.clock()
             return
         self.crowded.pop(project['id'], None)
+        self.crowded.pop(('task', task['id']), None)
         stage = 'card' if repo['settings']['card'] else 'journey'
         if self.store.move(task['id'], ('queued',), 'running', started=self.clock(), stage=stage):
             self.store.update('tasks', task['id'], data={**task['data'], 'tree': str(place[0]), 'base': place[1], 'stand': bool(repo['settings']['show'])})
@@ -520,12 +480,6 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Recove
             self.tell(self.store.one('tasks', task), self.tr('Беру в работу: {0}' if now and not self.crowd(project, task) else 'В очереди: {0}').replace('{0}', named), can_stop=True)
         return task
 
-    def crowd(self, project, task):
-        """Does something else have to end before this task begins?"""
-        rows = self.store.rows("SELECT * FROM tasks WHERE project=? AND id<>? AND state IN ('queued', 'running')", project, task)
-        ahead = [row for row in rows if not row['data'].get('behind') and (row['state'] == 'running' or row['data'].get('force'))]
-        return len(ahead) >= AT_ONCE or self.follows(self.store.one('tasks', task))
-
     def act(self, d):
         """stop: also in the middle of a run; go: now, whatever the hour and the pace; answer: to the task's question;
         mark: a local model's work as bad, or not; cloud: a cloud agent goes on instead of the local model;
@@ -553,7 +507,7 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Recove
             elif what == 'again':
                 self.prepare_again(task)
             elif what == 'go' and task['state'] == 'queued':
-                self.store.update('tasks', task['id'], start_after=self.clock(), data={**task['data'], 'force': True})
+                return self.request_start(task, d)
             elif what == 'ship' and task['state'] == 'done':
                 self.ship(task)
             elif what == 'answer' and task['state'] == 'asks':

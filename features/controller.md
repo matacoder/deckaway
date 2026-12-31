@@ -7,6 +7,13 @@ Researched independently by Fable 5.2, GPT-6.3 Astra and Gemini Neon, merged her
 core. It replaces phases 3-6 of `harness-of-harnesses.md`, where the orchestrator was a skill inside one agent's
 session. The owner's decisions of 2026-12-30 are in the next section and win over the rest. It becomes 3.0.
 
+## Starting a queued task
+
+The queue names unfinished prerequisites. Start now asks before starting without their changes.
+It bypasses hours, pace, project pause and retry delays. Repository preparation, the two active
+slots and available working copies still apply. The queue shows the reason and any retry time.
+Earlier pages can raise priority but cannot remove a prerequisite.
+
 ## The owner's decisions (2026-12-30)
 - A project, not a folder: several repositories, also on other computers , which the controller may
   find and add itself; several working groups (Telegram chats where people write what they want).

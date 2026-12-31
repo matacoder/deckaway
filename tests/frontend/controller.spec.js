@@ -1164,3 +1164,69 @@ test('a planned task says whose end it waits for, and trouble says it is tried a
   await expect(page.locator('.ctl-card.asks')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
+
+test('Start now keeps the pressed button and confirms each dependency on a phone', async ({ app, page }) => {
+  const one = project(), queued = one.tasks[0], calls = [];
+  queued.wait = { reason: 'after', urgent: true, task: { id: 2, title: one.tasks[1].title } };
+  app.controllers = [one];
+  let finish;
+  const pending = new Promise(resolve => { finish = resolve; });
+  await page.route('**/api/controller_act', async route => {
+    calls.push(route.request().postDataJSON());
+    if (calls.length === 1) return route.fulfill({ json: { ok: false, task: { id: 5, title: 'Новая зависимость' } } });
+    await pending;
+    queued.state = 'running';
+    await route.fulfill({ json: { ok: true } });
+  });
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  const start = page.locator('#ctl_queue .go');
+  await expect(page.locator('#ctl_queue')).toContainText(one.tasks[1].title);
+  await start.tap();
+  await expect(page.locator('#confirm_text')).toContainText(one.tasks[1].title);
+  await page.locator('#confirm_dlg [value=cancel]').tap();
+  expect(calls).toEqual([]);
+  await start.scrollIntoViewIfNeeded();
+  const box = await start.boundingBox();
+  await page.mouse.move(box.x + 10, box.y + 10);
+  await page.mouse.down();
+  one.tasks[0].title += '!';
+  await page.evaluate(() => loadController());
+  await page.mouse.up();
+  await page.locator('#confirm_ok').tap();
+  await expect(page.locator('#confirm_text')).toContainText('Новая зависимость');
+  expect(calls).toHaveLength(1);
+  await page.locator('#confirm_ok').tap();
+  await expect(start).toBeDisabled();
+  await expect(start).toHaveText('Начинаю…');
+  await start.evaluate(button => button.click());
+  expect(calls).toEqual([2, 5].map(without => ({ id: 3, do: 'go', without })));
+  finish();
+  await expect(page.locator('#ctl_now')).toContainText(queued.title);
+  await expect(start).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test('an older remote project can retry a failed start and explains the upgrade', async ({ app, page }) => {
+  const deck = 'a'.repeat(24);
+  let attempts = 0;
+  await page.route('**/api/decks', route => route.fulfill({ json: { decks: [{ id: deck, name: 'Mac' }] } }));
+  await page.route(`**/deck/${deck}/**`, route => {
+    const { pathname } = new URL(route.request().url());
+    if (pathname.endsWith('/controllers')) return route.fulfill({ json: { projects: [{ id: 1, name: 'Remote', counts: {} }] } });
+    if (pathname.endsWith('/controller')) return route.fulfill({ json: project() });
+    if (pathname.endsWith('/controller_act') && !attempts++) return route.abort();
+    return route.fulfill({ json: { ok: true, sessions: [] } });
+  });
+  await app.open({ width: 390, height: 844 });
+  await showProjects(page);
+  await page.locator('.ctl-row', { hasText: 'Remote' }).click();
+  const start = page.locator('#ctl_queue .go');
+  await start.tap();
+  await expect(page.getByText(/Не начато:/)).toBeVisible();
+  await expect(start).toBeEnabled();
+  await start.tap();
+  await expect(page.getByText(/Если задача не начнётся/)).toBeVisible();
+  await expect(page.locator('#toast')).toHaveClass(/\binfo\b/);
+  expect(attempts).toBe(2);
+});

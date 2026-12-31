@@ -1471,6 +1471,18 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-step.asks{color:var(--fg2);font-weight:600}.ctl-step.asks .ctl-dot{border-color:var(--warn);background:var(--warn)}
 .ctl-step.changes .ctl-dot{border-color:var(--warn);color:var(--warn)}.ctl-step.failed .ctl-dot{border-color:var(--bad);color:var(--bad-text)}
 .ctl-heading{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:var(--t-13);font-weight:600;color:var(--fg2)}
+.ctl-task-when .ctl-dim{overflow-wrap:anywhere;min-width:0}
+.ctl-btn.go{min-width:128px}
+/* Pressed: answers at once, cannot be pressed twice, stays readable (no .45 fade of a disabled button). */
+.ctl-btn[aria-busy=true]{display:inline-flex;align-items:center;justify-content:center;gap:var(--s-8);color:var(--mut)}
+.ctl-btn[aria-busy=true]:disabled{opacity:1}
+.ctl-btn .spinner{flex:none;width:var(--icon-sm);height:var(--icon-sm)}
+@media (max-width:760px),(pointer:coarse) and (max-height:500px){
+  /* Alone in its row, "Не брать" stays in the right half: it never slides under the finger that pressed "Начать сейчас". */
+  .ctl-task>.ctl-btn:only-of-type{flex:0 0 calc(50% - var(--s-4));margin-left:auto}
+  /* The question stands in the middle of the screen, not at its upper edge. */
+  #confirm_dlg{bottom:0}
+}
 .ctl-task,.ctl-past{border-top:1px solid var(--bd)}
 .ctl-task{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 0}
 .ctl-task-text{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;text-align:left}

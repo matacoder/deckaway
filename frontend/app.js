@@ -158,7 +158,7 @@ function setConnection(next){
   }else{pill.className="conn bad";pill.textContent=tr("Нет связи с панелью · повторяю");pill.hidden=false}
   connection=next;
 }
-function toast(m,info,action){
+function toast(m,info,action,duration){
   if(m===STALE)return;
   // The phone drawer is not in the top layer and clips what is inside it: the toast stays on the page, above it.
   const drawer=document.body.classList.contains("project-drawer")?$("project_dlg"):null;
@@ -168,7 +168,7 @@ function toast(m,info,action){
   // The whole toast closes on a tap; the mark only says so.
   const close=svgIcon("x");close.classList.add("toast-x");t.append(close);
   t.setAttribute("role",info?"status":"alert");t.setAttribute("aria-live",info?"polite":"assertive");
-  t.classList.add("on");clearTimeout(t._h);t._h=setTimeout(hideToast,action?12000:(info?2200:8000));
+  t.classList.add("on");clearTimeout(t._h);t._h=setTimeout(hideToast,duration??(action?12000:info?2200:8000));
 }
 function hideToast(){$("toast").classList.remove("on")}
 $("toast").addEventListener("click",hideToast);
