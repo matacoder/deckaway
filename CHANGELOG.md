@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.11.1
+
+- A task stopped at the very moment its local model was starting no longer leaves the agent running unseen.
+
 ## 3.11.0
 
 - **A task no longer asks what the program can settle.** "Reworked 3 times, go on?" is gone: failed checks and every review have a count of their own, and what the design and journey reviews still wish for after two returns is listed in the result instead of holding it. Real faults that stay stop the task with the reason, and a hint in words helps the next try.

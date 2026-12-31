@@ -26,6 +26,7 @@ PING = 12
 TOOLS = 'Read,Grep,Glob,Edit,Write,Bash'
 FOREIGN = ('ANTHROPIC_', 'CLAUDE_', 'OPENAI_', 'GEMINI_', 'GOOGLE_API_KEY', 'AGENT_DECK_LOCAL_TOKEN', 'PANEL_PASSWORD')
 CONTROL_LIMIT = 512 * 1024
+STOP = {'held': False, 'asked': False}
 
 
 def wrap(model, argv):
@@ -135,6 +136,15 @@ def refused(lines):
         return False
 
 
+def stopped(*_):
+    if STOP['held']:  # The agent is being started: it can be ended only once its process is known.
+        STOP['asked'] = True
+        return
+    for number in (signal.SIGTERM, signal.SIGHUP):  # The second signal must not cut the cleaning short.
+        signal.signal(number, signal.SIG_IGN)
+    raise SystemExit(LOST)
+
+
 def end(process):
     if process.poll() is None:
         try:
@@ -164,12 +174,16 @@ def work(lease, argv, source=None, out=None, err=None):
     source, out, err = source or sys.stdin.buffer, out or sys.stdout.buffer, err or sys.stderr.buffer
     results, secret = [], (lease.key.encode(), lease.relay.token.encode())
     with tempfile.TemporaryDirectory(prefix='deckaway-local-', ignore_cleanup_errors=True) as scratch:
+        STOP['held'] = True
         process = subprocess.Popen(argv, env=environment(lease, scratch, os.environ), stdin=source, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         readers = [threading.Thread(target=pour, args=(process.stdout, out, secret, results), daemon=True),
                    threading.Thread(target=pour, args=(process.stderr, err, secret), daemon=True)]
         for reader in readers:
             reader.start()
         try:
+            STOP['held'] = False
+            if STOP['asked']:
+                stopped()
             watch(process, lease)
         finally:
             end(process)
@@ -202,11 +216,6 @@ def main(argv):
 
 
 if __name__ == '__main__':
-    def stopped(*_):
-        for number in (signal.SIGTERM, signal.SIGHUP):  # The second signal must not cut the cleaning short.
-            signal.signal(number, signal.SIG_IGN)
-        raise SystemExit(LOST)
-
     signal.signal(signal.SIGTERM, stopped)
     signal.signal(signal.SIGHUP, stopped)
     sys.exit(main(sys.argv[1:]))

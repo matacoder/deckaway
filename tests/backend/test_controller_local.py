@@ -357,6 +357,22 @@ class LauncherTest(unittest.TestCase):
         with self.assertRaises(ProcessLookupError):
             os.kill(int((self.home / 'pid').read_text()), 0)
 
+    def test_a_stop_while_the_agent_starts_ends_it_too(self):
+        slow = ('import runpy, subprocess, sys, time\nreal = subprocess.Popen\n'
+                'def late(*a, **k):\n    process = real(*a, **k)\n    time.sleep(1)\n    return process\n'
+                'subprocess.Popen = late\nsys.argv = sys.argv[1:]\nrunpy.run_path(sys.argv[0], run_name="__main__")\n')
+        agent = self.home / 'claude'
+        agent.write_text('#!/bin/sh\necho $$ > pid.new; mv pid.new pid; exec sleep 20\n')
+        agent.chmod(0o700)
+        process = subprocess.Popen([sys.executable, '-c', slow, str(ROOT / 'integrations/controller_local.py'), self.model['id'], 'qwen/qwen3.8-27b', str(agent)],
+                                   env={**os.environ, 'HOME': str(self.home)}, cwd=self.home, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.wait_for('pid')
+        process.send_signal(signal.SIGHUP)
+        process.communicate(timeout=30)
+        self.assertEqual((process.returncode, self.claims), (launcher.LOST, []))
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int((self.home / 'pid').read_text()), 0)
+
     def test_the_model_s_time_ends_before_the_controller_s(self):
         from integrations import controller_rules, local_worker
         self.assertLess(launcher.LONGEST, controller_rules.LONGEST)
