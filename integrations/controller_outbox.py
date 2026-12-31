@@ -12,7 +12,7 @@ from .controller_limits import GOES_ON
 from .controller_rules import clean, quiet
 from .controller_shots import PNG
 
-RETRIED = ('checks', 'show', 'commit', 'ship')  # A failed command: the page offers only to run it again.
+RETRIED = ('setup', 'trial', 'checks', 'show', 'commit', 'ship')  # A failed command: the page offers only to run it again.
 PICTURES, LARGEST = 10, 10 * 1024 * 1024
 BATCH, FIRST = 50, 3600  # News in one answer; at most so many seconds back for a computer that comes for the first time.
 CLOSED = 'Этот вопрос уже закрыт, ответ не передан. Остальное можно написать на странице проекта.'

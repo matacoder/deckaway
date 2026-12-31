@@ -5,12 +5,13 @@ of its own and nobody's terminal is in it, and it is left as it was. The work it
 what a cancelled task had written is kept under `refs/deckaway/parked/N`, and code put aside while its task is planned
 again under `refs/deckaway/aside/N`, both on no branch.
 """
+import hashlib
 from pathlib import Path
 import subprocess
 
 from .controller_runs import git
 
-EMPTY = {'trees': [], 'base': '', 'show': '', 'card': '', 'note': '', 'commit': '', 'ship': '', 'setup': '', 'checks': '', 'auto': ''}
+EMPTY = {'trees': [], 'base': '', 'show': '', 'card': '', 'note': '', 'commit': '', 'ship': '', 'setup': '', 'each': '', 'checks': '', 'auto': ''}
 COMMIT = 'git add -A && git commit -q -F -'
 
 
@@ -22,6 +23,7 @@ def checked(given):
         raise ValueError('Проверьте список рабочих деревьев')
     if not all(isinstance(value, str) and len(value) <= 2000 for value in values.values()):
         raise ValueError('Слишком длинный текст')
+    values['each'] = 'yes' if values['each'].strip() == 'yes' else ''
     if values['base'].strip().startswith('-'):
         raise ValueError('Проверьте название ветки')
     return {'trees': [tree.strip() for tree in trees], **{name: value.strip() for name, value in values.items()}}
@@ -34,16 +36,154 @@ def fetch(repo, base):
         git(repo, 'fetch', '-q', remote, timeout=180)
 
 
-def free(tree, base, taken, terminals):
-    if str(tree) in taken or not (tree / '.git').exists() or any(Path(path) == tree or tree in Path(path).parents for path in terminals):
-        return False
+def marker(own, tree):
+    return own.parent.parent / 'unprepared' / hashlib.sha256(str(tree).encode()).hexdigest()
+
+
+def registered(path):
+    records = {}
+    for block in git(path, 'worktree', 'list', '--porcelain').split('\n\n'):
+        fields = dict(line.partition(' ')[::2] for line in block.split('\n') if line)
+        if 'worktree' in fields:
+            records[Path(fields['worktree']).resolve()] = fields
+    return records
+
+
+def in_progress(admin):
+    return any((admin / name).exists() for name in ('index.lock', 'HEAD.lock', 'MERGE_HEAD', 'CHERRY_PICK_HEAD',
+                                                     'REVERT_HEAD', 'rebase-apply', 'rebase-merge', 'sequencer', 'BISECT_START'))
+
+
+def inspect_tree(path, tree, record, base, taken, terminals):
+    if str(tree) in taken:
+        return 'busy'
+    if any(tree == folder or tree in folder.parents for folder in terminals):
+        return 'terminal'
+    if tree == path or '.git' in tree.parts:
+        return 'folder'
+    if 'locked' in record:
+        return 'locked'
     try:
-        return not git(tree, 'status', '--porcelain').strip() and git(tree, 'rev-list', '--count', f'{base}..HEAD').strip() == '0'
-    except (ValueError, OSError, subprocess.SubprocessError):
-        return False
+        tree.lstat()
+    except FileNotFoundError:
+        if path not in tree.parents and not tree.parent.is_dir():
+            return 'unavailable'
+        if record:
+            # Git keeps the index and HEAD even when the checkout is gone.
+            if not record.get('HEAD') or git(path, 'rev-list', '--count', base + '..' + record['HEAD']).strip() != '0':
+                return 'unpushed'
+            admin = Path(git(path, 'rev-parse', '--path-format=absolute', '--git-common-dir').strip()) / 'worktrees'
+            entry = next((d for d in admin.iterdir() if (d / 'gitdir').read_text().rstrip('\n') == str(tree / '.git')), None)
+            if not entry or not (entry / 'index').is_file() or in_progress(entry):
+                return 'git'
+            args = ('--git-dir=' + str(entry), '--work-tree=' + str(path))
+            if git(path, *args, 'diff-index', '--cached', '--name-only', record['HEAD']):
+                return 'dirty'
+            # Branch reflogs are shared. Only this checkout's HEAD history disappears with its entry.
+            heads = git(path, *args, 'reflog', 'show', '--format=%H', 'HEAD').splitlines()
+            for start in range(0, len(heads), 256):
+                if git(path, 'rev-list', '-1', *heads[start:start + 256], '--not', '--branches', '--tags', '--remotes').strip():
+                    return 'unpushed'
+        return 'missing'
+    if not record or not (tree / '.git').is_file() or (tree / '.git').is_symlink():
+        return 'folder'
+    if not Path(git(tree, 'rev-parse', '--path-format=absolute', '--git-common-dir').strip()).samefile(
+            git(path, 'rev-parse', '--path-format=absolute', '--git-common-dir').strip()):
+        return 'folder'
+    admin = Path(git(tree, 'rev-parse', '--absolute-git-dir').strip())
+    if not (admin / 'gitdir').is_file() or Path((admin / 'gitdir').read_text().rstrip('\n')).resolve() != tree / '.git':
+        return 'folder'
+    if in_progress(admin) or git(tree, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none'):
+        return 'dirty'
+    if git(tree, 'rev-list', '--count', f'{base}..HEAD').strip() != '0':
+        return 'unpushed'
+    return 'ready'
 
 
-def take(repo, own, branch, taken, terminals):
+def pool(path, names, base, own, taken, terminals, wait, refresh=None):
+    taken = {str(Path(name).resolve()) for name in taken if name}
+    records = registered(path)
+    folders = [Path(p).resolve() for p in terminals]
+    blocked, busy, options = [], False, []
+    for name in names:
+        tree = Path(name)
+        try:
+            tree = (path / tree.expanduser()).resolve()
+            if any(parent in records and parent != path for parent in tree.parents):
+                state = 'folder'
+            else:
+                state = inspect_tree(path, tree, records.get(tree, {}), base, taken, folders)
+                if state == 'ready' and marker(own, tree).exists():
+                    state = 'setup'
+        except OSError:
+            state = 'unavailable'
+        except (ValueError, RuntimeError, subprocess.SubprocessError):
+            state = 'git'
+        if state == 'busy':
+            busy = True
+        elif state in ('ready', 'setup', 'missing'):
+            options.append((state, tree))
+        else:
+            blocked.append(dict(name=tree.name, path=str(tree), reason=state))
+    if refresh and (options or any(row['reason'] == 'unpushed' for row in blocked)):
+        fetch(path, refresh)
+        base = git(path, 'rev-parse', '--verify', f'{refresh}^{{commit}}').strip()
+        return pool(path, names, base, own, taken, terminals, wait)
+    for state, tree in sorted(options, key=lambda pair: ('ready', 'setup', 'missing').index(pair[0])):
+        try:
+            if state == 'missing':
+                flag = marker(own, tree)
+                flag.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                flag.touch(mode=0o600)
+                if path in tree.parents:
+                    tree.parent.mkdir(parents=True, exist_ok=True)
+                if tree.exists() or tree.is_symlink():
+                    raise FileExistsError
+                force = ['-f'] if tree in records else []
+                git(path, 'worktree', 'add', '--detach', *force, str(tree), base, timeout=300)
+            else:
+                git(tree, 'merge', '-q', '--ff-only', '--no-overwrite-ignore', base, timeout=300)
+            return tree, base
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            blocked.append(dict(name=tree.name, path=str(tree), reason='unavailable' if isinstance(error, OSError) else 'git'))
+    if wait is not None:
+        wait.update(blocked=blocked, stuck=not busy)
+
+
+def check_setup_head(tree, base):
+    if Path(git(tree, 'rev-parse', '--show-toplevel').strip()).resolve() != Path(tree).resolve() or git(tree, 'rev-parse', 'HEAD').strip() != base:
+        raise ValueError('Проверьте рабочую копию')
+
+
+def refresh_setup(repo, tree, base):
+    """Retry from the current main branch without overwriting ignored local settings."""
+    path, branch = repo['path'], repo['settings']['base'] or 'HEAD'
+    fetch(path, branch)
+    new = git(path, 'rev-parse', '--verify', f'{branch}^{{commit}}').strip()
+    if new != base:
+        git(tree, 'merge', '-q', '--ff-only', '--no-overwrite-ignore', new, timeout=300)
+        check_setup_head(tree, new)
+    return new
+
+
+def clean_setup(tree, base):
+    """Only clean a previously clean checkout. Never stage generated credentials."""
+    check_setup_head(tree, base)
+    git(tree, 'reset', '-q', '--hard', base)
+    removed = git(tree, 'ls-files', '--others', '--exclude-standard', '-z').split('\0')
+    git(tree, 'clean', '-fdq')
+    if git(tree, 'status', '--porcelain', '--untracked-files=all'):
+        raise ValueError('В рабочем дереве осталось несохранённое')
+    return ', '.join(filter(None, removed[:10]))[:500]
+
+
+def needs_setup(repo, own, tree):
+    if tree == own:
+        return bool(repo['settings'].get('each') and repo['settings']['setup'])
+    return marker(own, tree).exists()
+
+
+def take(repo, own, branch, taken, terminals, wait=None):
     """(tree, the commit the task starts from), or None while every fixed tree is busy."""
     settings, path = repo['settings'], Path(repo['path'])
     if not settings['trees']:
@@ -53,31 +193,20 @@ def take(repo, own, branch, taken, terminals):
             own.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
             git(path, 'worktree', 'add', '-b', branch, str(own), settings['base'] or 'HEAD', timeout=300)
         return own, git(own, 'rev-parse', 'HEAD').strip()
-    base = None
-    for name in settings['trees']:
-        tree = (path / Path(name).expanduser()).resolve()
-        if tree == path.resolve() or not free(tree, base or 'HEAD', taken, terminals):
-            continue
-        if base is None:
-            if settings['base']:
-                fetch(path, settings['base'])
-            ref = settings['base'] or 'HEAD'
-            base = git(path, 'rev-parse', '--verify', f'{ref}^{{commit}}').strip()
-            if not free(tree, base, taken, terminals):
-                continue
-        git(tree, 'merge', '-q', '--ff-only', base, timeout=300)
-        return tree, base
-    return None
+    base = git(path, 'rev-parse', '--verify', 'HEAD^{commit}').strip()
+    return pool(path.resolve(), settings['trees'], base, own, taken, terminals, wait, settings['base'])
 
 
-def reopen(repo, own, branch, taken, terminals):
+
+def reopen(repo, own, branch, taken, terminals, wait=None):
     """A tree holding a finished task's branch again, for its rollout; None while every fixed tree is busy."""
     path = Path(repo['path'])
     if not repo['settings']['trees']:
         if not own.exists():
             git(path, 'worktree', 'add', str(own), branch, timeout=300)
         return own, git(own, 'rev-parse', 'HEAD').strip()
-    if place := take(repo, own, branch, taken, terminals):
+    place = take(repo, own, branch, taken, terminals, wait)
+    if place and not marker(own, place[0]).exists():
         git(place[0], 'reset', '-q', '--hard', branch)
     return place
 
@@ -184,7 +313,8 @@ def release(repo, tree, base, own, branch, task):
         if tree.exists():
             raise ValueError('Не получилось убрать рабочую копию')
     if tree == Path(own):
-        git(repo['path'], 'worktree', 'prune')
+        if tree.resolve() in registered(repo['path']):
+            git(repo['path'], 'worktree', 'remove', str(tree.resolve()))
         git(repo['path'], 'branch', '-D', branch, check=False)
 
 

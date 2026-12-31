@@ -41,6 +41,7 @@ function ctlPickBody(one,typed){
   const {settings,there,folder}=one.offer,commands=Object.entries(CTL_REPO).filter(([key])=>key!=="base"&&settings[key]?.trim());
   const box=el("div","ctl-one-body",...(there?[]:[el("span","ctl-dim",tr("Скачаю в {0}",[folder]))]),
     ...(commands.length?[el("dl","ctl-commands",...commands.flatMap(([key,[title]])=>[el("dt","ctl-dim",tr(title)),el("dd","",settings[key])]))]:[]),
+    ...(settings.each&&settings.setup&&!settings.trees?.length?[el("span","",tr("Запускать подготовку и в каждой временной копии"))]:[]),
     ...(settings.auto&&settings.ship?[el("span","",tr("Выкатывать сразу, как пройдут проверки и ревью"))]:[]));
   if(!settings.checks){
     const checks=ctlInput("text",one.checks,"npm test");checks.oninput=()=>{one.checks=checks.value;typed()};

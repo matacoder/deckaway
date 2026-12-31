@@ -112,7 +112,7 @@ class Additions:
 
     def changed(self, task, data, retitle, why, **values):
         """Another thing is asked for now. A task not begun, or only opening its card, will read it by itself."""
-        if data.get('base') and task['stage'] != 'card' or task['stage'] == 'place' and data.get('run'):
+        if data.get('base') and task['stage'] not in ('card', 'setup', 'trial') or task['stage'] == 'place' and data.get('run'):
             data['fresh'] = why
         self.store.update('tasks', task['id'], title=retitle or task['title'], data=data, **values)
 
@@ -139,7 +139,7 @@ class Additions:
 
     def take_out(self, task, found, title, retitle='', local=False):
         data = {**task['data'], 'added': [one for one in task['data']['added'] if one is not found]}
-        if data.get('base') and task['stage'] != 'card':
+        if data.get('base') and task['stage'] not in ('card', 'setup', 'trial'):
             data['removed'] = [*data.get('removed', []), found['text']]
         self.changed(task, data, retitle, 'Дополнение убрано')
         self.tell(task, self.worded('Вынесено из задачи „{0}“: {1}' if title else 'Убрано из задачи „{0}“: {1}', task, found['text']))

@@ -2,9 +2,9 @@
 // (integrations/controller.py) runs the agents; this page shows what is going on, what waits, and the history of
 // every stage: who did it, what it said, how often it was sent back. Bundled before app.js; nothing runs at load.
 const CTL_POLL=3000;
-const CTL_STAGES={place:"Выбор репозитория",card:"Карточка",journey:"Путь человека",architecture:"План",arch_review:"Ревью плана",samples:"Данные",before:"Как сейчас",mockup:"Мокап",build:"Код",checks:"Проверки",code_review:"Ревью кода",show:"Снимки",design_review:"Ревью дизайна",journey_review:"Ревью пути",commit:"Коммит",ship:"Выкат"};
+const CTL_STAGES={place:"Выбор репозитория",setup:"Подготовка копии",trial:"Проверка копии",card:"Карточка",journey:"Путь человека",architecture:"План",arch_review:"Ревью плана",samples:"Данные",before:"Как сейчас",mockup:"Мокап",build:"Код",checks:"Проверки",code_review:"Ревью кода",show:"Снимки",design_review:"Ревью дизайна",journey_review:"Ревью пути",commit:"Коммит",ship:"Выкат"};
 // What the owner follows; the stages above are what is inside.
-const CTL_PHASES={plan:["Планирование",["place","card","journey","architecture","arch_review"]],design:["Дизайн",["samples","before","mockup"]],build:["Исполнение",["build","checks"]],review:["Ревью",["code_review","show","design_review","journey_review"]],ship:["Выкат",["commit","ship"]]};
+const CTL_PHASES={plan:["Планирование",["place","setup","trial","card","journey","architecture","arch_review"]],design:["Дизайн",["samples","before","mockup"]],build:["Исполнение",["build","checks"]],review:["Ревью",["code_review","show","design_review","journey_review"]],ship:["Выкат",["commit","ship"]]};
 const CTL_DOING={place:"выбирает репозиторий",card:"открывает карточку в трекере",samples:"готовит данные для снимков",before:"снимает экран как сейчас",mockup:"рисует мокап",show:"снимает результат",journey:"проходит путь человека",architecture:"составляет план",arch_review:"проверяет план",build:"пишет код",checks:"запускает проверки",code_review:"проверяет код",design_review:"проверяет дизайн",journey_review:"проходит путь по готовому",commit:"сохраняет коммит",ship:"выкатывает",clone:"скачивает репозиторий",setup:"готовит проект",trial:"запускает проверки"};
 const CTL_PREPARE={clone:"Скачать",setup:"Подготовить",trial:"Проверить"};
 const CTL_RUN={running:"идёт",ok:"принято",changes:"вернул на доработку",failed:"не справился",stopped:"остановлено",skipped:"пропущено"};
@@ -13,13 +13,23 @@ const ctl={on:false,back:"",deck:"",id:null,key:null,projects:[],asked:new Map()
 
 /* ---------- pure: tests require these ---------- */
 // Stages of a task as steps: the latest run of each decides its look; a stage the task skips is not shown.
+function ctlRolloutSetup(task){
+  if(task.for_ship)return true;
+  const commit=task.runs.findIndex(run=>run.stage==="commit"&&run.state==="ok");
+  return commit>=0&&task.runs.slice(commit+1).some(run=>["setup","trial"].includes(run.stage));
+}
 function ctlSteps(task){
   const latest={};
   for(const run of task.runs)latest[run.stage]=run;
   if(task.prepare)return Object.keys(CTL_PREPARE).map(stage=>({stage,agent:"",state:stage===task.stage&&task.state==="running"?"running":latest[stage]?.state||"ahead"}));
   // A task with a screen has the mockup and the pictures; what a project has no command for never appears ahead.
-  const planned=Object.keys(CTL_STAGES).filter(stage=>latest[stage]||stage===task.stage||
-    !(stage==="arch_review"&&task.size==="S"||["mockup","show","design_review"].includes(stage)&&task.size&&!task.ui||stage==="place"||stage==="card"||stage==="ship"&&!task.ships||["samples","before"].includes(stage)&&!(task.stand&&task.ui)));
+  const order=Object.keys(CTL_STAGES);
+  if(ctlRolloutSetup(task)){
+    const preparation=order.splice(order.indexOf("setup"),2);
+    order.splice(order.indexOf("ship"),0,...preparation);
+  }
+  const planned=order.filter(stage=>latest[stage]||stage===task.stage||
+    !(stage==="arch_review"&&task.size==="S"||["mockup","show","design_review"].includes(stage)&&task.size&&!task.ui||["place","setup","trial","card"].includes(stage)||stage==="ship"&&!task.ships||["samples","before"].includes(stage)&&!(task.stand&&task.ui)));
   const at=planned.indexOf(task.stage);
   return planned.map((stage,i)=>{
     const run=latest[stage];
@@ -38,9 +48,11 @@ function ctlPhases(task){
   const steps=ctlSteps(task),ended=task.state==="done"||task.state==="cancelled",current=ended?"":task.stage;
   if(task.prepare)return steps.map(({stage,state})=>({phase:stage,title:CTL_PREPARE[stage],state:stage===current?task.state==="asks"?"asks":"running":state==="ok"||task.state==="done"?"ok":"ahead",any:true}));
   const phases=Object.entries(CTL_PHASES);
-  const at=phases.findIndex(([, [,stages]])=>stages.includes(task.stage));
+  const rollout=ctlRolloutSetup(task);
+  const belongs=(phase,stages,stage)=>rollout&&["setup","trial"].includes(stage)?phase==="ship":stages.includes(stage);
+  const at=phases.findIndex(([phase,[,stages]])=>belongs(phase,stages,task.stage));
   return phases.map(([phase,[title,stages]],index)=>{
-    const inside=steps.filter(step=>stages.includes(step.stage));
+    const inside=steps.filter(step=>belongs(phase,stages,step.stage));
     let state=index<at?"ok":"ahead";
     if(task.state==="done")state=phase!=="ship"||task.shipped||!task.ships?"ok":"ahead";
     else if(index===at&&!ended&&task.state!=="queued")state=ctlQuiet(task)?"limit":task.state==="asks"?"asks":"running";
@@ -293,13 +305,13 @@ function ctlPipeline(task){
 }
 function ctlCurrent(task){
   const run=task.runs.at(-1),asks=task.state==="asks",rounds=ctlRounds(task);
-  const card=el("article","ctl-card"+(asks&&!ctlQuiet(task)?" asks":""),el("div","ctl-card-top",el("div","ctl-card-title",el("h3","",task.title),...ctlWhere(task),task.watcher?el("span","ctl-dim",task.watcher.name):""),ctlButton(tr(task.stage==="place"?"Не брать":"Отменить"),()=>ctlStop(task))));
+  const card=el("article","ctl-card"+(asks&&!ctlQuiet(task)?" asks":""),el("div","ctl-card-top",el("div","ctl-card-title",el("h3","",task.title),...ctlWhere(task),task.watcher?el("span","ctl-dim",task.watcher.name):""),ctlButton(tr(task.for_ship?"Отменить выкат":task.stage==="place"?"Не брать":"Отменить"),()=>ctlStop(task))));
   const locals=ctlLocals(task),mine=run?.agent==="local"&&locals.find(found=>found.run===run);
   if(asks)card.append(ctlQuestion(task));
   else if(task.wait?.reason&&!task.behind)card.append(el("div","ctl-wait",el("p","ctl-doing ctl-later",svgIcon("clock"),el("span","",ctlReason(task.wait,ctl.data.settings))),...ctlHolders(task.wait)));
   else if(task.behind||task.pause)card.append(el("p","ctl-doing ctl-later",svgIcon("clock"),el("span","",task.pause?tr("Сбой сети или Git. Попробую ещё раз сам."):tr("План готов. Начну писать код, когда закончится «{0}»",[task.behind.title]))));
   else if(run){
-    const doing=ctlDoing(run,el("b","",mine?tr("Локальная модель"):ctlName(run)),el("span","",tr(CTL_DOING[run.stage])),el("span","ctl-dim",[tr("{0} мин",[Math.max(0,Math.round((now()-run.started)/60))]),rounds>1?tr("круг {0}",[rounds]):""].filter(Boolean).join(" · ")));
+    const doing=ctlDoing(run,el("b","",mine?tr("Локальная модель"):ctlName(run)),el("span","",!task.prepare&&["setup","trial"].includes(run.stage)?tr(run.stage==="setup"?"готовит копию {0}":"проверяет копию {0}",[task.copy||""]).trim():tr(CTL_DOING[run.stage])),el("span","ctl-dim",[tr("{0} мин",[Math.max(0,Math.round((now()-run.started)/60))]),rounds>1?tr("круг {0}",[rounds]):""].filter(Boolean).join(" · ")));
     card.append(locals.length?el("div","ctl-doing-local",doing,...(mine?[ctlLocalLine(mine,task,true)]:[]),...locals.filter(found=>found!==mine).map(found=>ctlLocalLine(found,task))):doing);
   }
   card.append(ctlPipeline(task));
@@ -326,11 +338,13 @@ function ctlQuestion(task){
   if(task.choice==="stuck")return el("div","ctl-question",...locals,el("p","",task.question||""),
     el("div","ctl-choice",ctlRetry(task),ctlButton(tr("Принять как есть"),()=>ctlSend("controller_act",{id:task.id,do:"accept"},"Не принято"))),ctlAnswerBox(task,tr("Подсказка")));
   // A command that failed has nothing to be told: it is only run again.
-  if(task.prepare||["checks","show","commit","ship"].includes(task.stage))return el("div","ctl-question",...locals,el("p","ctl-tail",task.question||""),ctlRetry(task));
+  if(task.prepare||["setup","trial","checks","show","commit","ship"].includes(task.stage))return el("div","ctl-question",...locals,el("p","ctl-tail",task.question||""),ctlRetry(task));
   return el("div","ctl-question",...locals,el("p","",task.question||""),ctlAnswerBox(task,tr("Ваш ответ")));
 }
 async function ctlStop(task){
-  if(task.state!=="queued"&&task.stage!=="place"&&!await confirmAction(tr("Отменить задачу?"),{text:tr("Агент остановится. Сделанное останется в отдельной рабочей копии."),confirm:tr("Отменить задачу"),danger:true}))return;
+  if(task.for_ship){
+    if(!await confirmAction(tr("Отменить выкат?"),{text:tr("Задача вернётся в «Сделано». Выкатить её можно будет позже."),confirm:tr("Отменить выкат"),danger:true}))return;
+  }else if(task.state!=="queued"&&task.stage!=="place"&&!await confirmAction(tr("Отменить задачу?"),{text:tr("Агент остановится. Сделанное останется в отдельной рабочей копии."),confirm:tr("Отменить задачу"),danger:true}))return;
   ctlSend("controller_act",{id:task.id,do:"stop"},"Не отменено");
 }
 // The newest result stands open while nothing else is going on: what was done is seen without looking for it.
@@ -341,7 +355,7 @@ function ctlPast(task,newest){
   head.type="button";head.setAttribute("aria-expanded",String(open));head.onclick=()=>ctlToggle(key);
   const past=el("div","ctl-past",head,...(open?[ctlPipeline(task),ctlWho(task),...ctlAskedList(task),ctlResult(task),ctlJudge(task),ctlRuns(task)]:[]),
     ...(task.prepare&&task.state==="cancelled"?[ctlButton(tr("Подготовить ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"again"},"Не начато"))]:[]),
-    ...(task.state==="done"&&task.ships&&!task.shipped?[ctlButton(tr("Выкатить"),()=>ctlShip(task),"ctl-btn pri")]:[]));
+    ...(task.ship_wait?[el("p","ctl-dim ctl-ship-wait",tr("Выкачу, когда освободится рабочая копия")),ctlButton(tr("Отменить выкат"),()=>ctlSend("controller_act",{id:task.id,do:"cancel_ship"},"Не отменено")),...(task.ship_wait.stuck&&task.ship_wait.blocked?.length?[ctlBlocked(task,task.ship_wait)]:[])]:task.state==="done"&&task.ships&&!task.shipped?[ctlButton(tr("Выкатить"),()=>ctlShip(task),"ctl-btn pri")]:[]));
   past.id="watch-task-"+task.id;return past;
 }
 async function ctlShip(task){
@@ -453,12 +467,14 @@ function ctlRepo(repo){
   const trees=ctlInput("textarea",repo.settings.trees.join("\n"),".claude/worktrees/w1");trees.rows=3;
   const fields=Object.fromEntries(Object.entries(CTL_REPO).map(([name,[,example]])=>[name,ctlInput("text",repo.settings[name]||"",example)]));
   const about=ctlAbout(repo),auto=ctlInput("checkbox","");auto.checked=!!repo.settings.auto;
-  const hints={checks:tr("Запускается после каждой правки кода, до ревью."),setup:tr("Запускается один раз, когда репозиторий подготавливается к работе."),ship:tr("Запускается в рабочей копии с веткой задачи: кнопкой «Выкатить» или сама, если это включено ниже."),show:tr("Снимает страницы из DECKAWAY_PAGES и складывает PNG в DECKAWAY_SHOTS: до работы и после неё."),card:tr("Название и текст задачи приходят в DECKAWAY_TITLE и DECKAWAY_BODY, номер карточки — в DECKAWAY_CARD.")};
+  const each=ctlInput("checkbox","");each.checked=!!repo.settings.each;
+  const hints={checks:tr("Запускается после каждой правки кода, до ревью."),setup:tr("Запускается при подключении и в каждой новой постоянной копии. Команда должна допускать повторный запуск."),ship:tr("Запускается в рабочей копии с веткой задачи: кнопкой «Выкатить» или сама, если это включено ниже."),show:tr("Снимает страницы из DECKAWAY_PAGES и складывает PNG в DECKAWAY_SHOTS: до работы и после неё."),card:tr("Название и текст задачи приходят в DECKAWAY_TITLE и DECKAWAY_BODY, номер карточки — в DECKAWAY_CARD.")};
   const box=el("details","ctl-repo",el("summary","",svgIcon("folder"),el("b","",repo.name),el("span","ctl-dim",repo.path),about.shown),
-    about.field,ctlField(tr("Постоянные рабочие деревья, по одному в строке"),trees,tr("Пусто: для каждой задачи своя рабочая копия.")),
+    about.field,ctlField(tr("Постоянные рабочие деревья, по одному в строке"),trees,tr("Недостающую копию контроллер создаст сам. Пусто: для каждой задачи своя рабочая копия.")),
     ...Object.entries(CTL_REPO).map(([name,[title]])=>ctlField(tr(title),fields[name],hints[name])),
+    el("label","ctl-check",each,el("span","",tr("Запускать подготовку и в каждой временной копии"))),
     el("label","ctl-check",auto,el("span","",tr("Выкатывать сразу, как пройдут проверки и ревью"))));
-  return {id:repo.id,box,about:()=>about.input.value.trim(),settings:()=>({auto:auto.checked?"yes":"",trees:trees.value.split("\n").map(line=>line.trim()).filter(Boolean),...Object.fromEntries(Object.entries(fields).map(([name,input])=>[name,input.value]))})};
+  return {id:repo.id,box,about:()=>about.input.value.trim(),settings:()=>({each:each.checked?"yes":"",auto:auto.checked?"yes":"",trees:trees.value.split("\n").map(line=>line.trim()).filter(Boolean),...Object.fromEntries(Object.entries(fields).map(([name,input])=>[name,input.value]))})};
 }
 function ctlField(label,input,hint){return el("label","ctl-field",el("span","",label),input,...(hint?[el("small","ctl-dim",hint)]:[]))}
 function ctlInput(type,value,placeholder=""){const input=el(type==="textarea"?"textarea":"input");if(type!=="textarea")input.type=type;input.value=value;input.placeholder=placeholder;return input}

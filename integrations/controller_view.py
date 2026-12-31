@@ -45,6 +45,11 @@ class View:
             data = task.pop('data')
             if task.pop('origin'):
                 task['watcher'] = data.get('watcher')
+            if data.get('resume'):
+                task['for_ship'] = data['resume'] == 'ship'
+                task['copy'] = Path(data['tree']).name
+            if task['state'] == 'done' and data.get('pool_wait'):
+                task['stage'], task['ship_wait'] = 'commit', data['pool_wait']
             placed = task['stage'] != 'place'  # Until then the task's repository is only a stand-in.
             task['ships'], task['prepare'] = placed and task['repo'] in ships and not data.get('prepare'), data.get('prepare') is True
             task['held'] = placed and task['state'] == 'queued' and task['wait']['reason'] == 'repo'

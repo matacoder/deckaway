@@ -1140,7 +1140,19 @@ test('the repository stands on the card, in the queue and in the history, and an
   await expect.poll(() => lastAct(app)).toEqual({ id: 6, do: 'split', added: 1 });
 });
 
-test('a repository keeps its fixed trees and its own commands',async ({ app, page }) => {
+for (const stage of ['setup', 'trial']) test(`stopping ${stage} before rollout only cancels the rollout`, async ({ app, page }) => {
+  app.controllers = [several(task(5, 'Поиск клиента', 'running', { stage, for_ship: true, copy: 'w2', runs: [run(1, stage, 'running', 'code', '')] }))];
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  await page.locator('.ctl-card').getByRole('button', { name: 'Отменить выкат' }).click();
+  await expect(page.locator('#confirm_dlg')).toContainText('Отменить выкат?');
+  await expect(page.locator('#confirm_text')).toHaveText('Задача вернётся в «Сделано». Выкатить её можно будет позже.');
+  await expect(page.locator('#confirm_ok')).toHaveText('Отменить выкат');
+  await page.locator('#confirm_ok').click();
+  await expect.poll(() => lastAct(app)).toEqual({ id: 5, do: 'stop' });
+});
+
+for (const each of ['', 'yes']) test(`a repository keeps its fixed trees and its own commands (each=${each})`, async ({ app, page }) => {
   app.controllers = [project()];
   await app.open({ width: 1280, height: 860 });
   await page.locator('.ctl-row').click();
@@ -1150,8 +1162,11 @@ test('a repository keeps its fixed trees and its own commands',async ({ app, pag
   await page.locator('.ctl-repo').getByLabel('Что здесь находится').fill(' Сайт клуба ');
   await page.locator('.ctl-repo').getByLabel('Постоянные рабочие деревья').fill('.claude/worktrees/w1\n.claude/worktrees/w2\n');
   await page.locator('.ctl-repo').getByLabel('Команда снимков').fill('just shots');
+  const checkbox = page.locator('.ctl-repo').getByLabel('Запускать подготовку и в каждой временной копии');
+  await expect(checkbox).not.toBeChecked();
+  if (each) await checkbox.check();
   await page.locator('#ctl_form > .pri').click();
-  await expect.poll(() => app.controllerActions.find(([action]) => action === 'repo')).toEqual(['repo', { id: 1, about: 'Сайт клуба', settings: { auto: '', trees: ['.claude/worktrees/w1', '.claude/worktrees/w2'], base: 'origin/main', show: 'just shots', card: '', note: '', commit: '', ship: '', setup: '', checks: '' } }]);
+  await expect.poll(() => app.controllerActions.find(([action]) => action === 'repo')).toEqual(['repo', { id: 1, about: 'Сайт клуба', settings: { each, auto: '', trees: ['.claude/worktrees/w1', '.claude/worktrees/w2'], base: 'origin/main', show: 'just shots', card: '', note: '', commit: '', ship: '', setup: '', checks: '' } }]);
 });
 
 test('a planned task says whose end it waits for, and trouble says it is tried again', async ({ app, page }) => {

@@ -22,7 +22,9 @@ function ctlQueue({queue,now:current},data){
     row.append(ctlButton(tr("Не брать"),()=>ctlStop(task)));
     row.id="watch-task-"+task.id;return row;
   });
-  return [ctlHeading(tr("Очередь"),queue.length+offers.length),...offers,...rows];
+  const blocked=new Map();
+  for(const task of queue)if(task.wait?.stuck&&task.wait.blocked?.length&&!blocked.has(task.repo))blocked.set(task.repo,ctlBlocked(task,task.wait));
+  return [ctlHeading(tr("Очередь"),queue.length+offers.length),...blocked.values(),...offers,...rows];
 }
 
 function ctlHolders(wait){
@@ -31,10 +33,11 @@ function ctlHolders(wait){
     const status=h.asks?tr("ждёт вашего ответа"):h.limits?tr("ждёт лимитов"):h.model?tr("ждёт локальную модель"):tr(CTL_DOING[h.stage]||"в работе");
     return el("li","",h.title+" · "+status);
   });
-  if(wait.outside)items.push(el("li","",tr("Деревьев вне проекта: {0}. В них открыт терминал или есть несохранённая работа.",[wait.outside])));
+  if(wait.outside&&!(wait.stuck&&wait.blocked?.length))items.push(el("li","",tr("Деревьев вне проекта: {0}. В них открыт терминал или есть несохранённая работа.",[wait.outside])));
   return items.length?[el("ul","ctl-holders",...items)]:[];
 }
 function ctlMayStart({wait,held}){
+  if(wait?.stuck)return false;
   return wait?wait.reason==="after"||!["repo","limits"].includes(wait.reason)&&!wait.accepted&&(!wait.urgent||["pause","hold"].includes(wait.reason)):!held;
 }
 function ctlReason(wait,settings){
@@ -47,7 +50,7 @@ function ctlReason(wait,settings){
     }
     case "model":return tr("Жду, когда освободится локальная модель");
     case "places":return wait.holders?tr("Занято мест: {0} из {1}",[wait.holders.length,wait.total]):tr("Начну, как только освободится место");
-    case "trees":return wait.total?tr("Все деревья заняты: {0} из {1}",[wait.total,wait.total]):tr("Начну, как только освободится рабочая копия");
+    case "trees":return wait.stuck?tr("Нет свободной рабочей копии"):wait.total?tr("Все деревья заняты: {0} из {1}",[wait.total,wait.total]):tr("Начну, как только освободится рабочая копия");
     case "turn":return tr("после текущей");
     case "hold":return tr("начну через {0} с",[Math.max(0,Math.round(wait.at-now()))]);
     case "paused":return tr("Проект на паузе");
@@ -106,3 +109,27 @@ function ctlDrawQueue(parts,data,repos,opened){
   ctlDraw("ctl_queue",[parts.queue,data.proposals,data.waits,data.settings,repos,parts.now.length,countdown&&Math.floor(now()/10),opened,[...ctlStarting.keys()]],()=>ctlQueue(parts,data));
 }
 if(typeof module!=="undefined")module.exports={ctlMayStart,ctlReason};
+
+function ctlBlocked(task,wait){
+  const reasons={
+    dirty:["Есть несохранённые изменения","Сохраните их в коммит или уберите"],
+    unpushed:["Есть неотправленные коммиты","Отправьте их в репозиторий"],
+    unavailable:["Папка или диск недоступны","Подключите диск или верните доступ к папке"],
+    terminal:["В копии открыт терминал","Закройте терминал или перейдите в другую папку"],
+    folder:["Путь занят другой папкой","Укажите свободный путь в настройках"],
+    locked:["Копия закреплена в Git","Проверьте причину блокировки в Git"],
+    missing:["Копия ещё не создана",task.ship_wait?"Подготовьте копию для выката":"Проверьте рабочую копию"],
+    setup:["Копия ещё не готова",task.ship_wait?"Подготовьте копию для выката":"Проверьте рабочую копию"],
+    git:["Ошибка Git","Проверьте рабочую копию"]
+  };
+  const rows=wait.blocked.map(({name,path,reason})=>{
+    const [why,action]=reasons[reason]||reasons.git;
+    const label=el("b","",name);label.title=path;
+    return el("li","ctl-copy",label,el("div","ctl-copy-text",el("span","",tr(why)),el("span","ctl-dim",tr(action))));
+  });
+  const title=tr("{0}: нет свободной рабочей копии",[ctlRepoOf(task)]);
+  const box=el("section","ctl-blocked",el("div","ctl-blocked-head",svgIcon("clock"),el("div","ctl-blocked-title",el("b","",title),el("span","ctl-dim",tr("Освободите любую копию, и я начну сам в течение минуты")))),
+    el("ul","ctl-copies",...rows),ctlButton(tr("Добавить копию в настройках"),toggleCtlForm));
+  box.setAttribute("aria-label",title);
+  return box;
+}

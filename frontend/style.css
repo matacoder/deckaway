@@ -1505,6 +1505,8 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-past>.ctl-asked{margin:0 0 var(--s-16) 36px}
 .ctl-past-head{display:flex;align-items:center;gap:12px;width:100%;padding:12px 0}
 .ctl-past-head>.ui-icon{color:var(--mut)}
+.ctl-past>.ctl-ship-wait{margin:0 0 var(--s-8) 36px}
+.ctl-past>.ctl-blocked{margin-left:36px}
 .ctl-past>.ctl-result,.ctl-past>.ctl-runs{margin-left:36px}
 .ctl-past>.ctl-runs{margin-bottom:16px}.ctl-past>.ctl-steps{margin:4px 0 16px}.ctl-past>.ctl-btn{margin:0 0 12px 36px}
 .ctl-empty{display:flex;flex-direction:column;align-items:center;gap:var(--s-12);max-width:360px;margin:0 auto;padding:48px 0;line-height:1.5;text-align:center;color:var(--mut)}
@@ -1655,6 +1657,8 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 }
 .ctl-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
 .ctl-check{display:flex;align-items:center;gap:8px}
+.ctl-repo .ctl-check{margin-top:var(--s-12)}
+@media (max-width:760px),(pointer:coarse){.ctl-repo .ctl-check{min-height:var(--tap)}}
 .ctl-repo{padding:0 12px;border:1px solid var(--bd);border-radius:var(--r-sm)}.ctl-repo[open]{padding-bottom:12px}.ctl-repo .ctl-field+.ctl-field{margin-top:12px}
 .ctl-repo summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:var(--tap);cursor:pointer;overflow-wrap:anywhere}
 /* What a repository holds is seen without opening it: an empty description is easy to notice. */
@@ -1696,7 +1700,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
   .ctl-task-when .ctl-link{margin:-8px 0}
   .ctl-task>.ctl-asked{order:0;margin:var(--s-4) 0 var(--s-8)}
   .ctl-past>.ctl-asked{margin-left:0}
-  .ctl-past>.ctl-result,.ctl-past>.ctl-runs,.ctl-past>.ctl-btn{margin-left:0}
+  .ctl-past>.ctl-result,.ctl-past>.ctl-runs,.ctl-past>.ctl-btn,.ctl-past>.ctl-ship-wait,.ctl-past>.ctl-blocked{margin-left:0}
   .ctl-was{grid-template-columns:1fr;gap:12px}
   .ctl-local-who,.ctl-mark{font-size:var(--t-13)}.ctl-choice .ctl-btn{flex:1 1 100%}.ctl-pair .ctl-btn{flex:1 1 auto}
   .ctl-past>.ctl-judge{margin-left:0}.ctl-judge-row{flex-direction:column;align-items:stretch;gap:var(--s-12);padding:var(--s-12)}
@@ -1868,3 +1872,23 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 }
 .ctl-watch-form .bad{color:var(--bad-text)}
 .ctl-work .watch-focus{outline:2px solid var(--acc);outline-offset:-2px}
+.ctl-blocked{display:flex;flex-direction:column;gap:var(--s-12);margin:0 0 var(--s-12);padding:var(--s-16);border:1px solid var(--bd);border-radius:var(--r-md);background:var(--side)}
+.ctl-blocked-head{display:flex;align-items:flex-start;gap:var(--s-8)}
+.ctl-blocked-head>.ui-icon{flex:none;width:var(--icon-lg);height:var(--icon-lg);color:var(--warn)}
+.ctl-blocked-title{display:flex;flex-direction:column;gap:var(--s-4);min-width:0;overflow-wrap:anywhere}
+.ctl-blocked-title b{font-weight:600;color:var(--fg2)}
+.ctl-copies{margin:0;padding:0;list-style:none}
+.ctl-copy{display:grid;grid-template-columns:160px minmax(0,1fr);gap:var(--s-4) var(--s-16);padding:var(--s-12) 0;border-top:1px solid var(--bd)}
+.ctl-copy:last-child{border-bottom:1px solid var(--bd)}
+.ctl-copy b{min-width:0;font-weight:500;color:var(--fg2);overflow-wrap:anywhere}
+.ctl-copy-text{display:flex;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere}
+.ctl-blocked>.ctl-btn{align-self:flex-start}
+@media (max-width:760px),(pointer:coarse) and (max-height:500px){
+  .ctl-copy{grid-template-columns:minmax(0,1fr)}
+  .ctl-blocked>.ctl-btn{align-self:stretch}
+  /* The current stage in bold ran into the next name at 390. */
+  .ctl-steps{margin:0 calc(-1*var(--s-4))}
+  .ctl-step.running,.ctl-step.asks,.ctl-step.limit{font-weight:500}
+}
+/* The card above already ends the heading. */
+.ctl-blocked+.ctl-task{border-top:0}

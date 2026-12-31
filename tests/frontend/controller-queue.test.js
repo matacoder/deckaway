@@ -92,3 +92,30 @@ test('project capacity shows holders and updates fixed pool warnings before savi
     expect(find('#ctl_form').textContent).toContain('обновите DeckAway');
   }finally{window.close()}
 });
+
+test('blocked tasks share instructions, busy tasks keep their controls and trial offers a retry',async()=>{
+  const base={title:'Task',repo:1,runs:[],shots:[],state:'queued',stage:'journey'};
+  const wait={reason:'trees',holders:[],outside:1,stuck:true,blocked:[{name:'w1',reason:'dirty',path:'/repo/w1'}]};
+  const tasks=[{...base,id:1,wait},{...base,id:2,wait},{...base,id:3,wait:{reason:'trees'}},
+    {...base,id:4,state:'asks',stage:'trial',question:'local.conf'},{...base,id:5,state:'done',stage:'commit',ship_wait:{stuck:true,blocked:[]}},
+    {...base,id:6,state:'running',stage:'setup',runs:[{stage:'setup',state:'running',agent:'code',started:1}]}];
+  const calls=[];
+  const project={id:1,name:'Club',settings:{hours:[0,24]},usage:{},standing:{},workers:[],repos:[{id:1,name:'Site'}],messages:[],tasks};
+  const window=boot({...routesFor({local:()=>({sessions:[session('alpha')]})}),
+    '/api/controllers':()=>({projects:[{id:1,name:'Club',counts:{}}]}),'/api/controller':()=>project,
+    '/api/controller_act':(_,options)=>{calls.push(JSON.parse(options.body));return {ok:true}}});
+  try{
+    await settle();await settle();window.openController('1');await settle();
+    const doc=window.document;
+    doc.querySelector('.ctl-past > .ctl-btn').click();await settle();
+    expect(calls).toContainEqual({id:5,do:'cancel_ship'});
+    expect(doc.querySelector('.ctl-ship-wait')).toBeTruthy();
+    expect(doc.querySelector('.ctl-doing b + span').textContent).toBe('готовит копию');
+    expect(doc.querySelectorAll('.ctl-blocked')).toHaveLength(1);
+    expect(doc.querySelector('#ctl_queue').textContent).not.toContain('Деревьев вне проекта');
+    expect(doc.querySelector('.ctl-copy').textContent).toContain('w1');
+    expect(doc.querySelectorAll('#ctl_queue .go')).toHaveLength(1);
+    expect(doc.querySelector('.ctl-question .pri').textContent).toContain('Попробовать');
+    expect(doc.querySelector('.ctl-step.asks').textContent).toContain('Планирование');
+  }finally{window.close()}
+});

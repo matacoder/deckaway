@@ -265,3 +265,20 @@ describe('phase completion follows the current stage',()=>{
     expect(phases({...task,ships:false}).ship).toBe('ok');
   });
 });
+
+test.each([['setup','running'],['trial','asks']])('rollout preparation keeps completed phases during %s', (stage,state)=>{
+  const runs=['journey','mockup','build','code_review','commit'].map(name=>run(name,'ok'));
+  if(stage==='trial')runs.push(run('setup','ok'));
+  runs.push(run(stage,state==='asks'?'failed':'running'));
+  const task={runs,stage,state,for_ship:true,ships:true,ui:true};
+  expect(ctlPhases(task).map(p=>[p.phase,p.state])).toEqual([
+    ['plan','ok'],['design','ok'],['build','ok'],['review','ok'],['ship',state]
+  ]);
+  expect(states(task)).toMatchObject({commit:'ok',code_review:'ok',ship:'ahead'});
+});
+
+test('completed rollout keeps its worktree checks after commit',()=>{
+  const runs=['journey','commit','setup','trial','ship'].map(stage=>run(stage,'ok'));
+  const steps=ctlSteps({runs,stage:'ship',state:'done',ships:true,shipped:true}).map(step=>step.stage);
+  expect(steps.slice(-4)).toEqual(['commit','setup','trial','ship']);
+});

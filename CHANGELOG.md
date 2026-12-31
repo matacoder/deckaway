@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.16.0
+
+- Controllers create missing worktrees from the configured pool, prepare and check them before planning, explain blocked copies and retry queued rollouts. Temporary worktree setup is opt-in.
+
 ## 3.15.0
 
 - Projects can use 1–10 working copies at once, with two by default. Queued work starts as space and agent quotas allow during working hours. The hourly cap no longer applies.

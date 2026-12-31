@@ -3,6 +3,7 @@ import contextlib
 import json
 import os
 from pathlib import Path
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -16,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from integrations import controller_agents as agents  # noqa: E402
 from integrations import controller_places as places, controller_prepare as prepare, controller_shots as shots  # noqa: E402
 from integrations.controller import Controller, checked  # noqa: E402
+from integrations.controller_rules import takes  # noqa: E402
 from integrations.controller_store import Store  # noqa: E402
 
 NOON = time.mktime((2026, 12, 1, 12, 0, 0, 0, 0, -1))
@@ -365,6 +367,16 @@ class PrepareTest(ControllerCase):
         with self.assertRaises(ValueError):  # The same repository twice.
             self.control.prepare({'project': project, 'git': 'me/Site', 'repo': {}}, self.home)
 
+    def test_onboarding_prepares_one_fixed_copy_and_cleans_both_commands(self):
+        _, task = self.ready(trees=['.pool/w1', '.pool/w2'], setup='touch generated; echo changed > a.txt',
+                             checks='test ! -f generated && grep -q one a.txt && touch trial-output')
+        self.turn(6)
+        self.assertEqual(self.state(task)['state'], 'done')
+        tree = self.home / 'Site/.pool/w1'
+        self.assertEqual(self.git('status', '--porcelain', at=tree), '')
+        self.assertFalse(places.marker(self.control.runs.tree(task), tree).exists())
+        self.assertFalse((tree.parent / 'w2').exists())
+
     def test_failed_checks_ask_the_owner_and_try_again_with_the_preparation(self):
         _, task = self.ready(checks='echo "no node here"; exit 1')
         self.turn(10)
@@ -475,6 +487,326 @@ class PoolTest(ControllerCase):
         task = self.control.add_task(self.project, self.place, 'Do "it"', **more)
         self.now += 121
         return task
+
+    def test_registered_uses_portable_porcelain(self):
+        with patch.object(places, 'git', wraps=places.git) as command:
+            records = places.registered(self.repo)
+        command.assert_called_once_with(self.repo, 'worktree', 'list', '--porcelain')
+        for tree in self.trees:
+            self.assertEqual(records[tree]['branch'], 'refs/heads/' + tree.name)
+
+    def test_pool_through_symlink(self):
+        link = self.root / 'linked pool'
+        link.symlink_to(self.repo / '.trees', target_is_directory=True)
+        self.settle(trees=[str(link / 'w1')])
+        task = self.begin()
+        self.turn(1)
+        self.assertEqual(self.state(task)['data']['tree'], str(self.trees[0]))
+
+    def test_legacy_held_symlink_is_busy(self):
+        link = self.root / 'old'
+        link.symlink_to(self.trees[0], target_is_directory=True)
+        repo = self.control.store.one('repos', self.place)
+        found = places.take(repo, self.control.runs.tree(1), 'branch', {None, str(link)}, [])
+        self.assertEqual(found[0], self.trees[1])
+
+    def test_cancel_after_setup_commit(self):
+        self.settle(trees=['.trees/w3'], setup='true')
+        task = self.begin()
+        self.turn(1)
+        tree = self.repo / '.trees/w3'
+        self.git('commit', '--allow-empty', '-qm', 'setup', at=tree)
+        head = self.git('rev-parse', 'HEAD', at=tree)
+        self.control.act({'id': task, 'do': 'stop'})
+        self.assertEqual(self.state(task)['state'], 'cancelled')
+        self.assertEqual(self.git('rev-parse', 'HEAD', at=tree), head)
+
+    def test_cancel_rollout_setup_running_and_after_failure(self):
+        self.settle(ship='true')
+        task = self.begin()
+        self.turn()
+        ref = f'deckaway/task-{task}'
+        head = self.git('rev-parse', ref)
+        self.settle(trees=['.trees/w3'], setup='touch generated; exit 1', ship='true')
+        for ticks, state in ((1, 'running'), (3, 'asks')):
+            self.control.act({'id': task, 'do': 'ship'})
+            self.turn(ticks)
+            self.assertEqual(self.state(task)['state'], state)
+            self.assertTrue(self.control.payload(self.project)['tasks'][0]['for_ship'])
+            self.assertFalse(takes(self.state(task)))
+            self.control.act({'id': task, 'do': 'stop'})
+            self.assertEqual(self.state(task)['state'], 'done')
+            self.assertEqual(self.state(task)['stage'], 'commit')
+            self.assertFalse((self.repo / '.trees/w3/generated').exists())
+            self.assertEqual(self.git('rev-parse', ref), head)
+        self.settle(setup='true')
+        self.control.act({'id': task, 'do': 'ship'})
+        self.turn()
+        self.assertTrue(self.state(task)['data']['shipped'])
+
+    def test_reopened_temporary_tree_runs_setup_before_ship(self):
+        self.settle(trees=[], each='yes', setup='touch .git-ready', ship='true')
+        task = self.begin()
+        self.turn()
+        self.control.act({'id': task, 'do': 'ship'})
+        self.turn()
+        self.assertEqual(self.names()[-2:], ['setup', 'ship'])
+        self.assertTrue(self.state(task)['data']['shipped'])
+
+    def test_failed_fast_forward_tries_next_ready_tree(self):
+        first, second = self.trees
+        (self.repo / '.git/info/exclude').write_text('.trees\nlocal.conf\n')
+        (first / 'local.conf').write_text('private')
+        (self.repo / 'local.conf').write_text('default')
+        self.git('add', '-f', 'local.conf')
+        self.git('commit', '-qm', 'Track default configuration')
+
+        task = self.begin()
+        self.turn(1)
+        self.assertEqual(self.state(task)['data']['tree'], str(second))
+        self.assertEqual((second / 'local.conf').read_text(), 'default')
+        self.assertEqual((first / 'local.conf').read_text(), 'private')
+
+        repo = self.control.store.one('repos', self.place)
+        wait = {}
+        self.assertIsNone(places.take(repo, self.control.runs.tree(2), 'branch', {str(second)}, [], wait))
+        self.assertFalse(wait['stuck'])
+        self.assertEqual([item['name'] for item in wait['blocked']], ['w1'])
+
+    def test_ready_then_unprepared_then_missing_and_no_overflow(self):
+        own = self.control.runs.tree(1)
+        flag = places.marker(own, self.trees[0])
+        flag.parent.mkdir(parents=True)
+        flag.touch()
+        self.settle(trees=['.trees/w3', '.trees/w1', '.trees/w2'])
+        repo = self.control.store.one('repos', self.place)
+        self.assertEqual(places.take(repo, own, 'branch', set(), [])[0], self.trees[1])
+        self.assertEqual(places.take(repo, own, 'branch', {str(self.trees[1])}, [])[0], self.trees[0])
+        self.assertFalse((self.repo / '.trees/w3').exists())
+        self.settle(trees=['.trees/w1', '.trees/w2'])
+        repo = self.control.store.one('repos', self.place)
+        wait = {}
+        self.assertIsNone(places.take(repo, own, 'branch', set(map(str, self.trees)), [], wait))
+        self.assertEqual(wait, {'blocked': [], 'stuck': False})
+        self.assertFalse(own.exists())
+
+    def test_missing_tree_is_prepared_checked_and_shipped(self):
+        (self.repo / '.gitignore').write_text('deps\n')
+        self.git('add', '.gitignore')
+        self.git('commit', '-qm', 'ignore')
+        self.settle(trees=['.trees/w1', '.trees/w2', '.trees/w3'], setup='touch deps extra; echo changed > a.txt',
+                    checks='test -f deps && test ! -f extra && ! grep -q changed a.txt', auto='yes', ship='test -f deps')
+        self.control.runs.terminals = lambda: list(map(str, self.trees))
+        task = self.begin()
+        self.turn()
+        tree = self.repo / '.trees/w3'
+        self.assertEqual(self.names()[:3], ['setup', 'trial', 'journey'])
+        self.assertTrue(self.state(task)['data']['shipped'])
+        self.assertTrue((tree / 'deps').exists())
+        self.assertTrue(self.clean(tree))
+        self.assertFalse(places.marker(self.control.runs.tree(task), tree).exists())
+
+    def test_trial_retry_picks_up_main_fix_before_setup(self):
+        self.settle(trees=['.trees/w3'], setup='touch local.conf', checks='test -f local.conf')
+        task = self.begin()
+        self.turn(4)
+        self.assertIn('local.conf', self.state(task)['data']['question'])
+        (self.repo / '.gitignore').write_text('local.conf\n')
+        self.git('add', '.gitignore')
+        self.git('commit', '-qm', 'Ignore local settings')
+        self.control.act({'id': task, 'do': 'answer', 'text': 'retry'})
+        self.turn(3)
+        tree = self.repo / '.trees/w3'
+        self.assertEqual(self.state(task)['data']['base'], self.git('rev-parse', 'main').strip())
+        self.assertEqual(self.names()[-3:], ['setup', 'trial', 'journey'])
+        self.assertTrue((tree / 'local.conf').exists())
+        self.assertFalse(places.marker(self.control.runs.tree(task), tree).exists())
+
+    def test_failed_trial_retry_and_cancel_do_not_stage_setup_output(self):
+        self.settle(trees=['.trees/w3'], setup='echo private > local.conf', checks='test -f local.conf')
+        task = self.begin()
+        self.turn(4)
+        tree = self.repo / '.trees/w3'
+        self.assertIn('local.conf', self.state(task)['data']['question'])
+        self.assertTrue(places.marker(self.control.runs.tree(task), tree).exists())
+        self.control.act({'id': task, 'do': 'answer', 'text': 'retry'})
+        self.turn(1)
+        self.control.act({'id': task, 'do': 'stop'})
+        self.assertTrue(self.clean(tree))
+        secret = self.root / 'expected'
+        secret.write_text('private\n')
+        digest = self.git('hash-object', str(secret)).strip()
+        self.assertNotIn(digest, self.git('cat-file', '--batch-all-objects', '--batch-check'))
+        self.settle(checks='true')
+        self.begin(now=True)
+        self.turn(3)
+        self.assertEqual(self.names()[-3:], ['setup', 'trial', 'journey'])
+
+    def test_missing_checkouts_with_staged_or_unpushed_work_are_left_alone(self):
+        for tree in self.trees:
+            (tree / 'a.txt').write_text('mine')
+            self.git('add', 'a.txt', at=tree)
+        self.git('commit', '-qm', 'mine', at=self.trees[1])
+        for tree in self.trees:
+            shutil.rmtree(tree)
+        self.begin()
+        self.turn(1)
+        wait = self.control.payload(self.project)['tasks'][0]['wait']
+        self.assertEqual([row['reason'] for row in wait['blocked']], ['dirty', 'unpushed'])
+        self.assertFalse(any(tree.exists() for tree in self.trees))
+
+    def test_restart_and_addition_during_preparation(self):
+        self.settle(trees=['.trees/w3'], setup='touch setup-file', checks='test ! -f setup-file && touch trial-file')
+        task = self.begin()
+        self.turn(1)
+        self.control.add(self.state(task), 'also this')
+        self.assertNotIn('fresh', self.state(task)['data'])
+        for stage in ('setup', 'trial'):
+            self.assertEqual(self.state(task)['stage'], stage)
+            old = self.control
+            self.control = Controller(self.root / 'config', self.tmux, lambda: self.usage, 'en', clock=lambda: self.now)
+            self.control.runs.start = old.runs.start
+            self.assertIn(str(self.repo / '.trees/w3'), self.control.held())
+            self.turn(1)
+        self.assertEqual(self.state(task)['stage'], 'journey')
+        self.assertTrue(self.clean(self.repo / '.trees/w3'))
+
+    def test_missing_tree_keeps_its_abandoned_commit(self):
+        tree = self.trees[0]
+        self.git('commit', '--allow-empty', '-qm', 'mine', at=tree)
+        self.git('reset', '--hard', 'HEAD^', at=tree)
+        shutil.rmtree(tree)
+        self.settle(trees=['.trees/w1'])
+        self.begin()
+        self.turn(1)
+        wait = self.control.payload(self.project)['tasks'][0]['wait']
+        self.assertEqual(wait['blocked'][0]['reason'], 'unpushed')
+        self.assertFalse(tree.exists())
+
+    def test_stale_registration_is_repaired_alone(self):
+        self.git('checkout', '-qb', 'unrelated')
+        self.git('commit', '--allow-empty', '-qm', 'abandoned')
+        self.git('reset', '--hard', 'HEAD^')
+        self.git('checkout', '-q', '-')
+        for tree in self.trees:
+            shutil.rmtree(tree)
+        self.settle(trees=['.trees/w1'])
+        task = self.begin()
+        self.turn(1)
+        self.assertEqual(self.state(task)['state'], 'running')
+        self.assertTrue(self.trees[0].is_dir())
+        self.assertIn(str(self.trees[1]), self.git('worktree', 'list', '--porcelain'))
+
+    def test_blocked_pool_is_explained_once_then_retried(self):
+        (self.trees[0] / 'mine').touch()
+        self.git('worktree', 'lock', str(self.trees[1]))
+        (self.repo / '.trees/w3').mkdir()
+        self.settle(trees=['.trees/w1', '.trees/w2', '.trees/w3'])
+        task = self.begin()
+        self.turn(1)
+        wait = self.control.payload(self.project)['tasks'][0]['wait']
+        self.assertTrue(wait['stuck'])
+        self.assertEqual([row['reason'] for row in wait['blocked']], ['dirty', 'locked', 'folder'])
+        self.now += 61
+        self.turn(1)
+        self.assertEqual(len(self.control.store.rows("SELECT * FROM messages WHERE who='event' AND task=? AND text LIKE '%нет свободной%'", task)), 1)
+        self.git('worktree', 'unlock', str(self.trees[1]))
+        self.now += 61
+        self.turn(1)
+        self.assertEqual(self.state(task)['state'], 'running')
+
+    def test_manual_rollout_waits_for_a_ready_tree(self):
+        self.settle(ship='true')
+        task = self.begin()
+        self.turn()
+        self.control.runs.terminals = lambda: list(map(str, self.trees))
+        self.control.act({'id': task, 'do': 'ship'})
+        self.assertTrue(self.control.payload(self.project)['tasks'][0]['ship_wait'])
+        self.control.runs.terminals = lambda: []
+        self.now += 61
+        self.turn(3)
+        self.assertTrue(self.state(task)['data']['shipped'])
+
+    def waiting_rollout(self):
+        self.settle(ship='true')
+        task = self.begin()
+        self.turn()
+        self.control.runs.terminals = lambda: list(map(str, self.trees))
+        self.control.act({'id': task, 'do': 'ship'})
+        self.now += 61
+        return task
+
+    def test_waiting_rollout_prepares_missing_copy_without_another_task(self):
+        task = self.waiting_rollout()
+        self.settle(trees=['.trees/w3'], setup='touch extra', checks='test ! -f extra',
+                    ship=f'test "$(git rev-parse HEAD)" = "$(git rev-parse deckaway/task-{task})"')
+        self.turn()
+        self.assertEqual(self.names()[-3:], ['setup', 'trial', 'ship'])
+        self.assertTrue(self.state(task)['data']['shipped'])
+
+    def test_cancel_only_the_pending_rollout(self):
+        task = self.waiting_rollout()
+        self.control.act({'id': task, 'do': 'cancel_ship'})
+        self.control.runs.terminals = lambda: []
+        self.turn()
+        self.assertEqual(self.state(task)['state'], 'done')
+        self.assertNotIn('pool_wait', self.state(task)['data'])
+        self.assertNotIn('ship', self.names())
+        self.control.act({'id': task, 'do': 'ship'})
+        self.turn()
+        self.assertTrue(self.state(task)['data']['shipped'])
+
+    def test_failed_waiting_rollout_reports_once_and_restores_button(self):
+        task = self.waiting_rollout()
+        with patch.object(places, 'reopen', side_effect=ValueError('git fetch failed')) as reopen:
+            self.turn(1)
+            self.now += 61
+            self.turn(1)
+            reopen.assert_called_once()
+        shown = self.control.payload(self.project)['tasks'][0]
+        self.assertNotIn('ship_wait', shown)
+        self.assertTrue(shown['ships'])
+        self.assertTrue(self.control.store.rows("SELECT * FROM messages WHERE task=? AND text LIKE '%git fetch failed%'", task))
+
+    def test_removed_ship_command_ends_wait_even_after_settings_are_restored(self):
+        task = self.waiting_rollout()
+        self.settle(ship='')
+        self.turn(1)
+        self.assertTrue(self.control.store.rows("SELECT * FROM messages WHERE task=? AND text LIKE '%Команда выката%'", task))
+        self.settle(ship='true')
+        self.control.runs.terminals = lambda: []
+        self.now += 61
+        self.turn(2)
+        shown = self.control.payload(self.project)['tasks'][0]
+        self.assertTrue(shown['ships'])
+        self.assertNotIn('ship_wait', shown)
+        self.assertNotIn('ship', self.names())
+
+    def test_queue_and_rollout_remember_their_own_blockers(self):
+        task = self.waiting_rollout()
+        queued = self.begin()
+        repo = self.control.store.one('repos', self.place)
+        for _ in range(3):
+            self.control.wait_tree(self.state(queued), repo, dict(stuck=True, blocked=[dict(name='w1', reason='dirty')]))
+            self.turn(1)
+            self.now += 61
+        self.assertEqual(len(self.control.store.rows("SELECT * FROM messages WHERE task=? AND text LIKE '%нет свободной%'", task)), 1)
+
+    def test_release_missing_private_tree_under_symlink(self):
+        link = self.root / 'linked'
+        link.symlink_to(self.repo.parent, target_is_directory=True)
+        own = link / 'private'
+        self.git('worktree', 'add', '-b', 'private', str(own))
+        shutil.rmtree(own)
+        places.release({'path': self.repo}, own, 'main', own, 'private', 7)
+        self.assertNotIn('private', self.git('branch', '--list'))
+
+    def test_temporary_setup_is_opt_in_and_skips_trial(self):
+        self.settle(trees=[], setup='touch untracked', each='yes')
+        task = self.begin()
+        self.turn(2)
+        self.assertEqual(self.names(), ['setup', 'journey'])
+        self.assertFalse((self.control.runs.tree(task) / 'untracked').exists())
 
     def test_a_fixed_tree_is_brought_up_to_date_used_and_given_back(self):
         self.settle(show=self.SHOW, card="echo \"#77 $DECKAWAY_TITLE\"; echo 'the card says'", note='echo "$DECKAWAY_CARD $DECKAWAY_BRANCH" > noted')

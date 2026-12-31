@@ -11,7 +11,7 @@ import re
 import subprocess
 
 from . import controller_places as places
-from .controller_rules import branch
+from .controller_rules import OPEN, branch
 
 STEPS = ('clone', 'setup', 'trial')
 TEXTS = {'name': 60, 'about': 300, 'memory': 12000}
@@ -145,6 +145,30 @@ class Prepare:
         rows = self.store.rows("SELECT repo, data FROM tasks WHERE project=? AND state IN ('running', 'asks')", project['id'])
         return {row['repo'] for row in rows if row['data'].get('prepare')}
 
+    def stop_preparation(self, task):
+        """Stop the command before cleanup. Leave a changed checkout for inspection."""
+        data = dict(task['data'])
+        run = data.pop('run', None)
+        if data.get('tree') and task['state'] == 'running' and (run or task['stage'] == 'trial'):
+            if run:
+                self.runs.end(run)
+            try:
+                if data.get('setup_ref') == places.git(data['tree'], 'rev-parse', '--abbrev-ref', 'HEAD').strip():
+                    places.clean_setup(data['tree'], data['base'])
+            except (ValueError, OSError, subprocess.SubprocessError):
+                # A different HEAD or an inaccessible folder must not prevent cancellation.
+                pass
+        if data.get('resume') != 'ship':
+            return False
+        if run:
+            self.stopped(run)
+        if data.pop('temporary', False):
+            places.give_back(self.store.one('repos', task['repo']), data['tree'], data['base'], branch(task['id']))
+        for key in ('resume', 'restore_branch', 'removed_files', 'question', 'choice', 'setup_ref'):
+            data.pop(key, None)
+        self.store.move(task['id'], OPEN, 'done', stage='commit', start_after=0, data=data)
+        return True
+
     def prepare_step(self, project, task):
         """The command of a step, or '' when the project has none for it."""
         repo, data = self.store.one('repos', task['repo']), task['data']
@@ -160,7 +184,25 @@ class Prepare:
                 return None, None
             data.update(tree=str(found[0]), base=found[1])
             self.store.update('tasks', task['id'], data=data)
-        return repo['settings']['setup'] if task['stage'] == 'setup' else self.checks(project, repo), data['tree']
+        if task['stage'] == 'setup':
+            # Nothing has run yet, or the owner just had the checkout while a question stood.
+            # Do not erase work that appeared in the meantime.
+            if places.git(data['tree'], 'status', '--porcelain', '--untracked-files=all'):
+                raise ValueError(self.tr('Есть несохранённые изменения'))
+            places.check_setup_head(data['tree'], data['base'])
+            # A temporary rollout checkout already holds the finished task branch.
+            if data.get('asked') and not (data.get('temporary') and data.get('resume') == 'ship'):
+                data['base'] = places.refresh_setup(repo, data['tree'], data['base'])
+                self.store.update('tasks', task['id'], data=data)
+            data['setup_ref'] = places.git(data['tree'], 'rev-parse', '--abbrev-ref', 'HEAD').strip()
+            self.store.update('tasks', task['id'], data=data)
+            data.pop('removed_files', None)
+            return repo['settings']['setup'], data['tree']
+        removed = places.clean_setup(data['tree'], data['base'])
+        if removed:
+            data['removed_files'] = removed
+            self.store.update('tasks', task['id'], data=data)
+        return self.checks(project, repo), data['tree']
 
     def checks(self, project, repo):
         """Each repository has its own; a project from before 3.2 has one for all."""
@@ -175,14 +217,25 @@ class Prepare:
         if code != 0:
             words = {'clone': 'Не получилось скачать репозиторий.', 'setup': 'Команда подготовки не прошла.', 'trial': 'Проверки не проходят на чистой копии проекта.'}[stage]
             # The preparation may be what the checks lacked.
-            return self.ask({**task, 'stage': 'setup' if stage == 'trial' else stage}, self.tr(words) + f'\n{tail[-600:]}')
+            if stage != 'clone':
+                places.clean_setup(data['tree'], data['base'])
+            question = self.tr(words) + f'\n{tail[-600:]}'
+            if stage == 'trial' and data.get('removed_files'):
+                question += '\n' + self.tr('При очистке удалены файлы: {0}. Добавьте нужные в .gitignore или создавайте их вне репозитория.').replace('{0}', data['removed_files'])
+            return self.ask({**task, 'stage': 'setup' if stage == 'trial' else stage}, question)
         self.store.update('tasks', task['id'], data=data)
         return self.next_step(project, task)
 
     def next_step(self, project, task):
-        if task['stage'] != STEPS[-1]:
+        if task['stage'] != STEPS[-1] and not task['data'].get('temporary'):
             return self.enter(project, task, STEPS[STEPS.index(task['stage']) + 1])
         repo, data = self.store.one('repos', task['repo']), task['data']
+        places.clean_setup(data['tree'], data['base'])
+        places.marker(self.runs.tree(task['id']), Path(data['tree'])).unlink(missing_ok=True)
+        data.pop('removed_files', None)
+        if resume := data.pop('resume', None):
+            data.pop('temporary', None)
+            return self.enter(project, task, resume)
         places.give_back(repo, data['tree'], data['base'], branch(task['id']))
         try:
             places.git(repo['path'], 'branch', '-d', branch(task['id']), check=False)  # Nothing was written in it.

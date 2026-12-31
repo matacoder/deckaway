@@ -15,7 +15,8 @@ def branch(task):
 def takes(task):
     """May the owner's further words still change this task? Not once it is being committed or rolled out, nor a card that
     itself asks which task it belongs to (`like`)."""
-    return task['state'] in OPEN and not task['data'].get('prepare') and not task['data'].get('like') and task['stage'] not in ('commit', 'ship')
+    return (task['state'] in OPEN and not task['data'].get('prepare') and not task['data'].get('like')
+            and task['stage'] not in ('commit', 'ship') and task['data'].get('resume') != 'ship')
 
 
 def quiet(task):

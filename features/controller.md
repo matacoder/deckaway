@@ -7,6 +7,14 @@ Researched independently by Fable 5.2, GPT-6.3 Astra and Gemini Neon, merged her
 core. It replaces phases 3-6 of `harness-of-harnesses.md`, where the orchestrator was a skill inside one agent's
 session. The owner's decisions of 2026-12-30 are in the next section and win over the rest. It becomes 3.0.
 
+## Worktree preparation
+
+List only task paths in `trees`. Leave duty trees out. The controller prefers clean registered worktrees, then unfinished ones, then missing paths. New worktrees start detached at the configured base. External parents must already exist. Keep project-specific ports and stand names in the setup command. The controller never expands a full pool.
+
+Setup runs on onboarding and for new permanent copies. With no pool, opt in to setup per task with `each: "yes"`. Make setup repeatable. Keep dependencies and private settings ignored by Git or outside the checkout. Tracked changes and unignored new files are removed before the trial and after it. Temporary task copies skip the trial. A failed trial retries from setup in the reserved copy.
+
+Automatic rollout keeps the checkout through commit and ship. A later manual rollout prepares a missing or unfinished checkout before restoring the task branch. While the pool is busy it retries every minute until cancelled. An error stops the wait and appears in the conversation. Only the repository's ship command publishes.
+
 ## Starting a queued task
 
 The queue names unfinished prerequisites. Start now asks before starting without their changes.

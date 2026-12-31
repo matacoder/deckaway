@@ -87,6 +87,9 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
                 if self.usage_read is not False:
                     self.renew()
                 if self.usage_read is False:
+                    # A queued rollout needs no agent quota and looks idle to look().
+                    for row in self.store.rows("SELECT DISTINCT project FROM tasks WHERE state='done' AND stage='ship_wait' AND start_after<=?", self.clock()):
+                        self.retry_rollouts({'id': row['project']})
                     return
                 for project in self.store.rows('SELECT * FROM projects'):
                     self.advance(project)
@@ -107,14 +110,19 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
                 self.launch(project, self.store.one('tasks', task['id']))
             return
         repo = self.store.one('repos', task['repo'])
-        place = places.take(repo, self.runs.tree(task['id']), branch(task['id']), self.held(), self.runs.terminals())
+        wait, own = {}, self.runs.tree(task['id'])
+        place = places.take(repo, own, branch(task['id']), self.held(), self.runs.terminals(), wait)
         if place is None:  # Every fixed tree is busy.
-            self.busy_pool(task)
+            self.wait_tree(task, repo, wait)
             return
-        self.crowded.pop(task['repo'], None)
+        self.clear_pool(task)
         stage = 'card' if repo['settings']['card'] else 'journey'
-        if self.store.move(task['id'], ('queued',), 'running', started=self.clock(), stage=stage):
-            self.store.update('tasks', task['id'], data={**task['data'], 'tree': str(place[0]), 'base': place[1], 'stand': bool(repo['settings']['show'])})
+        data = {**task['data'], 'tree': str(place[0]), 'base': place[1], 'stand': bool(repo['settings']['show'])}
+        data.pop('pool_wait', None)
+        if places.needs_setup(repo, own, place[0]):
+            data['resume'], stage = stage, 'setup'
+            data['temporary'] = place[0] == own
+        if self.store.move(task['id'], ('queued',), 'running', started=self.clock(), stage=stage, data=data):
             self.launch(project, self.store.one('tasks', task['id']))
 
     def held(self):
@@ -131,6 +139,10 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
         settings, repo, tree = self.store.settings(project), self.store.one('repos', task['repo']), data.get('tree')
         if stage == 'ship' and self.shipping(task):
             return None  # One rollout of a repository at a time: the next look tries again.
+        if stage == 'ship' and data.get('restore_branch'):
+            git(tree, 'reset', '-q', '--hard', branch(task['id']))
+            data.pop('restore_branch')
+            self.store.update('tasks', task['id'], data=data)
         if stage in STEPS:
             line, tree = self.prepare_step(project, task)
             if line is None:
@@ -203,7 +215,10 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
             return None
         if code is None:
             code = self.runs.code(run)  # It may have ended between the two looks.
-        self.runs.stop(run)
+        if code is None and task['stage'] in STEPS:
+            self.runs.end(run)
+        else:
+            self.runs.stop(run)
         return self.finish(project, task, self.store.one('runs', run), code)
 
     def finish(self, project, task, run, code):
@@ -438,16 +453,30 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
     def ship(self, task):
         """The rollout: the owner's word, the project's own command, the task's branch."""
         repo = self.store.one('repos', task['repo'])
-        if not repo['settings'].get('ship') or task['data'].get('shipped') or task['data'].get('prepare'):
+        if not repo['settings'].get('ship'):
+            raise ValueError(self.tr('Команда выката') + ' — ' + self.tr('нет'))
+        if task['data'].get('shipped') or task['data'].get('prepare'):
             raise ValueError('Состояние задачи уже изменилось')
         project = self.store.one('projects', task['project'])
         if len(self.holders(project)) >= self.store.settings(project)['together']:
+            if task['stage'] == 'ship_wait':
+                return
             raise ValueError('Все места заняты')
-        place = places.reopen(repo, self.runs.tree(task['id']), branch(task['id']), self.held(), self.runs.terminals())
+        wait = {}
+        own = self.runs.tree(task['id'])
+        place = places.reopen(repo, own, branch(task['id']), self.held(), self.runs.terminals(), wait)
         if place is None:
-            raise ValueError('Все рабочие деревья заняты')
-        if self.store.move(task['id'], ('done',), 'running', stage='ship'):
-            self.store.update('tasks', task['id'], data={**task['data'], 'tree': str(place[0]), 'base': place[1], 'run': None, 'fails': 0})
+            if wait.get('stuck') and any(row['reason'] == 'git' for row in wait['blocked']):
+                raise ValueError(self.tr('Ошибка Git') + ': ' + ', '.join(row['name'] for row in wait['blocked'] if row['reason'] == 'git'))
+            return self.wait_tree(task, repo, wait)
+        self.clear_pool(task)
+        data = {**task['data'], 'tree': str(place[0]), 'base': place[1], 'run': None, 'fails': 0}
+        data.pop('pool_wait', None)
+        stage = 'ship'
+        if places.needs_setup(repo, own, place[0]):
+            data.update(resume='ship', temporary=place[0] == own, restore_branch=place[0] != own)
+            stage = 'setup'
+        self.store.move(task['id'], ('done',), 'running', stage=stage, data=data)
 
     def refit(self, project, task):
         """Others' work reached the branch first: an agent settles the conflicts, and every check looks at it again."""
@@ -565,13 +594,20 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
         place, merge, new, split: `Routing.route`; now, wait: `Limits.press`."""
         with self.lock:
             task, what = self.store.one('tasks', d.get('id')), d.get('do')
+            if what == 'cancel_ship' and task['state'] == 'done' and task['stage'] == 'ship_wait':
+                self.cancel_ship_wait(task)
+                return {'ok': True}
             if what == 'stop' and task['stage'] == 'ship' and task['state'] == 'running':
                 raise ValueError('Выкат уже идёт, его нельзя прервать')
+            cleaning = task['stage'] in STEPS and task['state'] in OPEN
+            if what == 'stop' and cleaning and self.stop_preparation(task):
+                return {'ok': True}
             if what == 'stop' and self.store.move(task['id'], OPEN, 'cancelled', finished=self.clock()):
                 if run := task['data'].get('run'):
-                    self.runs.stop(run)
+                    if not cleaning or not task['data'].get('tree'):
+                        self.runs.stop(run)
                     self.stopped(run)
-                if task['data'].get('tree'):
+                if task['data'].get('tree') and not cleaning:
                     self.abandon(task)
                     places.park(self.store.one('repos', task['repo']), task['data']['tree'], task['data']['base'], task['id'])
                 self.store.say(task['project'], 'event', self.tr('Отменено: {0}').replace('{0}', task['title']), task['id'])
