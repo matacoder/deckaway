@@ -121,19 +121,26 @@ def model(agent, stage):
     return codex_model(kind) if agent == 'codex' else {'claude': CLAUDE_MODELS, 'antigravity': AGY_MODELS}[agent][kind]
 
 
-def command(agent, stage, chosen, tree, folders=(), checks=''):
+def command(agent, stage, chosen, tree, folders=(), checks='', files=(), attached=False):
     """The argument list; the brief comes on stdin (`stdin_text`). `folders`: outside the tree, it may read them.
     `checks`: the project's own command, which the program runs on this very work anyway: whoever writes may run it too, also
-    where the sandbox does not start and every other command is refused."""
+    where the sandbox does not start and every other command is refused.
+    `files`: pictures and PDFs a conversation may look at, copies in `tree`."""
     agent, writes = SPEAKS.get(agent, agent), stage in WRITES
     extra = [] if agent == 'codex' else [part for folder in folders for part in ('--add-dir', str(folder))]
     path = program(agent) or PROGRAMS[agent]  # A missing one is reported by the launcher of a local model.
     if agent == 'claude':
         mode = ['--permission-mode', 'acceptEdits', '--settings', json.dumps({**json.loads(SANDBOX), **({'permissions': {'allow': [f'Bash({checks})']}} if checks else {})}), '--disallowedTools', ','.join(REFUSED)] if writes else ['--tools', '' if stage == 'talk' else 'Read,Grep,Glob']
+        if stage == 'talk' and files:
+            # `--restricted` keeps Read inside the folder and leaves out the owner's settings, whose permissions could open others.
+            # If Claude Code lacks this option, try another reader before answering without pictures.
+            mode = ['--restricted', '--tools', 'Read']
         return [path, '-p', '--output-format', 'stream-json', '--verbose', '--strict-mcp-config', '--model', chosen, *mode, *extra]
     if agent == 'codex':
+        # One `--image=` for each: written apart, the option would take the closing `-` for a picture too.
+        looks = ['-c', 'features.shell_tool=false', *(f'--image={file}' for file in files)] if files or attached else []
         return [path, 'exec', '--json', '--skip-git-repo-check', '-c', 'approval_policy="never"', '-s', 'workspace-write' if writes else 'read-only',
-                *(['-m', chosen] if chosen else []), '-C', str(tree), '-']
+                *(['-m', chosen] if chosen else []), *looks, '-C', str(tree), '-']
     return [path, '--model', chosen, '--mode', 'accept-edits' if writes else 'plan', '--input-format', 'stream-json',
             '--output-format', 'stream-json', *extra, '--print=']
 

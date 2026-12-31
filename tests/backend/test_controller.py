@@ -113,6 +113,11 @@ class ControllerCase(unittest.TestCase):
     def names(self):
         return [stage for stage, _ in self.stages]
 
+    def asked(self, ask, agent='claude'):
+        """The brief a program of the conversation would get."""
+        with tempfile.TemporaryDirectory(dir=self.root) as folder:
+            return ask(agent, folder)[0]
+
 
 class PipelineTest(ControllerCase):
     def test_a_task_passes_every_stage_and_ends_as_a_commit_on_its_own_branch(self):
@@ -710,7 +715,7 @@ class FilesTest(ControllerCase):
     def talk(self, text, attachments, *reports):
         """One message of the owner and what the model of the conversation answers; -> its brief."""
         briefs, answers = [], list(reports)
-        self.control.quick = lambda project, prompt, states: briefs.append(prompt) or (answers.pop(0), {'agent': 'claude', 'model': 'haiku'})
+        self.control.quick = lambda project, ask, states, readers: briefs.append(self.asked(ask)) or (answers.pop(0), {'agent': 'claude', 'model': 'haiku'})
         with patch.object(threading.Thread, 'start'):
             self.control.say({'project': self.project, 'text': text, 'attachments': attachments})
         self.control.think(self.control.store.one('projects', self.project))
@@ -725,7 +730,7 @@ class FilesTest(ControllerCase):
     def test_a_file_without_words_waits_for_the_task_that_follows_a_question(self):
         brief = self.talk('', [self.attach('Список.xlsx')], {'reply': 'What is it for?', 'tasks': []})
         self.assertIn('[new] owner: [file 1: Список.xlsx]', brief)
-        self.assertIn('You cannot open them', brief)
+        self.assertIn('- [new] file 1: Список.xlsx = its text is below', brief)
         self.assertEqual(self.tasks(), [])
         self.talk('Show who has not paid', [], {'reply': 'On it', 'tasks': [{'title': 'Unpaid', 'repo': 'repo'}]})
         self.assertEqual(self.names_of(self.tasks()[0]), ['Список.xlsx'])

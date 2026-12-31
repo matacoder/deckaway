@@ -2,7 +2,7 @@
 
 Until they are sent they lie among the uploads and leave with them after seven days. A sent message keeps its files
 for good in `controller/files/<message>`: a task may wait in the queue for longer than that. The model of the
-conversation is told names only; the agents of a task get the paths.
+conversation sees what is in them (`controller_seen.py`) but no path; the agents of a task get the paths.
 """
 import os
 from pathlib import Path

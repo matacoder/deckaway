@@ -23,6 +23,7 @@ from .controller_recovery import POLISH, RETURNS, Recovery
 from .controller_routing import Routing
 from .controller_rules import FAILS, LONGEST, OPEN, branch, checked, clean, commit_message, following, given, notes_of, pages_of
 from .controller_runs import Runs, git
+from .controller_seen import WAIT, WAIT_LOOKING, Seen
 from .controller_store import Store
 from .controller_view import View
 
@@ -607,33 +608,51 @@ class Controller(View, Prepare, Files, Judge, Additions, Routing, Limits, Recove
         tasks = self.store.rows("""SELECT * FROM tasks WHERE project=? AND (state IN ('queued', 'running', 'asks') OR id IN
             (SELECT id FROM tasks WHERE project=? AND state NOT IN ('queued', 'running', 'asks') AND stage<>'merged' ORDER BY id DESC LIMIT 30)) ORDER BY id DESC""", project['id'], project['id'])
         states = agents.standing(self.usage(), self.clock())
-        prompt = briefs.talk(project, repos, tasks, messages, self.store.settings(project)['memory'], self.language, states)
-        report, author = self.quick(project['id'], prompt, states)
+        seen, memory = Seen(messages, project['heard'], self.runs.directory / 'files'), self.store.settings(project)['memory']
+
+        def ask(agent, folder, plain=False):
+            section, files = seen.section(agent, folder, plain)
+            return briefs.talk(project, repos, tasks, messages, memory, self.language, states, section), files, bool(seen.files)
+        report, author = self.quick(project['id'], ask, states, seen.readers())
         # Before anything is done: a stop in the middle may lose a wish, which the owner sees, but never does one twice.
         self.store.update('projects', project['id'], heard=messages[-1]['id'])
         if isinstance(report.get('reply'), str) and report['reply'].strip():
             self.store.say(project['id'], 'controller', report['reply'].strip()[:4000], **author, asks=str(messages[-1]['id']) if report.get('waits') is True else '')
         self.carry_out(project, repos, messages, report, project['heard'])
 
-    def quick(self, project, prompt, states):
-        """A light model without tools, in an empty folder; the next vendor when one does not answer.
+    def quick(self, project, ask, states, readers):
+        """A light model that can only look at the files of the conversation; the next vendor when one does not answer.
+        `ask(agent, folder, plain)` -> its brief, copies and whether the conversation has attachments.
         -> its report and who gave it; the page is told whom it asks before every attempt."""
-        tried = []
         available = [agent for agent in agents.PROGRAMS if agents.program(agent)]
         spent = {agent for agent in available if states.get(agent) == 'blocked'}
-        while agent := agents.pick('talk', states, available, tried=tried):
-            tried.append(agent)
-            author = {'agent': agent, 'model': agents.model(agent, 'talk')}
-            with self.lock:
-                self.thinking[project] = author
-            with tempfile.TemporaryDirectory(prefix='deckaway-talk-') as empty:
+        # Try every reader before accepting an answer without the pictures.
+        retry = set(available) - readers
+        for plain, candidates in ((False, readers), (True, retry)):
+            tried = []
+            while agent := agents.pick('talk', states, candidates.intersection(available), tried=tried):
+                tried.append(agent)
+                author = {'agent': agent, 'model': agents.model(agent, 'talk')}
+                with self.lock:
+                    self.thinking[project] = author
                 try:
-                    result = subprocess.run(agents.command(agent, 'talk', author['model'], empty), input=agents.stdin_text(agent, prompt),
-                                            capture_output=True, text=True, errors='replace', timeout=120, cwd=empty)
+                    result, files = self.put(author, ask, plain=plain)
                 except (OSError, subprocess.SubprocessError):
                     continue
-            if report := agents.report(agents.answer(agent, result.stdout)):
-                return report, author
-            if agents.spent(result.stdout, result.stderr):
-                spent.add(agent)
+                if report := agents.report(agents.answer(agent, result.stdout)):
+                    return report, author
+                if agents.spent(result.stdout, result.stderr):
+                    spent.add(agent)
+                elif files:
+                    retry.add(agent)
         raise agents.Spent if available and spent == set(available) else RuntimeError('no agent answered')
+
+    @staticmethod
+    def put(author, ask, plain=False):
+        """One question to one program, in a folder with nothing but the files it may look at."""
+        agent = author['agent']
+        with tempfile.TemporaryDirectory(prefix='deckaway-talk-') as folder:
+            prompt, files, attached = ask(agent, folder, plain)
+            result = subprocess.run(agents.command(agent, 'talk', author['model'], folder, files=files, attached=attached), input=agents.stdin_text(agent, prompt),
+                                    capture_output=True, text=True, errors='replace', timeout=WAIT_LOOKING if files else WAIT, cwd=folder)
+        return result, files

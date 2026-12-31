@@ -42,7 +42,7 @@ class AdditionCase(ControllerCase):
     def talk(self, text, report, attachments=()):
         """One message of the owner and what the model of the conversation makes of it; -> its brief."""
         asked = []
-        self.control.quick = lambda project, prompt, states: asked.append(prompt) or (report, {'agent': 'claude', 'model': 'haiku'})
+        self.control.quick = lambda project, ask, states, readers: asked.append(self.asked(ask)) or (report, {'agent': 'claude', 'model': 'haiku'})
         with patch.object(threading.Thread, 'start'):
             self.control.say({'project': self.project, 'text': text, 'attachments': list(attachments)})
         self.control.think(self.control.store.one('projects', self.project))
@@ -138,8 +138,8 @@ class HeardTest(AdditionCase):
     def test_a_message_sent_meanwhile_is_new_once_and_the_earlier_one_no_more(self):
         asked = []
 
-        def quick(project, prompt, states):
-            asked.append(prompt)
+        def quick(project, ask, states, readers):
+            asked.append(self.asked(ask))
             if len(asked) == 1:
                 self.control.store.say(self.project, 'owner', 'second')
             return {'reply': 'ok'}, {'agent': 'claude', 'model': 'haiku'}

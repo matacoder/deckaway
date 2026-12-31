@@ -32,7 +32,7 @@ class TalkCase(ControllerCase):
     def talk(self, text, report, attachments=()):
         """One message of the owner and what the model of the conversation answers; -> its brief."""
         briefs = []
-        self.control.quick = lambda project, prompt, states: briefs.append(prompt) or ({'reply': 'On it', **report}, {'agent': 'claude', 'model': 'haiku'})
+        self.control.quick = lambda project, ask, states, readers: briefs.append(self.asked(ask)) or ({'reply': 'On it', **report}, {'agent': 'claude', 'model': 'haiku'})
         with patch.object(threading.Thread, 'start'):
             self.control.say({'project': self.project, 'text': text, 'attachments': list(attachments)})
         self.control.think(self.control.store.one('projects', self.project))

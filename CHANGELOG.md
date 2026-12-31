@@ -2,6 +2,14 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.12.0
+
+- **The controller looks at the screenshots and files you send.** In a project's conversation it opens pictures, PDFs and text files and answers by what is in them, so a screen no longer has to be described in words. A screenshot whose name ends in `.heic` opens too when the browser has turned it into an ordinary picture.
+- A file sent without words gets an answer: what the controller sees and, when it is not clear what you want, one question.
+- A new task or addition gets the file itself and, in words, what matters in it.
+- When a file cannot be opened (a real HEIC, a video, an archive, a damaged or very large file), the controller names it, says why and what to send instead. The other files and your text are answered all the same. Claude opens pictures and PDFs. Codex opens pictures. Antigravity gets text only. If one program rejects a picture, the controller tries another that can read it first.
+- Files of recent messages can be referred to without attaching them again. An answer with pictures may take longer: each program has four minutes for it instead of two.
+
 ## 3.11.1
 
 - A task stopped at the very moment its local model was starting no longer leaves the agent running unseen.

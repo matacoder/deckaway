@@ -60,18 +60,27 @@ class UpdaterTests(unittest.TestCase):
         return result.getvalue()
 
     def test_rejects_root_development_checkout_symlink_and_invalid_repository(self):
-        with patch.object(updater.os, "geteuid", return_value=1000):
+        # TMPDIR itself may be in a checkout. Only hide markers above our fixture.
+        outside = {parent / ".git" for parent in self.directory.parents}
+        exists = Path.exists
+
+        def fixture_exists(path):
+            return path not in outside and exists(path)
+
+        with patch.object(Path, "exists", fixture_exists), patch.object(updater.os, "geteuid", return_value=1000):
             self.assertTrue(updater.available(self.target, "matacoder/deckaway"))
             self.assertFalse(updater.available(self.target, "../other"))
             (self.directory / ".git").mkdir()
             self.assertTrue(updater.available(self.target, "matacoder/deckaway"))
             (self.directory / ".git/HEAD").write_text("ref: refs/heads/main\n")
             self.assertFalse(updater.available(self.target, "matacoder/deckaway"))
-        with patch.object(updater.os, "geteuid", return_value=0):
-            self.assertFalse(updater.available(self.target, "matacoder/deckaway"))
-        link = self.directory / "link"
-        link.symlink_to(self.target)
-        self.assertFalse(updater.available(link, "matacoder/deckaway"))
+            (self.directory / ".git/HEAD").unlink()
+            (self.directory / ".git").rmdir()
+            with patch.object(updater.os, "geteuid", return_value=0):
+                self.assertFalse(updater.available(self.target, "matacoder/deckaway"))
+            link = self.directory / "link"
+            link.symlink_to(self.target)
+            self.assertFalse(updater.available(link, "matacoder/deckaway"))
 
     def test_lock_prevents_duplicate_jobs_and_detects_interrupted_job(self):
         updater.write_state(self.state, "downloading", version="0.2.0")

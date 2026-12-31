@@ -117,7 +117,15 @@ Files of the owner (3.3.0):
   The model of the conversation names the files a task needs; a task without that choice gets those of its request.
 - Kept with the conversation on the project's computer, never in a repository. Drafts lie among the uploads and leave
   after seven days; sent files stay.
-- The model of the conversation sees names only, and is told so. The agents of the stages get paths.
+- The agents of the stages get paths.
+- The model of the conversation sees what is in the files (3.12.0): a program decides by content what each one is. Text goes into
+  the brief between random marks, after all our own rules; pictures and PDFs are copies in the empty folder it answers from. Codex
+  takes pictures with the request itself, and no PDF. The model is told no path of the stored files, and of a file it cannot see
+  it is told why and what to ask for instead.
+- New files come first, then the latest of the earlier messages the model is shown. What was sent in a task's card is never new here.
+- Claude may only read, and only in that folder (`--restricted`); Codex has its commands switched off; Antigravity receives only
+  inline text and the names and reasons for unavailable attachments. Its plan mode does not guarantee confined reads.
+  The controller tries the other available readers before asking for an answer without pictures.
 
 Several messages, one task (3.7.0):
 - The model of the conversation sees every open task with its request and additions and only names the task; the program decides, at
