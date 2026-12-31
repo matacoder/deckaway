@@ -188,7 +188,7 @@ class Telegram:
             if data.get('enabled', True) and not self.config.get('enabled'):
                 self.config['enabled_at'] = time.time()
             self.config.update(language=language)
-            self.config.update(token=token, bot=bot['username'], enabled=data.get('enabled', True),
+            self.config.update(token=token, reads_all=bool(bot.get('can_read_all_group_messages')), bot=bot['username'], enabled=data.get('enabled', True),
                                finished=data.get('finished', self.config.get('finished', True)))
             atomic_json(self.path, self.config)
             self.errors = {}
@@ -248,7 +248,10 @@ class Telegram:
                         problem = 'Telegram: не удалось обработать обновление'
                     # Always advance: a failing update would otherwise be re-fetched forever.
                     # Dropping it is safe because claim-before-input prevents double answers.
-                    self.database().offset(update['update_id'] + 1)
+                    from .telegram_groups import record
+                    with self.lock:
+                        if c.get('token') == self.config.get('token'):
+                            record(self,update)
                 self.went('updates', problem)
             except TelegramError as error:
                 self.went('updates', str(error))

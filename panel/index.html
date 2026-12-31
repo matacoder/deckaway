@@ -1753,6 +1753,116 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-grade .ctl-verdict.notes{color:var(--fg)}
 .ctl-run-head>.ctl-grade{min-width:0}
 .ctl-compare .ctl-past-head{text-align:left}
+/* Wide window: the same #ctl_tabs node stands over the right column; "work" is always in sight there, so its button is hidden. */
+.ctl-body{grid-template-rows:auto minmax(0,1fr);gap:0 var(--s-16)}
+.ctl-work{grid-area:1/1/3/2}
+.ctl-tabs{display:flex;grid-area:1/2/2/3;border-left:1px solid var(--bd);padding-left:var(--s-16)}
+.ctl-tabs button{display:flex;align-items:center;justify-content:center;gap:var(--s-8);flex:1 1 auto;min-height:var(--h);padding:0 var(--s-4);white-space:nowrap;color:var(--mut);border-bottom:2px solid var(--bd)}
+.ctl-tabs button[aria-pressed=true]{color:var(--fg2);font-weight:600;border-color:var(--acc)}
+.ctl-tabs button[data-tab=work]{display:none}
+.ctl-side{grid-area:2/2/3/3}
+.ctl-tab-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--bad)}
+.ctl-page[data-tab=watch] :is(.ctl-talk,.ctl-reply){display:none}
+
+.ctl-page[data-tab=watch] #ctl_limits:not(:empty){margin:0;padding-top:var(--s-12);border-top:1px solid var(--bd)}
+
+/* The list */
+.ctl-watchers.empty-list{padding-top:var(--s-16);gap:var(--s-12)}
+.ctl-watchers.empty-list p{margin:0}
+.ctl-watchers{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;padding-bottom:var(--s-12)}
+.ctl-watch-top{display:flex;align-items:center;justify-content:space-between;gap:var(--s-12);padding:var(--s-12) 0}
+.ctl-watch-top .ctl-btn,.ctl-watch-ok{display:inline-flex;align-items:center;gap:var(--label-gap)}
+.ctl-watch-top .ui-icon{width:var(--icon-sm);height:var(--icon-sm)}
+.ctl-watch{border-top:1px solid var(--bd);padding-bottom:var(--s-16)}
+.ctl-watch-head{display:flex;align-items:flex-start;gap:var(--s-12);width:100%;min-height:var(--tap);padding:var(--s-12) 0 var(--s-4);text-align:left}
+.ctl-watch-head>.ui-icon{flex:none;width:var(--icon-md);height:24px;color:var(--mut)}
+.ctl-watch-name{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;overflow-wrap:anywhere}
+.ctl-watch-name b{font-weight:600;color:var(--fg2)}
+.ctl-watch-name span{font-size:var(--t-12);color:var(--mut)}
+.ctl-watch-name em{font-style:normal;font-weight:600;color:var(--fg)}
+.ctl-watch.found .ctl-dot{border-color:var(--acc);color:var(--acc-text)}.ctl-watch.found em{color:var(--acc-text)}
+.ctl-watch.failed .ctl-dot{border-color:var(--bad);color:var(--bad-text)}.ctl-watch.failed em{color:var(--bad-text)}
+.ctl-watch.paused .ctl-watch-name b{color:var(--mut)}
+.ctl-watch-pause{display:block;width:8px;height:8px;border:solid currentColor;border-width:0 2.5px}
+.ctl-watch-bang{font-size:var(--t-14);font-weight:700;line-height:1}
+.ctl-watch-body{display:flex;flex-direction:column;gap:var(--s-8);margin-left:36px}
+.ctl-watch-body p{margin:0;overflow-wrap:anywhere}
+.ctl-watch-goal{color:var(--fg2)}.ctl-watch-goal small{display:block;margin-bottom:2px;font-size:var(--t-12);color:var(--mut)}
+.ctl-watch-facts{display:flex;flex-direction:column;gap:2px}
+.ctl-where .ui-icon,.ctl-where .ag{flex:none;width:var(--icon-sm);height:18px;font-size:var(--t-14);line-height:18px;text-align:center}
+.ctl-watch-tasks{display:flex;flex-direction:column;gap:var(--s-4);margin:0;padding:0;list-style:none}
+.ctl-watch-task{display:flex;align-items:center;gap:var(--s-8);width:100%;min-height:var(--tap);padding:var(--s-8) var(--s-12);border:1px solid var(--bd);border-radius:var(--r-sm);background:var(--side2);text-align:left}
+.ctl-watch-task>span{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;overflow-wrap:anywhere;color:var(--fg2)}
+.ctl-watch-task small{font-size:var(--t-12);color:var(--mut)}.ctl-watch-task small.wait{font-weight:600;color:var(--warn)}
+.ctl-watch-task>.ui-icon{flex:none;width:var(--icon-sm);height:var(--icon-sm);color:var(--mut)}
+.ctl-watch-gap{display:flex;align-items:center;gap:var(--s-12);padding-left:var(--s-12);border-left:2px solid var(--warn);font-size:var(--t-12);color:var(--fg)}
+.ctl-watch-gap span{flex:1;min-width:0}
+.ctl-watch-do{display:flex;flex-wrap:wrap;gap:var(--s-8);margin-top:var(--s-4)}
+.ctl-watch-do.all{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.ctl-watch-do.all .ctl-btn{padding:0 var(--s-4)}
+.ctl-watch-do .risk{color:var(--bad-text)}
+
+/* A proposal in the common queue */
+.ctl-task.offer{align-items:flex-start}
+.ctl-offer-body{margin:0;color:var(--fg);overflow-wrap:anywhere}
+.ctl-offer-wait{font-size:var(--t-12);font-weight:600;color:var(--warn)}
+.ctl-task .ctl-btn.pri{align-self:auto}
+
+/* The form, in the place of the list */
+.ctl-watch-form{display:flex;flex-direction:column;gap:var(--s-16);flex:1;min-height:0;overflow:auto;padding:var(--s-12) 0 var(--s-16)}
+.ctl-watch-form h3{margin:0;font-size:var(--t-14);font-weight:600;color:var(--fg2)}
+.ctl-watch-form fieldset{display:flex;flex-direction:column;gap:var(--label-gap);min-width:0;margin:0;padding:0;border:0}
+.ctl-watch-form legend{padding:0;margin-bottom:var(--label-gap);color:var(--fg2)}
+.ctl-watch-form :is(input,textarea,select){width:100%;min-width:0;min-height:var(--h);padding:var(--s-8) var(--s-12);color:var(--fg);background:var(--bg);border:1px solid var(--bd);border-radius:var(--r);resize:none;font:inherit}
+.ctl-watch-form select{appearance:none;-webkit-appearance:none;padding-right:36px;text-overflow:ellipsis}
+.ctl-select{position:relative;display:block}.ctl-select .ui-icon{position:absolute;right:12px;top:calc(50% - 8px);width:16px;height:16px;color:var(--mut);pointer-events:none}
+.ctl-kinds{display:grid;grid-template-columns:1fr 1fr;gap:var(--s-8)}
+.ctl-kind{display:flex;align-items:center;gap:var(--s-8);min-height:var(--h);padding:0 var(--s-12);border:1px solid var(--bd);border-radius:var(--r);background:var(--side2);color:var(--fg2);text-align:left}
+.ctl-kind:first-child{grid-column:1/-1}
+.ctl-kind .ui-icon{flex:none;width:var(--icon-md);height:var(--icon-md);color:var(--mut)}
+.ctl-periods{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--bd);border-radius:var(--r);background:var(--side2);overflow:hidden}
+.ctl-periods button{min-height:calc(var(--h) - 2px);color:var(--fg2);white-space:nowrap}.ctl-periods button+button{border-left:1px solid var(--bd)}
+.ctl-kind[aria-checked=true],.ctl-place[aria-checked=true]{border-color:var(--acc);background:var(--acc-soft)}
+.ctl-kind[aria-checked=true] .ui-icon{color:var(--acc-text)}
+.ctl-periods [aria-checked=true]{background:var(--acc-soft);color:var(--acc-text);font-weight:600}
+.ctl-radio{flex:none;width:18px;height:18px;border:1.5px solid var(--ctl-bd);border-radius:50%}
+[aria-checked=true]>.ctl-radio{border:5px solid var(--acc);background:var(--on-acc)}
+.ctl-watch-seen{display:flex;align-items:flex-start;gap:var(--label-gap);font-size:var(--t-12);line-height:18px;color:var(--ok)}
+.ctl-watch-seen:empty{display:none}
+.ctl-watch-seen.warn{color:var(--warn)}
+.ctl-watch-seen .ui-icon{flex:none;width:var(--icon-sm);height:var(--icon-sm);margin-top:2px}
+.ctl-watch-form :is(input,textarea,select):focus{border-color:var(--acc)}
+.ctl-watch-save{display:flex;gap:var(--s-8);flex:none;padding:var(--s-12) 0;border-top:1px solid var(--bd)}
+.ctl-watch-save .ctl-btn{min-height:var(--h)}.ctl-watch-save .pri{flex:1;font-weight:600}
+
+@media (max-width:1000px),(pointer:coarse) and (max-height:500px){
+  .ctl-body{gap:0}
+  .ctl-tabs{border-left:0;padding-left:0}
+  .ctl-tabs button,.ctl-tabs button[data-tab=work]{display:flex;min-height:var(--tap)}
+  .ctl-page[data-tab=watch] .ctl-work{display:none}
+}
+@media (max-width:760px),(pointer:coarse) and (max-height:500px){
+  .ctl-watch-name span,.ctl-watch-goal small,.ctl-watch-task small,.ctl-watch-gap,.ctl-watch-seen,.ctl-offer-wait{font-size:var(--t-13)}
+
+  .ctl-watch-form h3{font-size:var(--t-16)}
+  .ctl-task.offer .ctl-offer-body{margin-bottom:var(--s-4)}
+}
+
+#ctl_watch:not([hidden]){display:flex;flex-direction:column;flex:1;min-height:0}
+.ctl-watch-head .ctl-dot{margin:2px 0 0}
+.ctl-offer-body{white-space:pre-wrap}
+.ctl-watch-form .ctl-kind,.ctl-watch-form .ctl-periods button{font-size:inherit}
+.ctl-watch-form .ctl-periods button{padding:0}
+.ctl-watch-form .ctl-periods{flex:none}
+.ctl-watch-head,.ctl-watch-task,.ctl-kind,.ctl-place,.ctl-periods button{cursor:pointer}
+.ctl-watch-head .ctl-watch-name{line-height:1.45}
+.ctl-watch-body .ctl-where{overflow-wrap:anywhere}
+@media (max-width:760px),(pointer:coarse){
+  .ctl-watch-save .ctl-btn{min-height:var(--tap)}
+  .ctl-watch-form :is(input,textarea,select),.ctl-watch-form .ctl-kind,.ctl-watchers .ctl-kind{min-height:var(--tap);font-size:var(--t-16)}
+  .ctl-watch-form .ctl-periods button{min-height:calc(var(--tap) - 2px);font-size:var(--t-16)}
+}
+.ctl-watch-form .bad{color:var(--bad-text)}
+.ctl-work .watch-focus{outline:2px solid var(--acc);outline-offset:-2px}
 /* ---------- themes ---------- */
 /* A theme only sets the tokens of style.css; a token it leaves out keeps the dark value. Text keeps WCAG AA on every
    surface (tests/frontend/theme.test.js). Light is a warm, homely look: cream paper, white cards, a coral accent,
@@ -1955,9 +2065,9 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
       <p id="ctl_error" class="ctl-error" role="alert" hidden></p>
       <div id="ctl_form" class="ctl-form" hidden></div>
       <div id="ctl_body" class="ctl-body">
-        <div id="ctl_tabs" class="ctl-tabs"><button type="button" data-tab="work" onclick="ctlTab('work')">Работа</button><button type="button" data-tab="talk" onclick="ctlTab('talk')">Разговор</button></div>
+        <div id="ctl_tabs" class="ctl-tabs"><button type="button" data-tab="work" onclick="ctlTab('work')">Работа</button><button type="button" data-tab="talk" onclick="ctlTab('talk')">Разговор</button><button type="button" data-tab="watch" onclick="ctlTab('watch')">Наблюдатели<span class="ctl-tab-dot" hidden></span></button></div>
         <div class="ctl-work"><div id="ctl_now"></div><div id="ctl_queue"></div><div id="ctl_past"></div></div>
-        <div class="ctl-side"><div id="ctl_talk" class="ctl-talk" tabindex="0" role="log" aria-label="Разговор"></div>
+        <div class="ctl-side"><div id="ctl_watch" hidden></div><div id="ctl_talk" class="ctl-talk" tabindex="0" role="log" aria-label="Разговор"></div>
           <div id="ctl_reply" class="ctl-reply"></div>
           <div id="ctl_limits" class="composer-status"></div></div>
       </div>
@@ -7517,7 +7627,7 @@ function openController(key,form=""){
   if(!ctl.on||ctl.key!==key||form)leaveVoice();
   // Tasks of two computers have the same numbers: nothing opened or read for one is kept for the other.
   if(ctl.key!==key){
-    closeViewer();ctl.data=null;ctl.signs.clear();for(const part of ["ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
+    closeViewer();ctl.data=null;ctl.signs.clear();for(const part of ["ctl_watch","ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
     ctl.open.clear();ctl.logs.clear();quotaOpen.delete($("ctl_limits"));
   }
   ctl.deck=deck;ctl.id=Number(id);ctl.key=key;ctl.back="";ctl.on=true;ctl.form=form;ctl.error="";
@@ -7538,7 +7648,7 @@ function closeController(){
 // The conversation's field stands under both tabs, so what is spoken to it goes on, unless a question has its place
 // there (ctlSettle); an answer is hidden with its card.
 function ctlTab(tab){
-  if(tab!==ctl.tab&&(voice.rec||voice.starting)?.target?.project!==ctlSayField())leaveVoice();
+  if(tab==="watch"||tab!==ctl.tab&&(voice.rec||voice.starting)?.target?.project!==ctlSayField())leaveVoice();
   ctl.tab=tab;renderController();
 }
 function toggleCtlForm(){leaveVoice();ctl.form=ctl.form?"":"settings";if(ctl.form)ctlForm();renderController()}
@@ -7557,9 +7667,10 @@ function renderController(){
   const data=ctl.data,view=$("controller");
   ctlHoldSay();view.dataset.tab=ctl.tab;$("ctl_form").hidden=!ctl.form;$("ctl_body").hidden=Boolean(ctl.form);
   $("ctl_gear").setAttribute("aria-pressed",String(Boolean(ctl.form)));
-  for(const button of $("ctl_tabs").children)button.setAttribute("aria-pressed",String(button.dataset.tab===ctl.tab));
+  for(const button of $("ctl_tabs").children)button.setAttribute("aria-pressed",String(button.dataset.tab===ctl.tab||ctl.tab==="work"&&button.dataset.tab==="talk"&&!$("ctl_tabs").firstElementChild.offsetWidth));
   $("ctl_error").hidden=!ctl.error;$("ctl_error").textContent=ctl.error;
   if(!data)return;
+  ctlWatch(data);
   const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open],repos=data.repos.map(repo=>[repo.id,repo.name,repo.note]);
   ctlDraw("ctl_now",[parts.now,data.settings.paused,repos,minute,opened,[...ctl.logs.keys()]],()=>parts.now.map(ctlCurrent));
   ctlDrawQueue(parts,data,repos,opened);
@@ -7629,7 +7740,7 @@ function ctlPipeline(task){
 }
 function ctlCurrent(task){
   const run=task.runs.at(-1),asks=task.state==="asks",rounds=ctlRounds(task);
-  const card=el("article","ctl-card"+(asks&&!ctlQuiet(task)?" asks":""),el("div","ctl-card-top",el("div","ctl-card-title",el("h3","",task.title),...ctlWhere(task)),ctlButton(tr(task.stage==="place"?"Не брать":"Отменить"),()=>ctlStop(task))));
+  const card=el("article","ctl-card"+(asks&&!ctlQuiet(task)?" asks":""),el("div","ctl-card-top",el("div","ctl-card-title",el("h3","",task.title),...ctlWhere(task),task.watcher?el("span","ctl-dim",task.watcher.name):""),ctlButton(tr(task.stage==="place"?"Не брать":"Отменить"),()=>ctlStop(task))));
   const locals=ctlLocals(task),mine=run?.agent==="local"&&locals.find(found=>found.run===run);
   if(asks)card.append(ctlQuestion(task));
   else if(task.behind||task.pause)card.append(el("p","ctl-doing ctl-later",svgIcon("clock"),el("span","",task.pause?tr("Сбой сети или Git. Попробую ещё раз сам."):tr("План готов. Начну писать код, когда закончится «{0}»",[task.behind.title]))));
@@ -7642,7 +7753,7 @@ function ctlCurrent(task){
   if(!asks&&run?.tail)card.append(el("p","ctl-live",run.tail));
   if(task.shots.length&&!ctl.open.has("t"+task.id))card.append(ctlShots(task));
   card.append(ctlDetails(task));
-  return card;
+  card.id="watch-task-"+task.id;return card;
 }
 function ctlRetry(task){return ctlButton(tr("Попробовать ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"answer",text:tr("Попробовать ещё раз")},"Ответ не отправлен"),"ctl-btn pri")}
 // The field for an answer in words, with its send button in the same row.
@@ -7671,12 +7782,13 @@ async function ctlStop(task){
 // The newest result stands open while nothing else is going on: what was done is seen without looking for it.
 function ctlPast(task,newest){
   const rounds=ctlRounds(task),minutes=task.started&&task.finished?Math.max(1,Math.round((task.finished-task.started)/60)):0;
-  const facts=[ctlRepoOf(task),tr(task.shipped?"выкачено":task.prepare&&task.state==="done"?"готово":CTL_ENDED[task.state]),task.finished?relativeTime(task.finished):"",minutes?tr("{0} мин",[minutes]):"",ctlPastCount(task,rounds)];
+  const facts=[task.watcher?.name,ctlRepoOf(task),tr(task.shipped?"выкачено":task.prepare&&task.state==="done"?"готово":CTL_ENDED[task.state]),task.finished?relativeTime(task.finished):"",minutes?tr("{0} мин",[minutes]):"",ctlPastCount(task,rounds)];
   const key="t"+task.id,open=ctl.open.has(key)!==newest,head=el("button","ctl-past-head",el("span","ctl-dot "+(task.state==="done"?"ok":"stopped"),svgIcon(task.state==="done"?"check":"x")),el("span","ctl-task-text",el("b","",task.title),el("span","ctl-dim",facts.filter(Boolean).join(" · ")),...ctlLocals(task).map(found=>ctlLocalLine(found,task))),svgIcon(open?"chevron-down":"chevron-right"));
   head.type="button";head.setAttribute("aria-expanded",String(open));head.onclick=()=>ctlToggle(key);
-  return el("div","ctl-past",head,...(open?[ctlPipeline(task),ctlWho(task),...ctlAskedList(task),ctlResult(task),ctlJudge(task),ctlRuns(task)]:[]),
+  const past=el("div","ctl-past",head,...(open?[ctlPipeline(task),ctlWho(task),...ctlAskedList(task),ctlResult(task),ctlJudge(task),ctlRuns(task)]:[]),
     ...(task.prepare&&task.state==="cancelled"?[ctlButton(tr("Подготовить ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"again"},"Не начато"))]:[]),
     ...(task.state==="done"&&task.ships&&!task.shipped?[ctlButton(tr("Выкатить"),()=>ctlShip(task),"ctl-btn pri")]:[]));
+  past.id="watch-task-"+task.id;return past;
 }
 async function ctlShip(task){
   if(await confirmAction(tr("Выкатить?"),{text:task.title,confirm:tr("Выкатить")}))ctlSend("controller_act",{id:task.id,do:"ship"},"Не выкачено");
@@ -7938,14 +8050,15 @@ function ctlCompare({since,tasks,rows}){
 if(typeof module!=="undefined")module.exports={ctlHistory,ctlRated,ctlPastCount,ctlCompare,ctlWho};
 function ctlQueue({queue,now:current},data){
   const [from,to]=data.settings.hours,why={paused:tr("Проект на паузе"),hours:tr("Новые задачи начинаются с {0}:00 до {1}:00",[from,to]),pace:tr("Темп: задач в час — {0}",[data.settings.per_hour]),trees:tr("Все рабочие деревья заняты")}[data.waits];
-  if(!data.repos.length)return [el("div","ctl-empty",el("b","",tr("Добавьте репозитории")),el("p","",tr("Контроллер покажет те, что уже есть на этом компьютере, и те, что есть в GitHub.")),ctlButton(tr("Добавить репозиторий"),ctlAdd,"ctl-btn pri"))];
-  if(!queue.length)return current.length?[]:[el("div","ctl-empty",el("b","",tr("Сейчас задач нет")),el("p","",tr("Напишите контроллеру, что должно измениться: он сам заведёт задачу и начнёт.")))];
+  const offers=(data.proposals||[]).map(ctlOffer);
+  if(!data.repos.length)return [...offers,el("div","ctl-empty",el("b","",tr("Добавьте репозитории")),el("p","",tr("Контроллер покажет те, что уже есть на этом компьютере, и те, что есть в GitHub.")),ctlButton(tr("Добавить репозиторий"),ctlAdd,"ctl-btn pri"))];
+  if(!queue.length&&!offers.length)return current.length?[]:[el("div","ctl-empty",el("b","",tr("Сейчас задач нет")),el("p","",tr("Напишите контроллеру, что должно измениться: он сам заведёт задачу и начнёт.")))];
   const rows=queue.map((task,i)=>{
     const pending=ctlStarting.has(ctlStartKey(task)),wait=task.wait;
     const seconds=Math.round(task.start_after-now());
     const legacy=()=>task.held?tr("Начну, когда репозиторий будет готов"):i||current.length?tr("после текущей"):seconds>0?tr("начну через {0} с",[seconds]):why||tr("начинаю");
     const when=pending?"":wait?ctlReason(wait,data.settings):legacy();
-    const where=[task.stage==="place"?tr("репозиторий ещё не выбран"):ctlRepoOf(task),when].filter(Boolean).join(" · ");
+    const where=[task.watcher?.name,task.stage==="place"?tr("репозиторий ещё не выбран"):ctlRepoOf(task),when].filter(Boolean).join(" · ");
     const row=el("div","ctl-task",el("div","ctl-task-text",el("b","",task.title),el("div","ctl-task-when",el("span","ctl-dim",where),...ctlAskedLink(task))),...(ctl.open.has("a"+task.id)?ctlAskedList(task):[]));
     if(pending||ctlMayStart(task)){
       const button=ctlButton(tr("Начать сейчас"),()=>ctlStart(task),"ctl-btn go");
@@ -7956,9 +8069,9 @@ function ctlQueue({queue,now:current},data){
       row.append(button);
     }
     row.append(ctlButton(tr("Не брать"),()=>ctlStop(task)));
-    return row;
+    row.id="watch-task-"+task.id;return row;
   });
-  return [ctlHeading(tr("Очередь"),queue.length),...rows];
+  return [ctlHeading(tr("Очередь"),queue.length+offers.length),...offers,...rows];
 }
 
 function ctlMayStart({wait,held}){
@@ -8025,9 +8138,198 @@ function ctlDrawQueue(parts,data,repos,opened){
     window.addEventListener("pointercancel",release,true);
   });box.watching=true;
   const countdown=parts.queue.some((t,i)=>t.wait?t.wait.reason==="hold":!i&&!parts.now.length&&!t.held&&t.start_after>now());
-  ctlDraw("ctl_queue",[parts.queue,data.waits,data.settings,repos,parts.now.length,countdown&&Math.floor(now()/10),opened,[...ctlStarting.keys()]],()=>ctlQueue(parts,data));
+  ctlDraw("ctl_queue",[parts.queue,data.proposals,data.waits,data.settings,repos,parts.now.length,countdown&&Math.floor(now()/10),opened,[...ctlStarting.keys()]],()=>ctlQueue(parts,data));
 }
 if(typeof module!=="undefined")module.exports={ctlMayStart,ctlReason};
+// Watcher drafts are private to this computer/project pair. Polling only redraws the list.
+const WATCH_KINDS={
+  telegram:["Группа в Telegram","telegram",60,"group"],log:["Лог ошибок","file",1800,"path"],
+  talk:["Разговор","chat",300,"session"],folder:["Папка","folder",300,"path"],site:["Сайт","external",3600,"url"]
+};
+const WATCH_PERIODS=[60,300,1800,3600,86400];
+function watchPeriod(seconds){return seconds===86400?tr("1 день"):seconds===3600?tr("1 час"):tr("{0} мин",[seconds/60])}
+function watchTime(seconds){
+  if(!seconds)return "—";
+  const date=new Date(seconds*1000),today=date.toDateString()===new Date().toDateString();
+  return date.toLocaleString(document.documentElement.lang||undefined,{...today?{}:{day:"numeric",month:"short"},hour:"2-digit",minute:"2-digit"});
+}
+function watchSend(doWhat,w){return ctlSend("controller_watch",{project:ctl.id,id:w.id,version:w.version,mark:w.mark,do:doWhat},"Не сохранено")}
+function ctlOffer(p){
+  const row=el("div","ctl-task offer",el("div","ctl-task-text",el("span","ctl-offer-wait",tr("Ждёт вашего разрешения")),el("b","",p.title),
+    el("p","ctl-offer-body",p.body),el("span","ctl-dim",p.watcher.name)),ctlButton(tr("Разрешить"),()=>watchSend("approve",p),"ctl-btn pri"),ctlButton(tr("Не брать"),()=>watchSend("reject",p)));
+  row.id="offer-"+p.id;return row;
+}
+function watchTask(t,offer){
+  const state=offer?tr("Ждёт вашего разрешения"):tr(CTL_ENDED[t.state]||({queued:"В очереди",running:"В работе",asks:"Ждёт вас"})[t.state]||t.state);
+  const b=ctlButton(el("span","",t.title,el("small",offer?"wait":"",state)),()=>{
+    ctlTab("work");
+    const target=$((offer?"offer-":"watch-task-")+t.id);
+    if(target){target.scrollIntoView({block:"center"});target.classList.add("watch-focus");setTimeout(()=>target.classList.remove("watch-focus"),2000)}
+  },"ctl-watch-task");
+  b.append(svgIcon("chevron-right"));return b;
+}
+function watchCard(w,data){
+  const paused=w.paused||data.settings.paused,kind=paused?"paused":w.outcome||"waiting",key="watch"+w.id,open=ctl.open.has(key);
+  const status=data.settings.paused?tr("Проект на паузе"):w.checking?tr("Проверяю…"):tr(({paused:"На паузе",found:"Нашёл новое",repeat:"Такая задача уже есть",nothing:"Нового нет",failed:"Не смог проверить"})[kind]||"Ожидает проверки");
+  const dot=el("span","ctl-dot",kind==="paused"?el("span","ctl-watch-pause"):kind==="failed"?el("span","ctl-watch-bang","!"):kind==="found"?svgIcon("plus"):["nothing","repeat"].includes(kind)?svgIcon("check"):"…");
+  const head=ctlButton(dot,()=>ctlToggle(key),"ctl-watch-head");
+  head.setAttribute("aria-expanded",String(open));
+  head.append(el("span","ctl-watch-name",el("b","",w.name),el("span","",el("em","",status)," · "+watchTime(w.checked))),svgIcon(open?"chevron-down":"chevron-right"));
+  const body=el("div","ctl-watch-body"),source=w.source.title||w.source[WATCH_KINDS[w.kind][3]];
+  if(w.error||(!paused&&kind!=="nothing"&&w.answer))body.append(el("p","",w.error?tr(w.error):w.answer));
+  if(w.backlog)body.append(el("p","ctl-dim",tr("Остались данные для следующей проверки")));
+  const tasks=[...(data.proposals||[]).filter(p=>p.watcher.id===w.id).map(p=>watchTask(p,true)),...(w.tasks||[]).map(t=>watchTask(t,false))];
+  if(tasks.length)body.append(el("div","ctl-watch-tasks",...tasks));
+  if(w.gap)body.append(el("div","ctl-watch-gap",el("span","",w.gap.count==null?tr("Возможен пропуск данных"):tr("Пропущено сообщений: {0}",[w.gap.count]),w.gap.from?" · "+watchTime(w.gap.from)+" – "+watchTime(w.gap.to):""),ctlButton(tr("Понятно"),()=>watchSend("ack",w),"ctl-link")));
+  const local=w.model.where==="local",name=w.model.name==="local"?data.local?.model?.name||tr("Локальная модель"):w.model.name;
+  body.append(el("div","ctl-watch-facts",el("div","ctl-where",svgIcon(WATCH_KINDS[w.kind][1]),el("span","",watchPeriod(w.period),paused||!w.next?"":" · "+tr("следующая в {0}",[watchTime(w.next)]))),
+    el("div","ctl-where",ctlAgent(w.model.agent),el("span","",[name,w.model.computer,local?tr("бесплатно"):tr("расходует лимиты")].filter(Boolean).join(" · ")))));
+  if(open){
+    body.append(el("p","ctl-watch-goal",el("small","",tr("Где")),source));
+    if(w.goal)body.append(el("p","ctl-watch-goal",el("small","",tr("Что делать")),w.goal));
+  }
+  if(open||kind==="failed"){
+    const buttons=el("div","ctl-watch-do"+(open?" all":""));
+    if(!paused)buttons.append(ctlButton(tr("Проверить сейчас"),()=>watchSend("now",w)));
+    buttons.append(ctlButton(tr("Изменить"),()=>watchForm(w)));
+    if(open)buttons.append(ctlButton(w.paused?tr("Продолжить"):tr("Пауза"),()=>watchSend(w.paused?"resume":"pause",w)),
+      ctlButton(tr("Удалить"),async()=>{if(await confirmAction(tr("Удалить наблюдателя?"),{text:w.name,confirm:tr("Удалить")}))watchSend("delete",w)},"ctl-btn risk"));
+    if(!open)body.insertBefore(buttons,body.lastElementChild);else body.append(buttons);
+  }
+  return el("article","ctl-watch "+kind,head,body);
+}
+function watchKinds(on,chosen){
+  return el("div","ctl-kinds",...Object.entries(WATCH_KINDS).map(([k,[label,icon]])=>{
+    const button=ctlButton(svgIcon(icon),()=>on(k),"ctl-kind");button.append(tr(label));
+    if(chosen){button.setAttribute("role","radio");button.setAttribute("aria-checked",String(chosen===k))}
+    return button;
+  }));
+}
+function watchKey(){return "cc.watch."+ctl.key}
+function ctlWatch(data){
+  const box=$("ctl_watch"),all=data.watchers;
+  $("ctl_tabs").querySelector(".ctl-tab-dot").hidden=!all?.some(w=>w.help&&!w.paused);
+  box.hidden=ctl.tab!=="watch";
+  if(box.hidden||box.querySelector(".ctl-watch-form"))return;
+  if(!all){box.replaceChildren(el("p","ctl-dim",tr("Обновите панель на компьютере проекта")));return}
+  let draft;
+  try{draft=JSON.parse(sessionStorage.getItem(watchKey()))}catch{}
+  if(draft?.id){
+    const current=all.find(w=>w.id===draft.id);
+    if(current)draft.version=current.version;
+    else{sessionStorage.removeItem(watchKey());draft=null}
+  }
+  if(draft){watchForm(draft);return}
+  const rank=w=>w.paused?2:w.outcome==="failed"?0:1;
+  ctlDraw("ctl_watch",[all,data.proposals,data.settings.paused,[...ctl.open]],()=>{
+    if(!all.length)return [el("div","ctl-watchers empty-list",
+      el("p","ctl-dim",tr("Наблюдатель проверяет изменения по расписанию и предлагает задачи в очередь.")),watchKinds(kind=>watchForm({kind})))];
+    const add=ctlButton(tr("Добавить"),()=>watchForm({kind:"telegram"}));
+    add.prepend(svgIcon("plus"));
+    const paused=all.filter(w=>w.paused||data.settings.paused).length,active=all.length-paused;
+    const single=active%10===1&&active%100!==11;
+    const counts=tr(single?"{0} следит, {1} на паузе":"{0} следят, {1} на паузе",[active,paused]);
+    const list=el("div","ctl-watchers",el("div","ctl-watch-top",el("span","ctl-dim",counts),add));
+    for(const w of [...all].sort((a,b)=>rank(a)-rank(b)||a.id-b.id))list.append(watchCard(w,data));
+    return [list];
+  });
+}
+function watchForm(initial){
+  const key=watchKey(),box=$("ctl_watch"),kind=initial.kind,field=WATCH_KINDS[kind][3];
+  const d={kind,id:initial.id,version:initial.version,name:initial.name||"",goal:initial.goal||"",period:initial.period||WATCH_KINDS[kind][2],agent:initial.agent||initial.model?.agent||"local",source:{...initial.source}};
+  const keep=()=>{try{sessionStorage.setItem(key,JSON.stringify(d))}catch{}};
+  const close=()=>{try{sessionStorage.removeItem(key)}catch{}if(key===watchKey()){box.replaceChildren();ctl.signs.delete("ctl_watch");renderController()}};
+  const form=el("div","ctl-watch-form",el("h3","",tr(d.id?"Изменить":"Новый наблюдатель")));
+  const fieldset=(label,content)=>{const group=el("fieldset","",el("legend","",tr(label)),content);group.setAttribute("role","radiogroup");return group};
+  const label=(title,...nodes)=>el("label","ctl-field",el("span","",tr(title)),...nodes);
+  const name=el("input"),goal=el("textarea"),select=kind==="telegram"||kind==="talk",source=el(select?"select":"input"),seen=el("span","ctl-watch-seen");
+  name.value=d.name;name.maxLength=200;goal.rows=3;goal.value=d.goal;goal.maxLength=2000;
+  name.oninput=()=>{d.name=name.value;keep()};goal.oninput=()=>{d.goal=goal.value;keep()};
+  const change=value=>{
+    if(!d.name||d.name===(d.source.title||d.source[field]))name.value=d.name=value.title||value[field]||"";
+    d.source=value;keep();
+  };
+  form.append(fieldset("За чем следить",watchKinds(k=>{if(k!==kind)watchForm({...d,kind:k,period:null,source:{},name:""})},kind)),
+    label(({telegram:"Группа",talk:"Разговор",site:"Публичный сайт HTTPS"})[kind]||"Полный путь",select?el("span","ctl-select",source,svgIcon("chevron-down")):source,seen),
+    label("Название",name),label("Что делать с найденным",goal));
+  const save=ctlButton(tr("Сохранить и проверить"),async()=>{
+    if(key!==watchKey())return;
+    if(!goal.value.trim()||!d.source[field]){(d.source[field]?goal:source).focus();return}
+    save.disabled=true;
+    if(await ctlSend("controller_watch",{...d,project:ctl.id,do:"save"},"Не сохранено"))close();
+    save.disabled=false;
+  },"ctl-btn pri");
+  watchOptions(form,fieldset,d,keep);
+  form.append(el("span","ctl-dim",tr("Первая проверка запомнит текущее состояние без создания задач.")));
+  box.replaceChildren(form,el("div","ctl-watch-save",save,ctlButton(tr("Отмена"),close)));keep();
+  watchSource({select,kind,save,form,key,source,d,field,change,seen});
+}
+function watchOptions(form,fieldset,d,keep){
+  function choices(title,cls,prop,items,make){
+    const row=el("div",cls);
+    function refresh(){[...row.children].forEach((b,i)=>b.setAttribute("aria-checked",String(items[i]===d[prop])))}
+    for(const item of items){
+      const b=ctlButton(make(item),()=>{d[prop]=item;keep();refresh()},prop==="agent"?"ctl-place":"");
+      if(prop==="agent")b.prepend(el("span","ctl-radio"));
+      b.setAttribute("role","radio");row.append(b);
+    }
+    refresh();form.append(fieldset(title,row));
+  }
+  choices("Как часто проверять","ctl-periods","period",WATCH_PERIODS,watchPeriod);
+  choices("Кто проверяет","ctl-places","agent",["local","claude","codex"],agent=>el("span","ctl-place-text",
+    el("b","",agent==="local"?ctl.data.local?.model?.name||tr("Локальная модель"):agent==="claude"?"Claude":"Codex"),
+    el("span","",agent==="local"?tr("Бесплатно"):tr("Расходует лимиты · до 48 проверок в сутки"))));
+}
+function watchSource({select,kind,save,form,key,source,d,field,change,seen}){
+  function hint(state="",message=""){
+    seen.className="ctl-watch-seen "+state;
+    seen.replaceChildren();
+    if(state==="ok")seen.append(svgIcon("check"));
+    if(message)seen.append(tr(message));
+  }
+  const failed=()=>hint("bad","Проверьте адрес и доступ к источнику");
+  if(select){
+    const telegram=kind==="telegram";
+    const previous=d.id&&d.source[field]?d.source:null;
+    save.disabled=!previous;
+    source.append(new Option("—",""));
+    if(previous)source.append(new Option(previous.title||previous[field],previous[field],true,true));
+    const load=telegram?gatewayApi("/api/watch_groups",{}):ctlApi("/api/sessions");
+    load.then(data=>{
+      if(!form.isConnected||key!==watchKey())return;
+      const rows=telegram?data.groups:data.sessions;
+      const options=rows.map(r=>telegram?{group:r.id,title:r.title,bot:r.bot}:{session:r.name,created:r.created,title:sessionTitle(r)});
+      const index=options.findIndex(r=>r[field]===d.source[field]&&(telegram?r.bot===d.source.bot:r.created===d.source.created));
+      source.replaceChildren(new Option("—",""));
+      for(const r of options)source.append(new Option(r.title||r[field],r[field]));
+      if(previous&&index<0){
+        options.push(previous);
+        source.append(new Option(previous.title||previous[field],previous[field]));
+      }
+      source.selectedIndex=previous&&index<0?options.length:index+1;
+      source.onchange=()=>{
+        const i=source.selectedIndex-1,r=options[i];
+        change(r||{});
+        save.disabled=!r;
+        if(previous&&r===previous)failed();
+        else if(!telegram)hint();
+        else if(rows[i]?.reads_all)hint("ok","Бот видит все сообщения этой группы");
+        else hint("warn","Добавьте бота в группу и разрешите чтение сообщений в @BotFather.");
+      };
+      if(source.selectedIndex>0||!d.source[field])source.onchange();
+      else failed();
+    }).catch(failed);
+  }else{
+    source.value=d.source[field]||"";
+    source.oninput=()=>{change({[field]:source.value});hint()};
+    source.onblur=async()=>{
+      const value=source.value;
+      if(!value)return;
+      try{await ctlApi("/api/controller_watch",{...d,project:ctl.id,do:"test"});if(value===source.value)hint("ok","Доступ есть")}
+      catch{if(value===source.value)failed()}
+    };
+  }
+}
 // A controller for a project that exists: the "+" of a computer or of a folder offers it beside a single agent and
 // lists the repositories of that computer, then of the owner's GitHub. Every row has a box to tick; the chosen ones
 // stand under the list with the commands they bring. The same list adds more to a project later. Bundled before
@@ -8455,10 +8757,12 @@ function ctlFieldAt(e){
   const under=Number.isFinite(e.clientX)&&document.elementsFromPoint?document.elementsFromPoint(e.clientX,e.clientY):[e.target];
   const card=under.map(node=>node?.closest?.(".ctl-question")).find(Boolean);
   const answer=card?.querySelector(".ctl-compose")||ctlCovered()&&document.querySelector(".ctl-question .ctl-compose");
-  return answer?answer.dataset.field:ctlSayField();
+  return answer?answer.dataset.field:ctl.tab==="watch"?null:ctlSayField();
 }
 function ctlFileGoal(e){
-  const field=ctlFieldAt(e),{task}=ctlPlace(field);
+  const field=ctlFieldAt(e);
+  if(!field)return {ok:false,text:"Откройте разговор, чтобы приложить файл"};
+  const {task}=ctlPlace(field);
   const refusal=ctlRefusal(field)||(document.querySelector("dialog[open]:not(.docked)")?"Дождитесь окончания отправки или загрузки":"");
   const name=(task?ctl.data?.tasks.find(item=>item.id===task)?.title:ctlProjectName(field))||tr("Проект");
   return {...(refusal?{ok:false,text:refusal}:{ok:true,text:"Отпустите, чтобы приложить к «{0}»",args:[name]}),
@@ -8494,7 +8798,7 @@ async function ctlSubmit(field,action,body,failed){
 // An answered card is not drawn again under the cursor, so an answer's field lets it go.
 function ctlFollow(field){
   if(ctlPlace(field).kind==="answer")ctlNode(field)?.querySelector("textarea").blur();
-  else if(ctl.on&&field===ctlSayField()&&ctl.tab==="work"&&$("ctl_tabs").offsetParent)ctlTab("talk");
+  else if(ctl.on&&field===ctlSayField()&&ctl.tab==="work"&&$("ctl_tabs").firstElementChild.offsetParent)ctlTab("talk");
 }
 function ctlSay(){return ctlSubmit(ctlSayField(),"controller_say",{project:ctl.id},"Не отправлено")}
 

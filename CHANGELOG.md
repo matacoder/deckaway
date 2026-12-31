@@ -8,6 +8,9 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 - **Code reviews come to an end.** A repeated review sees what was sent back before, checks that first and returns the work only for a serious fault. Small remarks are fixed along with it, or listed in the result as left for later.
 - When a serious fault stays after four fixes, the question says in plain words what is wrong and has two buttons: "Try again" and "Accept as it is"; a hint in words works too, also in Telegram.
 - A task that stopped at the fifth code review in an earlier version goes on by itself after the update.
+## 3.14.0
+
+- Project watchers check sources on a schedule. Review each suggestion in the queue before it can become a task. Watcher tasks always require a separate release decision.
 
 ## 3.13.0
 

@@ -173,7 +173,7 @@ function openController(key,form=""){
   if(!ctl.on||ctl.key!==key||form)leaveVoice();
   // Tasks of two computers have the same numbers: nothing opened or read for one is kept for the other.
   if(ctl.key!==key){
-    closeViewer();ctl.data=null;ctl.signs.clear();for(const part of ["ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
+    closeViewer();ctl.data=null;ctl.signs.clear();for(const part of ["ctl_watch","ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
     ctl.open.clear();ctl.logs.clear();quotaOpen.delete($("ctl_limits"));
   }
   ctl.deck=deck;ctl.id=Number(id);ctl.key=key;ctl.back="";ctl.on=true;ctl.form=form;ctl.error="";
@@ -194,7 +194,7 @@ function closeController(){
 // The conversation's field stands under both tabs, so what is spoken to it goes on, unless a question has its place
 // there (ctlSettle); an answer is hidden with its card.
 function ctlTab(tab){
-  if(tab!==ctl.tab&&(voice.rec||voice.starting)?.target?.project!==ctlSayField())leaveVoice();
+  if(tab==="watch"||tab!==ctl.tab&&(voice.rec||voice.starting)?.target?.project!==ctlSayField())leaveVoice();
   ctl.tab=tab;renderController();
 }
 function toggleCtlForm(){leaveVoice();ctl.form=ctl.form?"":"settings";if(ctl.form)ctlForm();renderController()}
@@ -213,9 +213,10 @@ function renderController(){
   const data=ctl.data,view=$("controller");
   ctlHoldSay();view.dataset.tab=ctl.tab;$("ctl_form").hidden=!ctl.form;$("ctl_body").hidden=Boolean(ctl.form);
   $("ctl_gear").setAttribute("aria-pressed",String(Boolean(ctl.form)));
-  for(const button of $("ctl_tabs").children)button.setAttribute("aria-pressed",String(button.dataset.tab===ctl.tab));
+  for(const button of $("ctl_tabs").children)button.setAttribute("aria-pressed",String(button.dataset.tab===ctl.tab||ctl.tab==="work"&&button.dataset.tab==="talk"&&!$("ctl_tabs").firstElementChild.offsetWidth));
   $("ctl_error").hidden=!ctl.error;$("ctl_error").textContent=ctl.error;
   if(!data)return;
+  ctlWatch(data);
   const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open],repos=data.repos.map(repo=>[repo.id,repo.name,repo.note]);
   ctlDraw("ctl_now",[parts.now,data.settings.paused,repos,minute,opened,[...ctl.logs.keys()]],()=>parts.now.map(ctlCurrent));
   ctlDrawQueue(parts,data,repos,opened);
@@ -285,7 +286,7 @@ function ctlPipeline(task){
 }
 function ctlCurrent(task){
   const run=task.runs.at(-1),asks=task.state==="asks",rounds=ctlRounds(task);
-  const card=el("article","ctl-card"+(asks&&!ctlQuiet(task)?" asks":""),el("div","ctl-card-top",el("div","ctl-card-title",el("h3","",task.title),...ctlWhere(task)),ctlButton(tr(task.stage==="place"?"Не брать":"Отменить"),()=>ctlStop(task))));
+  const card=el("article","ctl-card"+(asks&&!ctlQuiet(task)?" asks":""),el("div","ctl-card-top",el("div","ctl-card-title",el("h3","",task.title),...ctlWhere(task),task.watcher?el("span","ctl-dim",task.watcher.name):""),ctlButton(tr(task.stage==="place"?"Не брать":"Отменить"),()=>ctlStop(task))));
   const locals=ctlLocals(task),mine=run?.agent==="local"&&locals.find(found=>found.run===run);
   if(asks)card.append(ctlQuestion(task));
   else if(task.behind||task.pause)card.append(el("p","ctl-doing ctl-later",svgIcon("clock"),el("span","",task.pause?tr("Сбой сети или Git. Попробую ещё раз сам."):tr("План готов. Начну писать код, когда закончится «{0}»",[task.behind.title]))));
@@ -298,7 +299,7 @@ function ctlCurrent(task){
   if(!asks&&run?.tail)card.append(el("p","ctl-live",run.tail));
   if(task.shots.length&&!ctl.open.has("t"+task.id))card.append(ctlShots(task));
   card.append(ctlDetails(task));
-  return card;
+  card.id="watch-task-"+task.id;return card;
 }
 function ctlRetry(task){return ctlButton(tr("Попробовать ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"answer",text:tr("Попробовать ещё раз")},"Ответ не отправлен"),"ctl-btn pri")}
 // The field for an answer in words, with its send button in the same row.
@@ -327,12 +328,13 @@ async function ctlStop(task){
 // The newest result stands open while nothing else is going on: what was done is seen without looking for it.
 function ctlPast(task,newest){
   const rounds=ctlRounds(task),minutes=task.started&&task.finished?Math.max(1,Math.round((task.finished-task.started)/60)):0;
-  const facts=[ctlRepoOf(task),tr(task.shipped?"выкачено":task.prepare&&task.state==="done"?"готово":CTL_ENDED[task.state]),task.finished?relativeTime(task.finished):"",minutes?tr("{0} мин",[minutes]):"",ctlPastCount(task,rounds)];
+  const facts=[task.watcher?.name,ctlRepoOf(task),tr(task.shipped?"выкачено":task.prepare&&task.state==="done"?"готово":CTL_ENDED[task.state]),task.finished?relativeTime(task.finished):"",minutes?tr("{0} мин",[minutes]):"",ctlPastCount(task,rounds)];
   const key="t"+task.id,open=ctl.open.has(key)!==newest,head=el("button","ctl-past-head",el("span","ctl-dot "+(task.state==="done"?"ok":"stopped"),svgIcon(task.state==="done"?"check":"x")),el("span","ctl-task-text",el("b","",task.title),el("span","ctl-dim",facts.filter(Boolean).join(" · ")),...ctlLocals(task).map(found=>ctlLocalLine(found,task))),svgIcon(open?"chevron-down":"chevron-right"));
   head.type="button";head.setAttribute("aria-expanded",String(open));head.onclick=()=>ctlToggle(key);
-  return el("div","ctl-past",head,...(open?[ctlPipeline(task),ctlWho(task),...ctlAskedList(task),ctlResult(task),ctlJudge(task),ctlRuns(task)]:[]),
+  const past=el("div","ctl-past",head,...(open?[ctlPipeline(task),ctlWho(task),...ctlAskedList(task),ctlResult(task),ctlJudge(task),ctlRuns(task)]:[]),
     ...(task.prepare&&task.state==="cancelled"?[ctlButton(tr("Подготовить ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"again"},"Не начато"))]:[]),
     ...(task.state==="done"&&task.ships&&!task.shipped?[ctlButton(tr("Выкатить"),()=>ctlShip(task),"ctl-btn pri")]:[]));
+  past.id="watch-task-"+task.id;return past;
 }
 async function ctlShip(task){
   if(await confirmAction(tr("Выкатить?"),{text:task.title,confirm:tr("Выкатить")}))ctlSend("controller_act",{id:task.id,do:"ship"},"Не выкачено");

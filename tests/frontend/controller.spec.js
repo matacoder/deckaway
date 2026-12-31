@@ -1270,3 +1270,20 @@ test('a serious fault that stays is asked about with two buttons and a field for
   await question.getByRole('button', { name: 'Принять как есть' }).click();
   await expect.poll(() => app.controllerActions.at(-1)).toEqual(['act', { id: 2, do: 'accept' }]);
 });
+
+for (const width of [360,1280]) test('watchers share the conversation column and preserve drafts '+width, async ({app,page})=>{
+  await page.setViewportSize({width,height:844});
+  app.controllers=[{...project(),watchers:[],proposals:[]}];
+  await app.open();await showProjects(page);await page.locator('.ctl-row').click();
+  const tab=name=>page.locator('#ctl_tabs [data-tab='+name+']');
+  await tab('talk').click();
+  const input=page.locator('#ctl_reply textarea');
+  await input.fill('draft');await tab('watch').click();
+  await expect(input).toBeHidden();
+  expect(await tab('watch').evaluate(node=>node.getBoundingClientRect().right<=innerWidth&&node.scrollWidth<=node.clientWidth)).toBe(true);
+  await page.locator('.ctl-kind').filter({hasText:'Лог ошибок'}).click();
+  await expect(page.locator('.ctl-periods [aria-checked=true]')).toContainText('30');
+  await page.locator('.ctl-watch-form textarea').fill('alerts');
+  await tab('talk').click();await expect(input).toHaveValue('draft');
+  await tab('watch').click();await expect(page.locator('.ctl-watch-form textarea')).toHaveValue('alerts');
+});

@@ -264,7 +264,8 @@ const test = base.extend({
           const image = filename.endsWith('.png'), number = String(app.uploads.length).padStart(32, '0');
           return json({ ok: true, attachment: number + (image ? '.png' : '--file.txt'), kind: image ? 'image' : 'file' });
         }
-        case '/api/controller_discard': case '/api/controller_say': case '/api/controller_act': case '/api/controller_project': case '/api/controller_repo': case '/api/controller_prepare':
+        case "/api/watch_groups": return json({groups:app.watchGroups||[]});
+        case "/api/controller_watch": case "/api/controller_discard": case '/api/controller_say': case '/api/controller_act': case '/api/controller_project': case '/api/controller_repo': case '/api/controller_prepare':
           app.controllerActions.push([url.pathname.slice(16), route.request().postDataJSON()]);return json({ ok: true, id: 1 });
         case '/api/board': app.boardRequests.push(url.search);return json({ sessions: app.sessions.map(({ preview, preview_ansi, ...s }) => ({ ...s, ...(app.board[s.name] || {}) })), digests: false });
         default: return route.fulfill({ status: 404, body: 'Not found' });

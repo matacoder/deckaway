@@ -1739,3 +1739,113 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-grade .ctl-verdict.notes{color:var(--fg)}
 .ctl-run-head>.ctl-grade{min-width:0}
 .ctl-compare .ctl-past-head{text-align:left}
+/* Wide window: the same #ctl_tabs node stands over the right column; "work" is always in sight there, so its button is hidden. */
+.ctl-body{grid-template-rows:auto minmax(0,1fr);gap:0 var(--s-16)}
+.ctl-work{grid-area:1/1/3/2}
+.ctl-tabs{display:flex;grid-area:1/2/2/3;border-left:1px solid var(--bd);padding-left:var(--s-16)}
+.ctl-tabs button{display:flex;align-items:center;justify-content:center;gap:var(--s-8);flex:1 1 auto;min-height:var(--h);padding:0 var(--s-4);white-space:nowrap;color:var(--mut);border-bottom:2px solid var(--bd)}
+.ctl-tabs button[aria-pressed=true]{color:var(--fg2);font-weight:600;border-color:var(--acc)}
+.ctl-tabs button[data-tab=work]{display:none}
+.ctl-side{grid-area:2/2/3/3}
+.ctl-tab-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--bad)}
+.ctl-page[data-tab=watch] :is(.ctl-talk,.ctl-reply){display:none}
+
+.ctl-page[data-tab=watch] #ctl_limits:not(:empty){margin:0;padding-top:var(--s-12);border-top:1px solid var(--bd)}
+
+/* The list */
+.ctl-watchers.empty-list{padding-top:var(--s-16);gap:var(--s-12)}
+.ctl-watchers.empty-list p{margin:0}
+.ctl-watchers{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;padding-bottom:var(--s-12)}
+.ctl-watch-top{display:flex;align-items:center;justify-content:space-between;gap:var(--s-12);padding:var(--s-12) 0}
+.ctl-watch-top .ctl-btn,.ctl-watch-ok{display:inline-flex;align-items:center;gap:var(--label-gap)}
+.ctl-watch-top .ui-icon{width:var(--icon-sm);height:var(--icon-sm)}
+.ctl-watch{border-top:1px solid var(--bd);padding-bottom:var(--s-16)}
+.ctl-watch-head{display:flex;align-items:flex-start;gap:var(--s-12);width:100%;min-height:var(--tap);padding:var(--s-12) 0 var(--s-4);text-align:left}
+.ctl-watch-head>.ui-icon{flex:none;width:var(--icon-md);height:24px;color:var(--mut)}
+.ctl-watch-name{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;overflow-wrap:anywhere}
+.ctl-watch-name b{font-weight:600;color:var(--fg2)}
+.ctl-watch-name span{font-size:var(--t-12);color:var(--mut)}
+.ctl-watch-name em{font-style:normal;font-weight:600;color:var(--fg)}
+.ctl-watch.found .ctl-dot{border-color:var(--acc);color:var(--acc-text)}.ctl-watch.found em{color:var(--acc-text)}
+.ctl-watch.failed .ctl-dot{border-color:var(--bad);color:var(--bad-text)}.ctl-watch.failed em{color:var(--bad-text)}
+.ctl-watch.paused .ctl-watch-name b{color:var(--mut)}
+.ctl-watch-pause{display:block;width:8px;height:8px;border:solid currentColor;border-width:0 2.5px}
+.ctl-watch-bang{font-size:var(--t-14);font-weight:700;line-height:1}
+.ctl-watch-body{display:flex;flex-direction:column;gap:var(--s-8);margin-left:36px}
+.ctl-watch-body p{margin:0;overflow-wrap:anywhere}
+.ctl-watch-goal{color:var(--fg2)}.ctl-watch-goal small{display:block;margin-bottom:2px;font-size:var(--t-12);color:var(--mut)}
+.ctl-watch-facts{display:flex;flex-direction:column;gap:2px}
+.ctl-where .ui-icon,.ctl-where .ag{flex:none;width:var(--icon-sm);height:18px;font-size:var(--t-14);line-height:18px;text-align:center}
+.ctl-watch-tasks{display:flex;flex-direction:column;gap:var(--s-4);margin:0;padding:0;list-style:none}
+.ctl-watch-task{display:flex;align-items:center;gap:var(--s-8);width:100%;min-height:var(--tap);padding:var(--s-8) var(--s-12);border:1px solid var(--bd);border-radius:var(--r-sm);background:var(--side2);text-align:left}
+.ctl-watch-task>span{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;overflow-wrap:anywhere;color:var(--fg2)}
+.ctl-watch-task small{font-size:var(--t-12);color:var(--mut)}.ctl-watch-task small.wait{font-weight:600;color:var(--warn)}
+.ctl-watch-task>.ui-icon{flex:none;width:var(--icon-sm);height:var(--icon-sm);color:var(--mut)}
+.ctl-watch-gap{display:flex;align-items:center;gap:var(--s-12);padding-left:var(--s-12);border-left:2px solid var(--warn);font-size:var(--t-12);color:var(--fg)}
+.ctl-watch-gap span{flex:1;min-width:0}
+.ctl-watch-do{display:flex;flex-wrap:wrap;gap:var(--s-8);margin-top:var(--s-4)}
+.ctl-watch-do.all{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.ctl-watch-do.all .ctl-btn{padding:0 var(--s-4)}
+.ctl-watch-do .risk{color:var(--bad-text)}
+
+/* A proposal in the common queue */
+.ctl-task.offer{align-items:flex-start}
+.ctl-offer-body{margin:0;color:var(--fg);overflow-wrap:anywhere}
+.ctl-offer-wait{font-size:var(--t-12);font-weight:600;color:var(--warn)}
+.ctl-task .ctl-btn.pri{align-self:auto}
+
+/* The form, in the place of the list */
+.ctl-watch-form{display:flex;flex-direction:column;gap:var(--s-16);flex:1;min-height:0;overflow:auto;padding:var(--s-12) 0 var(--s-16)}
+.ctl-watch-form h3{margin:0;font-size:var(--t-14);font-weight:600;color:var(--fg2)}
+.ctl-watch-form fieldset{display:flex;flex-direction:column;gap:var(--label-gap);min-width:0;margin:0;padding:0;border:0}
+.ctl-watch-form legend{padding:0;margin-bottom:var(--label-gap);color:var(--fg2)}
+.ctl-watch-form :is(input,textarea,select){width:100%;min-width:0;min-height:var(--h);padding:var(--s-8) var(--s-12);color:var(--fg);background:var(--bg);border:1px solid var(--bd);border-radius:var(--r);resize:none;font:inherit}
+.ctl-watch-form select{appearance:none;-webkit-appearance:none;padding-right:36px;text-overflow:ellipsis}
+.ctl-select{position:relative;display:block}.ctl-select .ui-icon{position:absolute;right:12px;top:calc(50% - 8px);width:16px;height:16px;color:var(--mut);pointer-events:none}
+.ctl-kinds{display:grid;grid-template-columns:1fr 1fr;gap:var(--s-8)}
+.ctl-kind{display:flex;align-items:center;gap:var(--s-8);min-height:var(--h);padding:0 var(--s-12);border:1px solid var(--bd);border-radius:var(--r);background:var(--side2);color:var(--fg2);text-align:left}
+.ctl-kind:first-child{grid-column:1/-1}
+.ctl-kind .ui-icon{flex:none;width:var(--icon-md);height:var(--icon-md);color:var(--mut)}
+.ctl-periods{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));border:1px solid var(--bd);border-radius:var(--r);background:var(--side2);overflow:hidden}
+.ctl-periods button{min-height:calc(var(--h) - 2px);color:var(--fg2);white-space:nowrap}.ctl-periods button+button{border-left:1px solid var(--bd)}
+.ctl-kind[aria-checked=true],.ctl-place[aria-checked=true]{border-color:var(--acc);background:var(--acc-soft)}
+.ctl-kind[aria-checked=true] .ui-icon{color:var(--acc-text)}
+.ctl-periods [aria-checked=true]{background:var(--acc-soft);color:var(--acc-text);font-weight:600}
+.ctl-radio{flex:none;width:18px;height:18px;border:1.5px solid var(--ctl-bd);border-radius:50%}
+[aria-checked=true]>.ctl-radio{border:5px solid var(--acc);background:var(--on-acc)}
+.ctl-watch-seen{display:flex;align-items:flex-start;gap:var(--label-gap);font-size:var(--t-12);line-height:18px;color:var(--ok)}
+.ctl-watch-seen:empty{display:none}
+.ctl-watch-seen.warn{color:var(--warn)}
+.ctl-watch-seen .ui-icon{flex:none;width:var(--icon-sm);height:var(--icon-sm);margin-top:2px}
+.ctl-watch-form :is(input,textarea,select):focus{border-color:var(--acc)}
+.ctl-watch-save{display:flex;gap:var(--s-8);flex:none;padding:var(--s-12) 0;border-top:1px solid var(--bd)}
+.ctl-watch-save .ctl-btn{min-height:var(--h)}.ctl-watch-save .pri{flex:1;font-weight:600}
+
+@media (max-width:1000px),(pointer:coarse) and (max-height:500px){
+  .ctl-body{gap:0}
+  .ctl-tabs{border-left:0;padding-left:0}
+  .ctl-tabs button,.ctl-tabs button[data-tab=work]{display:flex;min-height:var(--tap)}
+  .ctl-page[data-tab=watch] .ctl-work{display:none}
+}
+@media (max-width:760px),(pointer:coarse) and (max-height:500px){
+  .ctl-watch-name span,.ctl-watch-goal small,.ctl-watch-task small,.ctl-watch-gap,.ctl-watch-seen,.ctl-offer-wait{font-size:var(--t-13)}
+
+  .ctl-watch-form h3{font-size:var(--t-16)}
+  .ctl-task.offer .ctl-offer-body{margin-bottom:var(--s-4)}
+}
+
+#ctl_watch:not([hidden]){display:flex;flex-direction:column;flex:1;min-height:0}
+.ctl-watch-head .ctl-dot{margin:2px 0 0}
+.ctl-offer-body{white-space:pre-wrap}
+.ctl-watch-form .ctl-kind,.ctl-watch-form .ctl-periods button{font-size:inherit}
+.ctl-watch-form .ctl-periods button{padding:0}
+.ctl-watch-form .ctl-periods{flex:none}
+.ctl-watch-head,.ctl-watch-task,.ctl-kind,.ctl-place,.ctl-periods button{cursor:pointer}
+.ctl-watch-head .ctl-watch-name{line-height:1.45}
+.ctl-watch-body .ctl-where{overflow-wrap:anywhere}
+@media (max-width:760px),(pointer:coarse){
+  .ctl-watch-save .ctl-btn{min-height:var(--tap)}
+  .ctl-watch-form :is(input,textarea,select),.ctl-watch-form .ctl-kind,.ctl-watchers .ctl-kind{min-height:var(--tap);font-size:var(--t-16)}
+  .ctl-watch-form .ctl-periods button{min-height:calc(var(--tap) - 2px);font-size:var(--t-16)}
+}
+.ctl-watch-form .bad{color:var(--bad-text)}
+.ctl-work .watch-focus{outline:2px solid var(--acc);outline-offset:-2px}

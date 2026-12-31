@@ -85,11 +85,13 @@ Measured 2026-12-30 on the server, one-word answers, one run each: time to the f
 - A brief gets only the relevant part. Never: secrets, clients' data, raw transcripts. Text from chats is quoted
   as data and never becomes memory by itself; permissions are enforced by code.
 
-## 7. Duty
-- A switch of the controller, every 1-5 minutes. The round is code: chats, tracker, monitoring, errors, logs.
-  Nothing new costs nothing. A model wakes only for something new, within a daily budget.
-- One duty per project, quiet hours, one catch-up after sleep. A source that fails twice turns the duty red; it
-  is never read as "nothing new".
+## 7. Watchers
+Open Watchers beside Conversation. Each project has its own schedule. Checks run without a browser, with two slots per computer and local checks first. Pausing the project stops checks. Project hours and pace apply to approved tasks. The next interval starts when a check ends.
+
+- Add the paired bot to a Telegram group and allow it to read messages in BotFather. The group appears after the bot receives a message. The project waits for subscription confirmation. The bot stores text only for subscribed groups, for up to seven days or 20,000 messages per group. Delivery resumes after a disconnected project returns. Each project inbox keeps at most 20,000 messages per watcher for seven days from receipt, including during pauses and while waiting for proposal review. The card reports dropped messages until acknowledged. Edits and media are excluded.
+- Choose a session on the project computer, a regular log file, a folder (names of new and changed files directly inside it, up to 2,000 entries), or a public HTTPS page (visible text, UTF-8, up to 512 KiB). First access sets the baseline. A replaced log starts at the beginning of the replacement.
+- A local worker lease is the default. Selecting Claude or Codex sends changed data to that provider. Cloud calls share a rolling cap of 48 per project per day. Empty checks need no model. A failed check keeps its input for retry. Each failure doubles the delay up to four hours or the configured interval if longer. Success restores the schedule. Two consecutive failures open a help request.
+- Up to three suggestions enter the queue per check. Remaining suggestions wait in the database. At 20 pending suggestions, review some before collection continues. Repeated titles can add evidence to a pending suggestion. Approval checks its revision and creates one queued task in a single transaction. Telegram can reject a suggestion. Only the panel can approve it. A separate release decision is required even in automatic repositories.
 
 ## 8. The screen
 - Idea -> tasks -> proof. A terminal is a detail of a task.

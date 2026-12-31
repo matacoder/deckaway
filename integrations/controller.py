@@ -28,6 +28,7 @@ from .controller_runs import Runs, git
 from .controller_seen import WAIT, WAIT_LOOKING, Seen
 from .controller_store import Store
 from .controller_view import View
+from .controller_watch import Watch
 
 EVERY, PLAN_ROUNDS = 3, 2
 REVIEWS = ('code_review', 'design_review', 'journey_review')
@@ -46,6 +47,7 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
         self.models = models  # () -> the local models that answer now, this computer's first; it asks other computers.
         self.notify = notify or (lambda text, task: None)  # A notification of this computer; Telegram comes for the news itself.
         self.lock, self.thread, self.crowded = threading.RLock(), None, {}
+        self.watch = Watch(self)
         self.looked_back = False  # Questions of an earlier version are looked through once after a start.
         self.thinking = {}  # {project: the agent and model asked right now, {} until one is}
 
@@ -53,6 +55,7 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
         if self.thread is None:
             self.thread = threading.Thread(target=self.loop, name='deckaway-controller', daemon=True)
             self.thread.start()
+            self.watch.start()
 
     def loop(self):
         while True:
@@ -378,7 +381,7 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
 
     def committed(self, project, task):
         repo = self.store.one('repos', task['repo'])
-        if not (repo['settings'].get('auto') and repo['settings'].get('ship')):
+        if task.get('origin') or not (repo['settings'].get('auto') and repo['settings'].get('ship')):
             return self.done(task)
         self.hear(repo, task)
         return self.enter(project, task, 'ship')
@@ -483,6 +486,9 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
         with self.lock:
             if d.get('id'):
                 project = self.store.one('projects', d['id'])
+                if settings.get('paused'):
+                    with self.store.connect() as db:
+                        db.execute('UPDATE watchers SET version=version+1 WHERE project=?',(project['id'],))
                 self.store.update('projects', project['id'], settings=checked({**self.store.settings(project), **settings}))
                 return {'id': project['id']}
             if os.name == 'nt':

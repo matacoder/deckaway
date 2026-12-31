@@ -118,6 +118,16 @@ class RelayCase(unittest.TestCase):
 
 
 class QuestionTest(RelayCase):
+    def test_watcher_questions_and_receipts(self):
+        for name, action, result in [('proposal.1','reject','Предложение отклонено.'),
+                                     ('watch.2','again','Повторная проверка запланирована.')]:
+            self.waiting[''] = self.computer([asked(name, actions=[action], free=False)])
+            self.look()
+            self.assertIn('Наблюдатель: Payments', self.sent()[-1]['text'])
+            self.tap(self.button(), self.last())
+            self.assertEqual(self.texts()[-1], result)
+            self.assertIn('Наблюдатель: Payments', self.sent()[-1]['text'])
+
     def test_questions_of_both_computers_come_once_and_say_where_they_are_from(self):
         self.waiting = {'': self.computer([asked('s.1.1')]), MAC: self.computer([asked('m.1.1', 'Which colour?')])}
         self.look()

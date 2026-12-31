@@ -17,7 +17,7 @@ QUESTION_CHARS, NEWS_CHARS = 1500, 3000
 PICTURES, LARGEST, PNG = 10, 10 * 1024 * 1024, b'\x89PNG\r\n\x1a\n'
 QUESTIONS, NEWS = 'project_questions', 'project_news'
 ANSWER, STOP = re.compile(r'p:(\d{1,12}):([0-3])'), re.compile(r'n:(\d{1,12})')
-ACTIONS = {'again': 'Попробовать ещё раз', 'cloud': 'Передать облачному агенту', 'accept': 'Принять как есть', 'merge': 'Дополнить задачу', 'new': 'Новая задача',
+ACTIONS = {'reject': 'Не брать', 'again': 'Попробовать ещё раз', 'cloud': 'Передать облачному агенту', 'accept': 'Принять как есть', 'merge': 'Дополнить задачу', 'new': 'Новая задача',
            'now': 'Сделать сейчас', 'wait': 'Ждать лимитов'}
 
 
@@ -101,7 +101,7 @@ class ProjectRelay:
                                actions=json.dumps(item['actions']), free=int(item['free']))
         if row:
             how = 'Чтобы ответить, отправьте текст ответом на это сообщение.' if item['free'] else 'Чтобы ответить, нажмите кнопку.'
-            text = '\n\n'.join((shortened(item['text'], QUESTION_CHARS), self.where(item['project'], deck, item['task'], talk=not item['task']), self.telegram.translate(how)))
+            text = '\n\n'.join((shortened(item['text'], QUESTION_CHARS), self.where(item['project'], deck, item['task'], talk=not item['task'], watcher=item['name'].startswith(('proposal.', 'watch.'))), self.telegram.translate(how)))
             buttons = [[{'text': self.telegram.translate(ACTIONS[action]), 'callback_data': f"p:{row['id']}:{i}"}] for i, action in enumerate(item['actions'])]
             self.send(c, db, QUESTIONS, row, text, buttons)
 
@@ -155,10 +155,10 @@ class ProjectRelay:
     def worded(self, text, value):
         return self.telegram.translate(text).replace('{0}', value)
 
-    def where(self, project, deck, task='', talk=False):
+    def where(self, project, deck, task='', talk=False, watcher=False):
         lines = [self.worded('Проект: {0}, переписка' if talk else 'Проект: {0}', project)]
         if task:
-            lines.append(self.worded('Задача: {0}', task))
+            lines.append(self.worded('Наблюдатель: {0}' if watcher else 'Задача: {0}', task))
         if name := self.names(deck):
             lines.append(self.worded('Компьютер: {0}', name))
         return '\n'.join(lines)
@@ -203,6 +203,10 @@ class ProjectRelay:
         return self.telegram.notify(c['token'], 'sendMessage', chat_id=c['chat_id'], text=text, **({'reply_to_message_id': reply_to} if reply_to else {}))
 
     def confirm(self, c, row, reply_to=None):
+        if row['name'].startswith(('proposal.', 'watch.')):
+            result = 'Предложение отклонено.' if row['name'].startswith('proposal.') else 'Повторная проверка запланирована.'
+            where = self.where(row['project'], row['deck'], row['task'], watcher=True)
+            return self.say(c, self.telegram.translate(result) + '\n\n' + where, reply_to)
         told = self.worded('Ответ передан задаче «{0}».', row['task']) if row['task'] else self.telegram.translate('Ответ передан в переписку проекта.')
         return self.say(c, f"{told}\n\n{self.where(row['project'], row['deck'])}", reply_to)
 

@@ -1,13 +1,14 @@
 function ctlQueue({queue,now:current},data){
   const [from,to]=data.settings.hours,why={paused:tr("Проект на паузе"),hours:tr("Новые задачи начинаются с {0}:00 до {1}:00",[from,to]),pace:tr("Темп: задач в час — {0}",[data.settings.per_hour]),trees:tr("Все рабочие деревья заняты")}[data.waits];
-  if(!data.repos.length)return [el("div","ctl-empty",el("b","",tr("Добавьте репозитории")),el("p","",tr("Контроллер покажет те, что уже есть на этом компьютере, и те, что есть в GitHub.")),ctlButton(tr("Добавить репозиторий"),ctlAdd,"ctl-btn pri"))];
-  if(!queue.length)return current.length?[]:[el("div","ctl-empty",el("b","",tr("Сейчас задач нет")),el("p","",tr("Напишите контроллеру, что должно измениться: он сам заведёт задачу и начнёт.")))];
+  const offers=(data.proposals||[]).map(ctlOffer);
+  if(!data.repos.length)return [...offers,el("div","ctl-empty",el("b","",tr("Добавьте репозитории")),el("p","",tr("Контроллер покажет те, что уже есть на этом компьютере, и те, что есть в GitHub.")),ctlButton(tr("Добавить репозиторий"),ctlAdd,"ctl-btn pri"))];
+  if(!queue.length&&!offers.length)return current.length?[]:[el("div","ctl-empty",el("b","",tr("Сейчас задач нет")),el("p","",tr("Напишите контроллеру, что должно измениться: он сам заведёт задачу и начнёт.")))];
   const rows=queue.map((task,i)=>{
     const pending=ctlStarting.has(ctlStartKey(task)),wait=task.wait;
     const seconds=Math.round(task.start_after-now());
     const legacy=()=>task.held?tr("Начну, когда репозиторий будет готов"):i||current.length?tr("после текущей"):seconds>0?tr("начну через {0} с",[seconds]):why||tr("начинаю");
     const when=pending?"":wait?ctlReason(wait,data.settings):legacy();
-    const where=[task.stage==="place"?tr("репозиторий ещё не выбран"):ctlRepoOf(task),when].filter(Boolean).join(" · ");
+    const where=[task.watcher?.name,task.stage==="place"?tr("репозиторий ещё не выбран"):ctlRepoOf(task),when].filter(Boolean).join(" · ");
     const row=el("div","ctl-task",el("div","ctl-task-text",el("b","",task.title),el("div","ctl-task-when",el("span","ctl-dim",where),...ctlAskedLink(task))),...(ctl.open.has("a"+task.id)?ctlAskedList(task):[]));
     if(pending||ctlMayStart(task)){
       const button=ctlButton(tr("Начать сейчас"),()=>ctlStart(task),"ctl-btn go");
@@ -18,9 +19,9 @@ function ctlQueue({queue,now:current},data){
       row.append(button);
     }
     row.append(ctlButton(tr("Не брать"),()=>ctlStop(task)));
-    return row;
+    row.id="watch-task-"+task.id;return row;
   });
-  return [ctlHeading(tr("Очередь"),queue.length),...rows];
+  return [ctlHeading(tr("Очередь"),queue.length+offers.length),...offers,...rows];
 }
 
 function ctlMayStart({wait,held}){
@@ -87,6 +88,6 @@ function ctlDrawQueue(parts,data,repos,opened){
     window.addEventListener("pointercancel",release,true);
   });box.watching=true;
   const countdown=parts.queue.some((t,i)=>t.wait?t.wait.reason==="hold":!i&&!parts.now.length&&!t.held&&t.start_after>now());
-  ctlDraw("ctl_queue",[parts.queue,data.waits,data.settings,repos,parts.now.length,countdown&&Math.floor(now()/10),opened,[...ctlStarting.keys()]],()=>ctlQueue(parts,data));
+  ctlDraw("ctl_queue",[parts.queue,data.proposals,data.waits,data.settings,repos,parts.now.length,countdown&&Math.floor(now()/10),opened,[...ctlStarting.keys()]],()=>ctlQueue(parts,data));
 }
 if(typeof module!=="undefined")module.exports={ctlMayStart,ctlReason};

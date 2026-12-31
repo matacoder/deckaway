@@ -10,6 +10,9 @@ class View:
         counts = {}
         for row in self.store.rows("SELECT project, state, COUNT(*) AS n FROM tasks WHERE stage<>'merged' GROUP BY project, state"):
             counts.setdefault(row['project'], {})[row['state']] = row['n']
+        for row in self.store.rows('SELECT project,COUNT(*) AS n FROM proposals GROUP BY project'):
+            count = counts.setdefault(row['project'], {})
+            count['asks'] = count.get('asks',0) + row['n']
         # What a list or the board says about a project: the task that waits for the owner, else the one worked on, else
         # one that was told to wait for the limits; such tasks are counted apart (`limits`), they ask nothing.
         now, rows = {}, self.store.rows("SELECT project, title, stage, state, data FROM tasks WHERE state IN ('asks', 'running') ORDER BY id DESC")
@@ -36,6 +39,8 @@ class View:
             if task['state'] == 'queued':
                 task['wait'] = self.queue_wait(task, queue)
             data = task.pop('data')
+            if task.pop('origin'):
+                task['watcher'] = data.get('watcher')
             placed = task['stage'] != 'place'  # Until then the task's repository is only a stand-in.
             task['ships'], task['prepare'] = placed and task['repo'] in ships and not data.get('prepare'), data.get('prepare') is True
             task['held'] = placed and task['state'] == 'queued' and task['wait']['reason'] == 'repo'
@@ -53,7 +58,7 @@ class View:
         for message in messages:
             message['files'] = [file['name'] for file in message['files']]  # Never where they lie.
         thinker = self.thinking.get(project['id'])  # Without the lock: a page does not wait for a task's git.
-        return {'id': project['id'], 'name': project['name'], 'settings': settings, 'tasks': tasks, 'compare': self.comparison(project['id']), 'usage': usage,
+        return {**self.watch.view(identity,tasks), 'id': project['id'], 'name': project['name'], 'settings': settings, 'tasks': tasks, 'compare': self.comparison(project['id']), 'usage': usage,
                 'standing': agents.standing(usage, self.clock()), 'workers': agents.workers(), 'waits': queue[-1],
                 'repos': repos, 'messages': messages, 'attaches': True,  # The page offers no files to a computer that would lose them.
                 'thinking': thinker is not None, 'thinker': thinker or None, 'local': self.local()}

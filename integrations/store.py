@@ -48,6 +48,9 @@ class Store:
                     UNIQUE(deck, mark, news));
                 CREATE TABLE IF NOT EXISTS project_cursors (deck TEXT PRIMARY KEY, mark TEXT NOT NULL, news INTEGER NOT NULL);
             ''')
+            from .telegram_groups import SCHEMA
+            db.executescript(SCHEMA)
+            db.execute("INSERT OR IGNORE INTO metadata VALUES('watch_id',?)",(secrets.token_hex(16),))
             # Never replay an answer after a crash between terminal input and acknowledgement.
             db.execute("UPDATE questions SET status='uncertain' WHERE status IN ('answering','sending')")
             db.execute("UPDATE prompt_replies SET status='uncertain' WHERE status='answering'")
@@ -66,6 +69,10 @@ class Store:
                 yield db
         finally:
             db.close()
+
+    def watch_id(self):
+        with self.connect() as db:
+            return db.execute("SELECT value FROM metadata WHERE key='watch_id'").fetchone()[0]
 
     def remember(self, question):
         with self.connect() as db:

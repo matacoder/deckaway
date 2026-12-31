@@ -41,6 +41,8 @@ def described(path):
 
 
 class Outbox:
+    watch = None
+
     def tell(self, task, text, can_stop=False, pictures=()):
         self.store.say(task['project'], 'event', text, task['id'])
         kept = []
@@ -68,7 +70,7 @@ class Outbox:
     def questions(self):
         """Every open question; its name is never given to another one. A task told to wait for the limits asks nothing."""
         mark, names = self.store.mark(), {project['id']: project['name'] for project in self.store.rows('SELECT id, name FROM projects')}
-        found = []
+        found = list(self.watch.questions(names)) if self.watch else []
         for task in self.store.rows("SELECT * FROM tasks WHERE state='asks' ORDER BY id"):
             if (question := task['data'].get('question')) and not quiet(task):
                 actions, free = accepts(task)
@@ -88,7 +90,7 @@ class Outbox:
         if mark != own:
             after = self.store.rows('SELECT COALESCE(MAX(id), 0) AS id FROM news WHERE at<=?', self.clock() - (back if 0 <= back <= FIRST else FIRST))[0]['id']
         news = self.store.rows('SELECT news.*, projects.name FROM news JOIN projects ON projects.id=news.project WHERE news.id>? ORDER BY news.id LIMIT ?', after, BATCH)
-        return {'mark': own, 'after': after, 'questions': self.questions(),
+        return {'subscriptions': self.watch.subscriptions() if self.watch else [], 'mark': own, 'after': after, 'questions': self.questions(),
                 'news': [{'id': row['id'], 'project': row['name'], 'task_id': row['task'], 'text': row['text'], 'can_stop': bool(row['can_stop']),
                           'pictures': len(row['pictures'])} for row in news]}  # How many pictures, never where they lie.
 
@@ -117,6 +119,11 @@ class Outbox:
             if what not in found['actions'] and not (what == 'text' and found['free']):
                 raise ValueError('Неверный вариант ответа')
             text = clean(d.get('text'), 4000, 'Ответ') if what == 'text' else self.tr('Попробовать ещё раз')
+            if found.get('proposal'):
+                return self.watch.act(dict(project=found['project_id'],id=found['proposal'],mark=found['mark'],do='reject'))
+            if found.get('watch'):
+                self.store.update('watchers',found['watch'],due=self.clock())
+                return
             if found['task_id'] is None:
                 return self.say({'project': found['project_id'], 'text': text})
             return self.act({'id': found['task_id'], 'do': what} if what in ('cloud', 'accept', 'merge', 'new', 'now', 'wait') else {'id': found['task_id'], 'do': 'answer', 'text': text})

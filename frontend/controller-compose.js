@@ -211,10 +211,12 @@ function ctlFieldAt(e){
   const under=Number.isFinite(e.clientX)&&document.elementsFromPoint?document.elementsFromPoint(e.clientX,e.clientY):[e.target];
   const card=under.map(node=>node?.closest?.(".ctl-question")).find(Boolean);
   const answer=card?.querySelector(".ctl-compose")||ctlCovered()&&document.querySelector(".ctl-question .ctl-compose");
-  return answer?answer.dataset.field:ctlSayField();
+  return answer?answer.dataset.field:ctl.tab==="watch"?null:ctlSayField();
 }
 function ctlFileGoal(e){
-  const field=ctlFieldAt(e),{task}=ctlPlace(field);
+  const field=ctlFieldAt(e);
+  if(!field)return {ok:false,text:"Откройте разговор, чтобы приложить файл"};
+  const {task}=ctlPlace(field);
   const refusal=ctlRefusal(field)||(document.querySelector("dialog[open]:not(.docked)")?"Дождитесь окончания отправки или загрузки":"");
   const name=(task?ctl.data?.tasks.find(item=>item.id===task)?.title:ctlProjectName(field))||tr("Проект");
   return {...(refusal?{ok:false,text:refusal}:{ok:true,text:"Отпустите, чтобы приложить к «{0}»",args:[name]}),
@@ -250,7 +252,7 @@ async function ctlSubmit(field,action,body,failed){
 // An answered card is not drawn again under the cursor, so an answer's field lets it go.
 function ctlFollow(field){
   if(ctlPlace(field).kind==="answer")ctlNode(field)?.querySelector("textarea").blur();
-  else if(ctl.on&&field===ctlSayField()&&ctl.tab==="work"&&$("ctl_tabs").offsetParent)ctlTab("talk");
+  else if(ctl.on&&field===ctlSayField()&&ctl.tab==="work"&&$("ctl_tabs").firstElementChild.offsetParent)ctlTab("talk");
 }
 function ctlSay(){return ctlSubmit(ctlSayField(),"controller_say",{project:ctl.id},"Не отправлено")}
 

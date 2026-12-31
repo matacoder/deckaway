@@ -79,25 +79,29 @@ class Pinned(http.client.HTTPSConnection):
 
     def connect(self):
         raw = socket.create_connection((self.address, 443), self.timeout)
+        if raw.getsockname()[0] == raw.getpeername()[0]:
+            raw.close()
+            raise OSError('Local address')
         self.sock = self._context.wrap_socket(raw, server_hostname=self.host)
 
 
-def exchange(host, address, path, timeout=TIMEOUT):
+def exchange(host, address, path, timeout=TIMEOUT, accept='image/*', limit=None):
     """(status, location, body) of one GET; bounded in bytes and total transfer time."""
+    limit = limit or MAX_BYTES
     connection = Pinned(host, address, timeout)
     try:
-        connection.request('GET', path, headers={'User-Agent': AGENT, 'Accept': 'image/*', 'Accept-Encoding': 'identity'})
+        connection.request('GET', path, headers={'User-Agent': AGENT, 'Accept': accept, 'Accept-Encoding': 'identity'})
         response = connection.getresponse()
         if response.status != 200:
             return response.status, response.getheader('Location'), b''
         deadline, chunks, size = time.monotonic() + timeout * 4, [], 0
         while True:
-            chunk = response.read1(min(65536, MAX_BYTES + 1 - size))
+            chunk = response.read1(min(65536, limit + 1 - size))
             if not chunk:
                 break
             chunks.append(chunk)
             size += len(chunk)
-            if size > MAX_BYTES:
+            if size > limit:
                 break
             if time.monotonic() > deadline:
                 raise TimeoutError('The picture download was too slow')

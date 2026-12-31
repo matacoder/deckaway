@@ -1705,7 +1705,29 @@ def controller_service():
         if _controller is None:
             from integrations.controller import Controller
             _controller = Controller(os.path.expanduser('~/.config/cc-panel'), tmux, usage, DEFAULT_LANGUAGE, tr=tray_text, notify=controller_notice, local=local_now, models=controller_models)
+            _controller.watch.talk = watch_conversation
+            _controller.watch.private_roots = file_private_roots
         return _controller
+
+
+def watch_conversation(source):
+    name = source['session']
+    if not any(s['name']==name and s['created']==source['created'] for s in list_sessions()):
+        raise ValueError('Session')
+    snapshot = session_conversation(name)
+    if not snapshot.get('supported') or not snapshot.get('revision'):
+        raise ValueError('Session')
+    return snapshot['turns']
+
+
+def watch_groups(data):
+    from integrations import telegram_groups
+    return {'groups':telegram_groups.groups(telegram_service())}
+
+
+def receive_groups(data):
+    from integrations import telegram_groups
+    return telegram_groups.receive(controller_service(),data)
 
 
 def controller_models():
@@ -3272,6 +3294,15 @@ def every_project(cursors, back):
     except (OSError, ValueError, sqlite3.Error) as error:
         print(f'Telegram projects: {type(error).__name__}', flush=True)
     found, outdated = gateway.projects(cursors, back)
+    from integrations import telegram_groups
+    bot = telegram_service()
+    telegram_groups.maintain(bot,time.time())
+    for deck,data in {**own,**found}.items():
+        if 'subscriptions' in data:
+            try:
+                telegram_groups.deliver(bot,deck,data,lambda target,body: remote_json(target,'/api/controller_groups',body,5) if target else receive_groups(body))
+            except (OSError,ValueError,TypeError,KeyError,sqlite3.Error):
+                pass  # The subscription and its delivery position survive an unanswered request.
     return {**own, **found}, outdated, known
 
 
@@ -4254,6 +4285,8 @@ ACTIONS.update(file_save=action_file_save, file_mkdir=action_file_mkdir, open_fo
                controller_repo=lambda d: controller_service().add_repo(d),
                controller_prepare=lambda d: controller_service().prepare(d, project_directory.get()),
                controller_say=lambda d: controller_service().say(d),
+               controller_watch=lambda d: controller_service().watch.act(d),
+               controller_groups=receive_groups, watch_groups=watch_groups,
                controller_act=lambda d: controller_service().act(d),
                controller_answer=lambda d: controller_service().take_answer(d),
                controller_discard=lambda d: controller_service().discard(d),
@@ -5176,7 +5209,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.command != 'GET' or not path.startswith('/t/'):
                     raise ValueError('Only terminal WebSocket upgrades are supported')
                 return self.proxy_remote_terminal(identity, path)
-            if urlsplit(path).path in ('/api/vault_take', '/api/skill_take', '/api/decks_import', '/api/tunnel_connect',
+            if urlsplit(path).path in ('/api/controller_groups', '/api/vault_take', '/api/skill_take', '/api/decks_import', '/api/tunnel_connect',
                                        '/api/tunnel_invite', '/api/tunnel_forget'):
                 # Values go computer to computer through the gateway itself (`vault_grant`), never to a page.
                 raise ValueError('Secret values are not passed to the page')

@@ -11,7 +11,9 @@ import secrets
 import sqlite3
 import time
 
-SCHEMA = '''
+from .controller_watch_store import SCHEMA as WATCH_SCHEMA
+
+SCHEMA = WATCH_SCHEMA + '''
 CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, settings TEXT NOT NULL, created REAL NOT NULL,
     heard INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS repos (id INTEGER PRIMARY KEY, project INTEGER NOT NULL REFERENCES projects(id), name TEXT NOT NULL,
@@ -41,7 +43,7 @@ CREATE TABLE IF NOT EXISTS facts (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 DEFAULTS = {'hours': [10, 23], 'per_hour': 1, 'hold': 120, 'checks': '', 'paused': False, 'memory': ''}
 NEWS_KEPT = 7 * 86400
 JSON_FIELDS = ('settings', 'data', 'report', 'notices', 'files', 'local', 'pictures', 'outcome')
-ADDED = (('messages', 'files', '[]'), ('messages', 'agent', ''), ('messages', 'model', ''), ('messages', 'asks', ''), ('runs', 'local', '{}'), ('runs', 'outcome', '{}'))
+ADDED = (('tasks', 'origin', ''), ('messages', 'files', '[]'), ('messages', 'agent', ''), ('messages', 'model', ''), ('messages', 'asks', ''), ('runs', 'local', '{}'), ('runs', 'outcome', '{}'))
 
 
 class Store:
@@ -58,6 +60,7 @@ class Store:
             for table, name, default in ADDED:
                 if name not in {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN {name} TEXT NOT NULL DEFAULT '{default}'")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS tasks_origin ON tasks(origin) WHERE origin<>''")
             # `heard`: the last message the conversation's model has dealt with; everything after it is new. Before the
             # column all that a word or a notice of the controller follows was dealt with. Both steps or neither: a
             # mark left at 0 would make tasks of the whole history again.
