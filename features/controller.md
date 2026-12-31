@@ -10,8 +10,16 @@ session. The owner's decisions of 2026-12-30 are in the next section and win ove
 ## Starting a queued task
 
 The queue names unfinished prerequisites. Start now asks before starting without their changes.
-It bypasses hours, pace, project pause and retry delays. Repository preparation, the two active
+It bypasses hours, project pause and retry delays. Repository preparation, the project’s active
 slots and available working copies still apply. The queue shows the reason and any retry time.
+Set simultaneous tasks per project from 1 to 10 (default 2). The hourly limit is retired.
+Each task with an assigned worktree holds a slot through questions, reviews, quota waits and waits to write.
+Lowering the setting leaves existing work alone. Repository selection uses no tree. Preparation and manual
+rollout check capacity before taking one. A blocked repository does not delay others in the same queue.
+An exhausted first agent pool leaves the task queued. A busy local model is retried in 30 seconds.
+The computer serving the model reserves it across requests for one controller build at a time.
+Update older providers to enable reservations. Automatic rollout keeps one writer per repository.
+
 Earlier pages can raise priority but cannot remove a prerequisite.
 
 ## The owner's decisions (2026-12-30)
@@ -21,12 +29,12 @@ Earlier pages can raise priority but cannot remove a prerequisite.
   minutes, then goes. A question only when the answer changes the result for people, money or data.
 - Every task: journey, architecture, architecture review, build, the project's checks, code review, design review
   (when something visible changes), journey review. Design and the journey are where the work is weakest today.
-- One task an hour, in working hours. "С 23" was unclear: 10:00-23:00 is assumed, a setting per project.
+- Originally one task an hour, superseded by project concurrency in 3.15. "С 23" was unclear: 10:00-23:00 is assumed, a setting per project.
 - Duty may spend 10% of a day's share; it settles what needs no code and files the rest in the project's own tracker.
 - History of every run: agent, task, each review, how often redone, log, result. Never the model's thoughts.
 - The sidebar is grouped by project; sessions can be folded away.
 - One entry point, a project manager: the owner says what is wanted and gets it back finished. A wish starts at once,
-  beside a running task if need be; only what "can wait" goes to the queue with its hours and pace.
+  beside a running task if need be; only what "can wait" goes to the queue with its working hours.
 - Every task shows five phases: planning, design, building, review, rollout.
 - DeckAway is its own first project: the controller is improved by tasks given to that controller.
 - Pilot of another project, afterwards.

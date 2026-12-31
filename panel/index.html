@@ -1619,6 +1619,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-mark{flex:none;padding:0 var(--s-8);border-radius:var(--r-xs);font-size:var(--t-12);font-weight:600;line-height:20px;white-space:nowrap;background:var(--sel);color:var(--fg)}
 .ctl-mark.bad{background:var(--bad-wash);color:var(--bad-text)}
 .ctl-doing-local{display:flex;flex-direction:column;gap:var(--s-8)}.ctl-under{margin-left:calc(var(--icon-lg) + var(--s-8))}
+.ctl-wait{display:flex;flex-direction:column;gap:var(--s-4)}
 .ctl-later{flex-wrap:nowrap;align-items:flex-start}
 .ctl-later svg{flex:none;margin-top:2px}
 .ctl-choice{display:flex;flex-wrap:wrap;gap:var(--s-8)}
@@ -1648,6 +1649,24 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-places+.ctl-compose .sendbtn{border:1px solid var(--bd);background:var(--side2);color:var(--fg2)}
 .ctl-asked .ctl-btn{flex:none;align-self:flex-start;margin-top:var(--s-4)}
 @media (hover:hover){.ctl-place:not(:disabled):hover{border-color:var(--bd-strong);background:var(--sel)}}
+.ctl-form select{width:100%;min-width:0;min-height:var(--h);padding:var(--s-8) 32px var(--s-8) var(--s-12);color:var(--fg);background-color:var(--bg);border:1px solid var(--bd);border-radius:var(--r);-webkit-appearance:none;appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--mut) 50%),linear-gradient(135deg,var(--mut) 50%,transparent 50%);background-position:calc(100% - 17px) 50%,calc(100% - 12px) 50%;background-size:5px 5px;background-repeat:no-repeat}
+.ctl-together{display:flex;flex-direction:column;gap:var(--s-12)}
+.ctl-together select{width:calc(50% - 6px)}
+.ctl-together small{line-height:1.5}
+.ctl-bounds{display:flex;flex-direction:column;gap:var(--s-4);padding:var(--s-12);border:1px solid var(--bd);border-radius:var(--r-sm);background:var(--side)}
+.ctl-bounds p{margin:0;overflow-wrap:anywhere}
+.ctl-bounds .ctl-where{font-weight:600;color:var(--fg2)}
+.ctl-fields.ctl-hours{grid-template-columns:repeat(2,minmax(0,1fr))}
+/* ---- new: seats over the work, who holds the trees in the queue ---- */
+.ctl-seats{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--s-12)}
+.ctl-seats .ctl-heading{margin:0}
+.ctl-seats .ctl-link{font-size:var(--t-13);font-variant-numeric:tabular-nums}
+.ctl-holders{display:flex;flex-direction:column;gap:var(--s-4);margin:0;padding:0 0 0 var(--s-12);border-left:2px solid var(--bd-strong);list-style:none;font-size:var(--t-12);line-height:18px;color:var(--mut)}
+.ctl-holders li{overflow-wrap:anywhere}
+@media (max-width:760px){
+  .ctl-form select{min-height:var(--tap);font-size:var(--t-16)}
+  .ctl-holders{font-size:var(--t-13)}
+}
 .ctl-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end}
 .ctl-check{display:flex;align-items:center;gap:8px}
 .ctl-repo{padding:0 12px;border:1px solid var(--bd);border-radius:var(--r-sm)}.ctl-repo[open]{padding-bottom:12px}.ctl-repo .ctl-field+.ctl-field{margin-top:12px}
@@ -7672,7 +7691,14 @@ function renderController(){
   if(!data)return;
   ctlWatch(data);
   const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open],repos=data.repos.map(repo=>[repo.id,repo.name,repo.note]);
-  ctlDraw("ctl_now",[parts.now,data.settings.paused,repos,minute,opened,[...ctl.logs.keys()]],()=>parts.now.map(ctlCurrent));
+  ctlDraw("ctl_now",[parts.now,data.settings.paused,data.occupied,data.settings.together,repos,minute,opened,[...ctl.logs.keys()]],()=>{
+    const cards=parts.now.map(ctlCurrent);
+    if(cards.length&&data.settings.together){
+      const occupied=data.occupied??parts.now.filter(t=>t.stage!=="place"&&t.stage!=="clone").length;
+      cards.unshift(el("div","ctl-seats",ctlHeading(tr("В работе")),ctlButton(tr("Занято мест: {0} из {1}",[occupied,data.settings.together]),toggleCtlForm,"ctl-link")));
+    }
+    return cards;
+  });
   ctlDrawQueue(parts,data,repos,opened);
   ctlDraw("ctl_past",[data.compare,parts.past,repos,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>[...(data.compare?[ctlCompare(data.compare)]:[]),...(parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[])]);
   // Just opened (the other tab, the settings or another page stood here), the conversation begins at its last message.
@@ -7743,6 +7769,7 @@ function ctlCurrent(task){
   const card=el("article","ctl-card"+(asks&&!ctlQuiet(task)?" asks":""),el("div","ctl-card-top",el("div","ctl-card-title",el("h3","",task.title),...ctlWhere(task),task.watcher?el("span","ctl-dim",task.watcher.name):""),ctlButton(tr(task.stage==="place"?"Не брать":"Отменить"),()=>ctlStop(task))));
   const locals=ctlLocals(task),mine=run?.agent==="local"&&locals.find(found=>found.run===run);
   if(asks)card.append(ctlQuestion(task));
+  else if(task.wait?.reason&&!task.behind)card.append(el("div","ctl-wait",el("p","ctl-doing ctl-later",svgIcon("clock"),el("span","",ctlReason(task.wait,ctl.data.settings))),...ctlHolders(task.wait)));
   else if(task.behind||task.pause)card.append(el("p","ctl-doing ctl-later",svgIcon("clock"),el("span","",task.pause?tr("Сбой сети или Git. Попробую ещё раз сам."):tr("План готов. Начну писать код, когда закончится «{0}»",[task.behind.title]))));
   else if(run){
     const doing=ctlDoing(run,el("b","",mine?tr("Локальная модель"):ctlName(run)),el("span","",tr(CTL_DOING[run.stage])),el("span","ctl-dim",[tr("{0} мин",[Math.max(0,Math.round((now()-run.started)/60))]),rounds>1?tr("круг {0}",[rounds]):""].filter(Boolean).join(" · ")));
@@ -7923,17 +7950,33 @@ function ctlSettings(){
   const from=ctlInput("number",s.hours[0]),to=ctlInput("number",s.hours[1]),pace=ctlInput("number",s.per_hour);
   const checks=ctlInput("text",s.checks,"npm test"),memory=ctlInput("textarea",s.memory),paused=ctlInput("checkbox","");paused.checked=s.paused;memory.rows=3;
   const places=ctl.data.repos.map(ctlRepo),key=ctl.key;
+  const together=el("select","",...Array.from({length:10},(_,i)=>el("option","",String(i+1))));
+  together.value=String(s.together);
+  const capacity=el("div","ctl-together",ctlField(tr("Задач одновременно"),together,tr("Каждая идёт в своей рабочей копии. Следующая из очереди начинается сразу, если есть место, в рабочие часы и не на паузе.")));
+  function bounds(){
+    capacity.querySelectorAll(".ctl-bounds").forEach(node=>node.remove());
+    places.forEach((place,i)=>{
+      const {trees,auto}=place.settings(),notes=[];
+      if(trees.length&&trees.length<Number(together.value))notes.push(tr("Постоянных рабочих деревьев: {0}. Больше задач сразу здесь не пойдёт.",[trees.length]));
+      if(auto)notes.push(tr("Включено «Выкатывать сразу». Код здесь пишет одна задача за раз, остальные тем временем планируются."));
+      if(notes.length)capacity.append(el("div","ctl-bounds",el("span","ctl-where",svgIcon("folder"),el("span","",ctl.data.repos[i].name)),...notes.map(note=>el("p","",note))));
+    });
+  }
+  if(s.together){bounds();$("ctl_form").oninput=bounds}
   const save=async()=>{
     const settings={hours:[Number(from.value),Number(to.value)],per_hour:Number(pace.value),checks:checks.value,memory:memory.value,paused:paused.checked};
+    if(s.together)settings.together=Number(together.value);
     if(!await ctlSend("controller_project",{id:ctl.id,settings},"Не сохранено"))return;
     for(const place of places)if(ctl.key!==key||!await ctlSend("controller_repo",{id:place.id,about:place.about(),settings:place.settings()},"Не сохранено"))return;
     openController(key);
   };
-  return [...places.map(place=>place.box),ctlButton(tr("Добавить репозиторий"),ctlAdd),
+  return [s.together?capacity:ctlField(tr("Задач в час"),pace,tr("Чтобы выбрать число одновременных задач, обновите DeckAway на компьютере проекта.")),
+    el("div","ctl-fields ctl-hours",ctlField(tr("Начинать с, час"),from),ctlField(tr("и до, час"),to)),
+    el("label","ctl-check",paused,el("span","",tr("Пауза: новые задачи не начинать"))),
+    ...places.map(place=>place.box),ctlButton(tr("Добавить репозиторий"),ctlAdd),
     // A project from before 3.2 has one command for all of its repositories.
     ...(s.checks?[ctlField(tr("Команда проверки"),checks,tr("Для репозиториев, у которых нет своей."))]:[]),ctlField(tr("Что помнить о проекте"),memory),
-    el("div","ctl-fields",ctlField(tr("Начинать с, час"),from),ctlField(tr("и до, час"),to),ctlField(tr("Задач в час"),pace)),
-    el("label","ctl-check",paused,el("span","",tr("Пауза: новые задачи не начинать"))),ctlButton(tr("Сохранить"),save,"ctl-btn pri")];
+    ctlButton(tr("Сохранить"),save,"ctl-btn pri")];
 }
 if(typeof module!=="undefined")module.exports={ctlModel,ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit,ctlLocals,ctlJudged,ctlQuiet};
 // A review's verdict describes the reviewer. Its decision belongs to the attempt it examined.
@@ -8060,6 +8103,7 @@ function ctlQueue({queue,now:current},data){
     const when=pending?"":wait?ctlReason(wait,data.settings):legacy();
     const where=[task.watcher?.name,task.stage==="place"?tr("репозиторий ещё не выбран"):ctlRepoOf(task),when].filter(Boolean).join(" · ");
     const row=el("div","ctl-task",el("div","ctl-task-text",el("b","",task.title),el("div","ctl-task-when",el("span","ctl-dim",where),...ctlAskedLink(task))),...(ctl.open.has("a"+task.id)?ctlAskedList(task):[]));
+    row.firstChild.append(...ctlHolders(wait));
     if(pending||ctlMayStart(task)){
       const button=ctlButton(tr("Начать сейчас"),()=>ctlStart(task),"ctl-btn go");
       if(pending){
@@ -8074,15 +8118,29 @@ function ctlQueue({queue,now:current},data){
   return [ctlHeading(tr("Очередь"),queue.length+offers.length),...offers,...rows];
 }
 
+function ctlHolders(wait){
+  if(!wait?.holders)return [];
+  const items=wait.holders.map(h=>{
+    const status=h.asks?tr("ждёт вашего ответа"):h.limits?tr("ждёт лимитов"):h.model?tr("ждёт локальную модель"):tr(CTL_DOING[h.stage]||"в работе");
+    return el("li","",h.title+" · "+status);
+  });
+  if(wait.outside)items.push(el("li","",tr("Деревьев вне проекта: {0}. В них открыт терминал или есть несохранённая работа.",[wait.outside])));
+  return items.length?[el("ul","ctl-holders",...items)]:[];
+}
 function ctlMayStart({wait,held}){
-  return wait?wait.reason==="after"||wait.reason!=="repo"&&!wait.accepted&&(!wait.urgent||["pause","hold"].includes(wait.reason)):!held;
+  return wait?wait.reason==="after"||!["repo","limits"].includes(wait.reason)&&!wait.accepted&&(!wait.urgent||["pause","hold"].includes(wait.reason)):!held;
 }
 function ctlReason(wait,settings){
   switch(wait.reason){
     case "repo":return tr("Начну, когда репозиторий будет готов");
     case "after":return tr("начну после «{0}»",[wait.task.title]);
-    case "places":return tr("Начну, как только освободится место");
-    case "trees":return tr("Начну, как только освободится рабочая копия");
+    case "limits":{
+      const {when,today}=ctlReturns(wait.at,now(),DATE_LOCALE);
+      return when?tr(today?"Жду лимитов, вернутся примерно в {0}":"Жду лимитов, вернутся примерно {0}",[when]):tr("Жду лимитов");
+    }
+    case "model":return tr("Жду, когда освободится локальная модель");
+    case "places":return wait.holders?tr("Занято мест: {0} из {1}",[wait.holders.length,wait.total]):tr("Начну, как только освободится место");
+    case "trees":return wait.total?tr("Все деревья заняты: {0} из {1}",[wait.total,wait.total]):tr("Начну, как только освободится рабочая копия");
     case "turn":return tr("после текущей");
     case "hold":return tr("начну через {0} с",[Math.max(0,Math.round(wait.at-now()))]);
     case "paused":return tr("Проект на паузе");

@@ -163,6 +163,79 @@ _lm_lock = threading.RLock()
 _local_inference, _local_service_lock = None, threading.Lock()
 _local_switch_lock = threading.RLock()
 _local_requests = {}
+_model_seats = {}  # Only on the provider. A disconnected controller loses its reservation after two missed heartbeats.
+
+
+def model_busy(identity):
+    with _local_switch_lock:
+        return bool(_local_requests.get(identity)) or _model_seats.get(identity, ('', 0))[1] > time.monotonic()
+
+
+def reserve_model(identity, action, key):
+    from integrations.local_worker import HEARTBEAT_TTL, WorkerError
+    with _local_switch_lock:
+        now = time.monotonic()
+        if action == 'take':
+            if model_busy(identity):
+                raise WorkerError(429, 'Model busy')
+            if not isinstance(key, str) or not re.fullmatch('[a-f0-9]{64}', key):
+                raise WorkerError(400, 'Invalid lease key')
+        else:
+            token, expires = _model_seats.get(identity, ('', 0))
+            if expires <= now or not isinstance(key, str) or not hmac.compare_digest(token.encode(), key.encode()):
+                raise WorkerError(409, 'Lease expired')
+            if action == 'close':
+                del _model_seats[identity]
+                return ''
+            if action != 'heartbeat':
+                raise WorkerError(400, 'Unknown lease action')
+        _model_seats[identity] = key, now + HEARTBEAT_TTL
+        return ''
+
+
+@contextmanager
+def exclusive_worker(profile):
+    from integrations.local_worker import WorkerError
+    paired = profile.get('paired_model')
+
+    key = os.urandom(32).hex()
+
+    def request(action):
+        if not paired:
+            return reserve_model(profile['id'], action, key)
+        deadline = time.monotonic() + 15
+        for attempt in range(3):
+            payload = {'model': paired['model'], 'action': action}
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            try:
+                with remote_decks.open_model(paired, '/lease', payload, timeout=remaining, lease_key=key) as response:
+                    if response.status == 409 and action == 'heartbeat':
+                        # A restarted provider forgot us. A new take still checks for other owners.
+                        action = 'take'
+                        continue
+                    if response.status != 200:
+                        raise WorkerError(response.status, 'Model lease refused')
+                    return
+            except WorkerError:
+                raise
+            except (OSError, ValueError, KeyError) as error:
+                if getattr(error, 'status', None) == 503 and attempt == 0:
+                    continue  # open_model dropped an expired sign-in cookie.
+                raise WorkerError(getattr(error, 'status', 503), 'Model lease unavailable') from None
+        raise WorkerError(503, 'Model lease timed out')
+
+    request('take')
+    try:
+        with model_request(profile):
+            yield lambda: request('heartbeat')
+    finally:
+        try:
+            request('close')
+        except WorkerError:
+            pass  # The provider expires an abandoned reservation.
+
 _local_harness_lock = threading.Lock()
 _local_search, _local_search_lock = None, threading.Lock()
 
@@ -224,6 +297,7 @@ def model_service():
             relay = Relay(directory, profiles, claim=model_request,
                                  open_remote=lambda *args, **kwargs: remote_decks.open_model(*args, **kwargs),
                                  worker_profiles=worker_profiles, worker_resolve=worker_resolve, limits=agent_limits)
+            relay.workers.exclusive = exclusive_worker
             _lmstudio, _model_relay = profiles, relay
     return _lmstudio
 
@@ -298,7 +372,7 @@ def unregister_local_model(release_id, profile_id):
 
 def model_profile_in_use(identity):
     with _local_switch_lock:
-        return bool(_local_requests.get(identity)) or any(
+        return model_busy(identity) or any(
             isinstance(source := session.get('source'), dict) and source.get('profile') == identity
             for session in list_sessions() + list((load_state().get('sessions') or {}).values()))
 
@@ -445,7 +519,7 @@ def connected_models(computers):
         for model in peer['models']:
             descriptor = {'deck': peer['deck'], 'instance': peer['instance'],
                           'profile': model['profile'], 'model': model['model']}
-            yield {'id': '', 'url': '', **paired_profile_metadata(descriptor, model, peer['name'])}
+            yield {'id': '', 'url': '', 'busy': model.get('busy', False), 'leases': model.get('leases', False), **paired_profile_metadata(descriptor, model, peer['name'])}
 
 
 def worker_profiles():
@@ -1742,9 +1816,9 @@ def controller_models():
         except ValueError:
             continue
         if entry and (paired := profile.get('paired_model')):  # The profile's own name has the computer's glued to it.
-            rows.append({**entry, 'name': profile['models'][0]['name'], 'computer': remote_decks.get(paired['deck'])['name']})
+            rows.append({**entry, 'busy': profile.get('busy', False), 'leases': profile.get('leases', False), 'name': profile['models'][0]['name'], 'computer': remote_decks.get(paired['deck'])['name']})
         elif entry:
-            rows.append({**entry, 'computer': network_settings.get()['name'] or socket.gethostname()})
+            rows.append({**entry, 'busy': model_busy(entry['id']), 'computer': network_settings.get()['name'] or socket.gethostname()})
     return rows
 
 
@@ -5036,7 +5110,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(503, {'error': 'This installation has no model catalog identity'})
             models, _ = published_models()
             name = network_settings.get()['name'] or socket.gethostname()
-            return self.send_json(200, {'instance': instance, 'name': name, 'models': models})
+            for row in models:
+                if model_busy(row['profile']):
+                    row['busy'] = True
+            return self.send_json(200, {'instance': instance, 'name': name, 'models': models, 'leases': True})
         if self.path == '/api/remote_models':
             return self.send_json(200, remote_models.catalog_listing(remote_decks))
         if self.path == "/api/integrations":
@@ -5168,6 +5245,13 @@ class Handler(BaseHTTPRequestHandler):
         model = models[0]['model']
         if not isinstance(payload, dict) or payload.get('model') != model:
             return send_model_error(self, 400, 'Request model does not match the managed profile', response_headers)
+        if path == '/lease':
+            from integrations.local_worker import WorkerError
+            try:
+                reserve_model(profile['id'], payload.get('action'), self.headers.get('X-DeckAway-Lease'))
+            except WorkerError as error:
+                return send_model_error(self, error.status, str(error), response_headers)
+            return self.send_body(200, b'{"ok":true}', 'application/json', response_headers)
         return _model_relay.forward(
             self, profile, model, path, payload, self.headers,
             response_headers=response_headers,

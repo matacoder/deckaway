@@ -218,7 +218,14 @@ function renderController(){
   if(!data)return;
   ctlWatch(data);
   const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open],repos=data.repos.map(repo=>[repo.id,repo.name,repo.note]);
-  ctlDraw("ctl_now",[parts.now,data.settings.paused,repos,minute,opened,[...ctl.logs.keys()]],()=>parts.now.map(ctlCurrent));
+  ctlDraw("ctl_now",[parts.now,data.settings.paused,data.occupied,data.settings.together,repos,minute,opened,[...ctl.logs.keys()]],()=>{
+    const cards=parts.now.map(ctlCurrent);
+    if(cards.length&&data.settings.together){
+      const occupied=data.occupied??parts.now.filter(t=>t.stage!=="place"&&t.stage!=="clone").length;
+      cards.unshift(el("div","ctl-seats",ctlHeading(tr("В работе")),ctlButton(tr("Занято мест: {0} из {1}",[occupied,data.settings.together]),toggleCtlForm,"ctl-link")));
+    }
+    return cards;
+  });
   ctlDrawQueue(parts,data,repos,opened);
   ctlDraw("ctl_past",[data.compare,parts.past,repos,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>[...(data.compare?[ctlCompare(data.compare)]:[]),...(parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[])]);
   // Just opened (the other tab, the settings or another page stood here), the conversation begins at its last message.
@@ -289,6 +296,7 @@ function ctlCurrent(task){
   const card=el("article","ctl-card"+(asks&&!ctlQuiet(task)?" asks":""),el("div","ctl-card-top",el("div","ctl-card-title",el("h3","",task.title),...ctlWhere(task),task.watcher?el("span","ctl-dim",task.watcher.name):""),ctlButton(tr(task.stage==="place"?"Не брать":"Отменить"),()=>ctlStop(task))));
   const locals=ctlLocals(task),mine=run?.agent==="local"&&locals.find(found=>found.run===run);
   if(asks)card.append(ctlQuestion(task));
+  else if(task.wait?.reason&&!task.behind)card.append(el("div","ctl-wait",el("p","ctl-doing ctl-later",svgIcon("clock"),el("span","",ctlReason(task.wait,ctl.data.settings))),...ctlHolders(task.wait)));
   else if(task.behind||task.pause)card.append(el("p","ctl-doing ctl-later",svgIcon("clock"),el("span","",task.pause?tr("Сбой сети или Git. Попробую ещё раз сам."):tr("План готов. Начну писать код, когда закончится «{0}»",[task.behind.title]))));
   else if(run){
     const doing=ctlDoing(run,el("b","",mine?tr("Локальная модель"):ctlName(run)),el("span","",tr(CTL_DOING[run.stage])),el("span","ctl-dim",[tr("{0} мин",[Math.max(0,Math.round((now()-run.started)/60))]),rounds>1?tr("круг {0}",[rounds]):""].filter(Boolean).join(" · ")));
@@ -469,16 +477,32 @@ function ctlSettings(){
   const from=ctlInput("number",s.hours[0]),to=ctlInput("number",s.hours[1]),pace=ctlInput("number",s.per_hour);
   const checks=ctlInput("text",s.checks,"npm test"),memory=ctlInput("textarea",s.memory),paused=ctlInput("checkbox","");paused.checked=s.paused;memory.rows=3;
   const places=ctl.data.repos.map(ctlRepo),key=ctl.key;
+  const together=el("select","",...Array.from({length:10},(_,i)=>el("option","",String(i+1))));
+  together.value=String(s.together);
+  const capacity=el("div","ctl-together",ctlField(tr("Задач одновременно"),together,tr("Каждая идёт в своей рабочей копии. Следующая из очереди начинается сразу, если есть место, в рабочие часы и не на паузе.")));
+  function bounds(){
+    capacity.querySelectorAll(".ctl-bounds").forEach(node=>node.remove());
+    places.forEach((place,i)=>{
+      const {trees,auto}=place.settings(),notes=[];
+      if(trees.length&&trees.length<Number(together.value))notes.push(tr("Постоянных рабочих деревьев: {0}. Больше задач сразу здесь не пойдёт.",[trees.length]));
+      if(auto)notes.push(tr("Включено «Выкатывать сразу». Код здесь пишет одна задача за раз, остальные тем временем планируются."));
+      if(notes.length)capacity.append(el("div","ctl-bounds",el("span","ctl-where",svgIcon("folder"),el("span","",ctl.data.repos[i].name)),...notes.map(note=>el("p","",note))));
+    });
+  }
+  if(s.together){bounds();$("ctl_form").oninput=bounds}
   const save=async()=>{
     const settings={hours:[Number(from.value),Number(to.value)],per_hour:Number(pace.value),checks:checks.value,memory:memory.value,paused:paused.checked};
+    if(s.together)settings.together=Number(together.value);
     if(!await ctlSend("controller_project",{id:ctl.id,settings},"Не сохранено"))return;
     for(const place of places)if(ctl.key!==key||!await ctlSend("controller_repo",{id:place.id,about:place.about(),settings:place.settings()},"Не сохранено"))return;
     openController(key);
   };
-  return [...places.map(place=>place.box),ctlButton(tr("Добавить репозиторий"),ctlAdd),
+  return [s.together?capacity:ctlField(tr("Задач в час"),pace,tr("Чтобы выбрать число одновременных задач, обновите DeckAway на компьютере проекта.")),
+    el("div","ctl-fields ctl-hours",ctlField(tr("Начинать с, час"),from),ctlField(tr("и до, час"),to)),
+    el("label","ctl-check",paused,el("span","",tr("Пауза: новые задачи не начинать"))),
+    ...places.map(place=>place.box),ctlButton(tr("Добавить репозиторий"),ctlAdd),
     // A project from before 3.2 has one command for all of its repositories.
     ...(s.checks?[ctlField(tr("Команда проверки"),checks,tr("Для репозиториев, у которых нет своей."))]:[]),ctlField(tr("Что помнить о проекте"),memory),
-    el("div","ctl-fields",ctlField(tr("Начинать с, час"),from),ctlField(tr("и до, час"),to),ctlField(tr("Задач в час"),pace)),
-    el("label","ctl-check",paused,el("span","",tr("Пауза: новые задачи не начинать"))),ctlButton(tr("Сохранить"),save,"ctl-btn pri")];
+    ctlButton(tr("Сохранить"),save,"ctl-btn pri")];
 }
 if(typeof module!=="undefined")module.exports={ctlModel,ctlPictures,ctlSteps,ctlPhases,ctlRounds,ctlSplit,ctlLocals,ctlJudged,ctlQuiet};

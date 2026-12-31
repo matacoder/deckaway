@@ -30,14 +30,18 @@ class View:
         tasks = self.store.rows("SELECT * FROM tasks WHERE project=? AND stage<>'merged' ORDER BY id DESC LIMIT 100", project['id'])
         runs = self.store.rows("SELECT * FROM runs WHERE task IN (SELECT id FROM tasks WHERE project=? AND stage<>'merged' ORDER BY id DESC LIMIT 100) ORDER BY id", project['id'])
         repos = self.store.rows('SELECT * FROM repos WHERE project=? ORDER BY id', project['id'])
-        queue = self.queue_state(project)
+        queue = self.queue_state(project, usage)
         ships = {repo['id'] for repo in repos if repo['settings'].get('ship')}
         for run in runs:
             if run['state'] == 'running' and run['agent'] == 'code':  # What a long command says meanwhile.
                 run['tail'] = next((line.strip()[:200] for line in reversed(self.runs.text(run['id'], 'out').splitlines()) if line.strip()), '')
         for task in tasks:
+            data = task['data']
+            other = self.writer(task) if task['state'] == 'running' and (data.get('behind') or data.get('model_wait')) else None
             if task['state'] == 'queued':
                 task['wait'] = self.queue_wait(task, queue)
+            elif task['state'] == 'running' and not task['data'].get('run'):
+                task['wait'] = {'reason': 'model'} if data.get('model_wait') and not other else self.capacity_wait(task, queue)
             data = task.pop('data')
             if task.pop('origin'):
                 task['watcher'] = data.get('watcher')
@@ -46,7 +50,6 @@ class View:
             task['held'] = placed and task['state'] == 'queued' and task['wait']['reason'] == 'repo'
             task['added'] = [{**one, 'files': [file['name'] for file in one['files']]} for one in data.get('added', [])]  # Never where they lie.
             task['like'] = self.earlier(data) if data.get('choice') == 'merge' else None
-            other = self.writer({**task, 'data': data}) if task['state'] == 'running' and data.get('behind') else None
             task['behind'] = {'id': other['id'], 'title': other['title']} if other else None
             task['pause'] = data['until'] if task['state'] == 'running' and data.get('until', 0) > self.clock() else None
             task['limit'], task['asked'] = self.limit_shown(data, usage), data.get('asked', 0)
@@ -59,7 +62,7 @@ class View:
             message['files'] = [file['name'] for file in message['files']]  # Never where they lie.
         thinker = self.thinking.get(project['id'])  # Without the lock: a page does not wait for a task's git.
         return {**self.watch.view(identity,tasks), 'id': project['id'], 'name': project['name'], 'settings': settings, 'tasks': tasks, 'compare': self.comparison(project['id']), 'usage': usage,
-                'standing': agents.standing(usage, self.clock()), 'workers': agents.workers(), 'waits': queue[-1],
+                'standing': agents.standing(usage, self.clock()), 'workers': agents.workers(), 'waits': queue['policy'], 'occupied': len(queue['holders']),
                 'repos': repos, 'messages': messages, 'attaches': True,  # The page offers no files to a computer that would lose them.
                 'thinking': thinker is not None, 'thinker': thinker or None, 'local': self.local()}
 

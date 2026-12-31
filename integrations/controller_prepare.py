@@ -152,9 +152,12 @@ class Prepare:
             data['folder'] = repo['path']
             return CLONE, str(Path(repo['path']).parent)
         if not data.get('tree'):
+            if self.capacity_wait(task, self.queue_state(project)):
+                return None, None
             found = places.take(repo, self.runs.tree(task['id']), branch(task['id']), self.held(), self.runs.terminals())
             if found is None:
-                raise ValueError('Все рабочие деревья заняты')
+                self.busy_pool(task)
+                return None, None
             data.update(tree=str(found[0]), base=found[1])
             self.store.update('tasks', task['id'], data=data)
         return repo['settings']['setup'] if task['stage'] == 'setup' else self.checks(project, repo), data['tree']

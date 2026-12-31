@@ -1,4 +1,4 @@
-from contextlib import closing
+from contextlib import closing, nullcontext
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -20,6 +20,43 @@ RELEASE = 'verified-release'
 CONNECTION = 'a' * 24
 FIRST_EVENT = b'event: content_block_delta\ndata: {"type":"content_block_delta","delta":{"text":"ready"}}\n\n'
 LAST_EVENT = b'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+
+
+class ReservationTests(PanelCase):
+    def test_expired_login_and_forgotten_lease_are_recovered_with_the_same_key(self):
+        remote = Mock()
+        ok = lambda status: nullcontext(SimpleNamespace(status=status))
+        remote.open_model.side_effect = [PairedModelError(503, 'expired'), ok(200), ok(409), ok(200), ok(200)]
+        with patch.object(self.panel, 'remote_decks', remote), patch.object(self.panel, 'model_request', return_value=nullcontext()):
+            with self.panel.exclusive_worker({'paired_model': {'model': MODEL}}) as renew:
+                renew()
+        calls = remote.open_model.call_args_list
+        self.assertEqual([call.args[2]['action'] for call in calls], ['take', 'take', 'heartbeat', 'take', 'close'])
+        self.assertEqual(len({call.kwargs['lease_key'] for call in calls}), 1)
+        self.assertTrue(all(10 < call.kwargs['timeout'] <= 15 for call in calls))
+
+    def test_one_provider_reserves_for_local_and_remote_workers(self):
+        from integrations.local_worker import HEARTBEAT_TTL, WorkerError
+        reserve = self.panel.reserve_model
+        identity = 'c' * 24
+        with patch.object(self.panel.time, 'monotonic', return_value=1) as clock:
+            reserve(identity, 'take', 'a' * 64)
+            with self.assertRaises(WorkerError) as busy:
+                reserve(identity, 'take', 'b' * 64)
+            self.assertEqual(busy.exception.status, 429)
+            clock.return_value += HEARTBEAT_TTL - 1
+            reserve(identity, 'heartbeat', 'a' * 64)
+            clock.return_value += 2
+            self.assertTrue(self.panel.model_busy(identity))
+            clock.return_value += HEARTBEAT_TTL
+            reserve(identity, 'take', 'b' * 64)
+            with self.assertRaises(WorkerError):
+                reserve(identity, 'close', 'a' * 64)
+            reserve(identity, 'close', 'b' * 64)
+            self.assertFalse(self.panel.model_busy(identity))
+            self.panel._local_requests[identity] = 1
+            with self.assertRaises(WorkerError):
+                reserve(identity, 'take', 'a' * 64)
 
 
 class RemoteModelsTests(PanelCase):
@@ -128,6 +165,42 @@ class RemoteModelsTests(PanelCase):
             self.assertNotIn(private, json.dumps(catalog))
         self.manager.available.return_value = False
         self.assertEqual(self.request('GET', '/api/model_catalog', headers=self.owner)[2]['models'], [])
+
+    def test_remote_reservation_survives_busy_streams_and_provider_restart(self):
+        from integrations.local_worker import WorkerError
+        remote = self.panel.remote_decks = self.connect()
+        slot = remote.slot(CONNECTION)
+        while slot.acquire(blocking=False):
+            self.addCleanup(slot.release)
+        profile = {'id': 'd' * 24, 'paired_model': self.selection()}
+        with patch.object(self.panel, 'model_request', return_value=nullcontext()), \
+                patch.object(remote, 'open_model', wraps=remote.open_model) as opened:
+            with self.panel.exclusive_worker(profile) as renew:
+                self.assertGreater(opened.call_args.kwargs['timeout'], 10)
+                self.assertTrue(self.panel.model_busy(self.profile))
+                self.panel._model_seats.clear()
+                renew()
+                self.assertTrue(self.panel.model_busy(self.profile))
+                self.panel._model_seats.clear()
+                self.panel.reserve_model(self.profile, 'take', 'b' * 64)
+                with self.assertRaises(WorkerError) as busy:
+                    renew()
+                self.assertEqual(busy.exception.status, 429)
+            self.panel.reserve_model(self.profile, 'close', 'b' * 64)
+
+    def test_provider_lease_blocks_a_second_computer_between_requests(self):
+        def lease(action, key='a' * 64):
+            return self.request('POST', '/api/model_lease', {'model': MODEL, 'action': action}, {**self.pin, 'X-DeckAway-Lease': key})
+
+        status, _, receipt = lease('take')
+        self.assertEqual(status, 200)
+        self.assertTrue(self.request('GET', '/api/model_catalog', headers=self.owner)[2]['models'][0]['busy'])
+        self.assertNotIn('a' * 64, json.dumps(receipt))
+        self.assertEqual(lease('take', 'b' * 64)[0], 429)
+        self.assertEqual(lease('close', 'wrong')[0], 409)
+        self.assertEqual(lease('heartbeat')[0], 200)
+        self.assertEqual(lease('close')[0], 200)
+        self.assertFalse(self.panel.model_busy(self.profile))
 
     def test_headers_and_size_are_validated_before_reading_the_request_body(self):
         target = '/api/model_messages'

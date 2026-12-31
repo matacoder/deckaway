@@ -46,20 +46,27 @@ def free(tree, base, taken, terminals):
 def take(repo, own, branch, taken, terminals):
     """(tree, the commit the task starts from), or None while every fixed tree is busy."""
     settings, path = repo['settings'], Path(repo['path'])
-    if settings['base']:
-        fetch(path, settings['base'])
     if not settings['trees']:
+        if settings['base']:
+            fetch(path, settings['base'])
         if not own.exists():
             own.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
             git(path, 'worktree', 'add', '-b', branch, str(own), settings['base'] or 'HEAD', timeout=300)
         return own, git(own, 'rev-parse', 'HEAD').strip()
-    base = settings['base'] or 'HEAD'
-    base = git(path, 'rev-parse', '--verify', f'{base}^{{commit}}').strip()
+    base = None
     for name in settings['trees']:
         tree = (path / Path(name).expanduser()).resolve()
-        if tree != path.resolve() and free(tree, base, taken, terminals):
-            git(tree, 'merge', '-q', '--ff-only', base, timeout=300)
-            return tree, base
+        if tree == path.resolve() or not free(tree, base or 'HEAD', taken, terminals):
+            continue
+        if base is None:
+            if settings['base']:
+                fetch(path, settings['base'])
+            ref = settings['base'] or 'HEAD'
+            base = git(path, 'rev-parse', '--verify', f'{ref}^{{commit}}').strip()
+            if not free(tree, base, taken, terminals):
+                continue
+        git(tree, 'merge', '-q', '--ff-only', base, timeout=300)
+        return tree, base
     return None
 
 

@@ -20,9 +20,11 @@ import tempfile
 import threading
 import time
 
+BUSY = 85
 UNAVAILABLE, NO_AGENT, LATE, LOST, BROKEN = 80, 81, 82, 83, 84
 LONGEST = 3500  # Under the controller's own limit and the lease's: this program ends first and says why.
 PING = 12
+HEARTBEAT_TTL = 45  # Same as local_worker. This launcher runs in isolation.
 TOOLS = 'Read,Grep,Glob,Edit,Write,Bash'
 FOREIGN = ('ANTHROPIC_', 'CLAUDE_', 'OPENAI_', 'GEMINI_', 'GOOGLE_API_KEY', 'AGENT_DECK_LOCAL_TOKEN', 'PANEL_PASSWORD')
 CONTROL_LIMIT = 512 * 1024
@@ -76,16 +78,26 @@ class Lease:
     def __init__(self, relay, identity, alias):
         self.relay, self.identity, self.alias = relay, identity, alias
         try:
-            status, given, self.key = relay.ask('POST', '/workers/lease', {'id': identity, 'model': alias, 'timeout': LONGEST})
+            status, given, self.key = relay.ask('POST', '/workers/lease', {'id': identity, 'model': alias, 'timeout': LONGEST, 'alone': True})
         except OSError:
             raise Failure(UNAVAILABLE, 'The model relay did not answer') from None
+        if status == 429:
+            raise Failure(BUSY, 'The model is busy')
         if status != 200 or not self.key:
             raise Failure(UNAVAILABLE, 'The model is unavailable or busy')
+        self.expires = time.monotonic() + HEARTBEAT_TTL
         self.path, self.context = '/workers/' + given['lease'], given['context_length']
 
     def held(self):
         try:
-            return self.relay.ask('POST', self.path + '/heartbeat', {}, self.key, timeout=3)[0] == 200
+            started = time.monotonic()
+            status = self.relay.ask('POST', self.path + '/heartbeat', {}, self.key,
+                                    timeout=min(18, max(0.1, self.expires - started)))[0]
+            if status == 429:
+                raise Failure(LOST, 'The model was reserved by another worker')
+            if status == 200:
+                self.expires = started + HEARTBEAT_TTL
+            return status == 200
         except OSError:
             return False
 
@@ -99,7 +111,7 @@ class Lease:
 
     def give_back(self):
         try:
-            self.relay.ask('POST', self.path + '/close', {}, self.key, timeout=3)
+            self.relay.ask('POST', self.path + '/close', {}, self.key, timeout=18)
         except OSError:
             pass  # It runs out by itself within a minute.
 
@@ -158,15 +170,15 @@ def end(process):
 
 
 def watch(process, lease):
-    deadline, ping, missed = time.monotonic() + LONGEST, time.monotonic() + PING, 0
+    deadline, ping = time.monotonic() + LONGEST, time.monotonic() + PING
     while process.poll() is None:
         if time.monotonic() >= deadline:
             raise Failure(LATE, 'The model did not finish in time')
         if time.monotonic() >= ping:
-            missed = 0 if lease.held() else missed + 1
-            if missed > 1:
+            renewed = time.monotonic() < lease.expires and lease.held()
+            if time.monotonic() >= lease.expires:
                 raise Failure(LOST, 'The connection to the model relay was lost')
-            ping = time.monotonic() + PING
+            ping = min(lease.expires, time.monotonic() + (PING if renewed else 1))
         time.sleep(0.15)
 
 

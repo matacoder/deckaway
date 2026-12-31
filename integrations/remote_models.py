@@ -8,6 +8,7 @@ from .relay import IDENTITY, MODEL_PATHS, paired_model_descriptor
 INSTANCE_HEADER = 'X-DeckAway-Instance'
 PROFILE_HEADER = 'X-DeckAway-Model-Profile'
 PROVIDER_ROUTES = {route: path for path, route in MODEL_PATHS.items()}
+PROVIDER_ROUTES['/api/model_lease'] = '/lease'
 COMPLETION_LIMIT = 4 * 1024 * 1024
 UNAVAILABLE = 'The paired model is unavailable; check Local models on its computer'
 
@@ -67,6 +68,8 @@ def peer_catalog(decks, deck):
         if not isinstance(item, dict) or item.get('tool_tested') is not True:
             raise ValueError('The paired computer returned unverified models')
         rows.append(model_row(item.get('profile'), item.get('model'), item.get('name'), item.get('context_length')))
+        if answer.get('leases') is True:
+            rows[-1].update(leases=True, busy=item.get('busy') is True)
     return answer['instance'], rows
 
 

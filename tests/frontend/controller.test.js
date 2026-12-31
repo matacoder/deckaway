@@ -225,6 +225,7 @@ test('priority alone does not confirm skipping a prerequisite or retry delay',()
     expect(shown(reason,true,true)).toBe(false);
   }
   expect(shown('turn',false,false)).toBe(true);
+  expect(shown('limits',false,false)).toBe(false);
   expect(shown('repo',false,false)).toBe(false);
   expect(ctlMayStart({})).toBe(true);
 });

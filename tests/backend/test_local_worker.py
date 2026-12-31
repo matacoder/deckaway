@@ -50,6 +50,22 @@ class WorkerTests(unittest.TestCase):
         profile = profile if profile else self.managed
         return {'id': profile['id'], 'model': profile['models'][0]['id'], 'timeout': timeout}
 
+    def test_only_one_controller_can_claim_the_same_model(self):
+        from concurrent.futures import ThreadPoolExecutor
+        workers = Workers(self.directory, self.profiles, lambda: [self.managed], None, self.claim)
+        self.addCleanup(workers.close)
+
+        def acquire(_):
+            try:
+                workers.acquire(dict(self.request(), alone=True), 8791)
+                return 200
+            except WorkerError as error:
+                return error.status
+
+        with ThreadPoolExecutor(2) as pool:
+            self.assertEqual(sorted(pool.map(acquire, range(2))), [200, 429])
+        self.assertEqual(len(self.claims), 1)
+
     def test_only_verified_models_and_lease_holds_exact_claim_through_heartbeat(self):
         workers = Workers(self.directory, self.profiles, lambda: [self.managed, self.manual],
                           None, self.claim, clock=lambda: self.tick)

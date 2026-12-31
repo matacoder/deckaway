@@ -1897,6 +1897,24 @@
     "Бесплатно": "Gratuit",
     "бесплатно": "gratuit",
     "расходует лимиты": "utilise le quota",
-    "следующая в {0}": "prochain à {0}"
+    "следующая в {0}": "prochain à {0}",
+    "Занято мест: {0} из {1}": "Places occupées : {0} sur {1}",
+    "Задач одновременно": "Tâches simultanées",
+    "Каждая идёт в своей рабочей копии. Следующая из очереди начинается сразу, если есть место, в рабочие часы и не на паузе.": "Chaque tâche a sa copie de travail. Dès qu’une place se libère, la suivante démarre pendant les heures de travail, hors pause.",
+    "Постоянных рабочих деревьев: {0}. Больше задач сразу здесь не пойдёт.": "Arbres de travail fixes : {0}. C’est le maximum de tâches simultanées ici.",
+    "Включено «Выкатывать сразу». Код здесь пишет одна задача за раз, остальные тем временем планируются.": "Déploiement automatique actif. Une tâche écrit le code pendant que les autres planifient.",
+    "Чтобы выбрать число одновременных задач, обновите DeckAway на компьютере проекта.": "Mettez à jour DeckAway sur l’ordinateur du projet pour régler ce nombre.",
+    "ждёт вашего ответа": "attend votre réponse",
+    "Жду лимитов": "En attente de quota",
+    "Жду лимитов, вернутся примерно в {0}": "J’attends le renouvellement du quota vers {0}",
+    "Жду лимитов, вернутся примерно {0}": "J’attends le renouvellement du quota le {0}",
+    "Жду, когда освободится локальная модель": "En attente d’un modèle local libre",
+    "ждёт локальную модель": "attend un modèle local",
+    "в работе": "en cours",
+    "Все деревья заняты: {0} из {1}": "Tous les arbres occupés : {0} sur {1}",
+    "Деревьев вне проекта: {0}. В них открыт терминал или есть несохранённая работа.": "Arbres occupés hors projet : {0}. Un terminal est ouvert ou du travail reste à enregistrer.",
+    "Задач одновременно: от 1 до 10": "Choisissez entre 1 et 10 tâches simultanées",
+    "Все места заняты": "Toutes les places sont prises",
+    "Для работы с этой моделью обновите DeckAway на её компьютере": "Mettez à jour DeckAway sur l’ordinateur du modèle"
   }
 }

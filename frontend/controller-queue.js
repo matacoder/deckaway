@@ -10,6 +10,7 @@ function ctlQueue({queue,now:current},data){
     const when=pending?"":wait?ctlReason(wait,data.settings):legacy();
     const where=[task.watcher?.name,task.stage==="place"?tr("репозиторий ещё не выбран"):ctlRepoOf(task),when].filter(Boolean).join(" · ");
     const row=el("div","ctl-task",el("div","ctl-task-text",el("b","",task.title),el("div","ctl-task-when",el("span","ctl-dim",where),...ctlAskedLink(task))),...(ctl.open.has("a"+task.id)?ctlAskedList(task):[]));
+    row.firstChild.append(...ctlHolders(wait));
     if(pending||ctlMayStart(task)){
       const button=ctlButton(tr("Начать сейчас"),()=>ctlStart(task),"ctl-btn go");
       if(pending){
@@ -24,15 +25,29 @@ function ctlQueue({queue,now:current},data){
   return [ctlHeading(tr("Очередь"),queue.length+offers.length),...offers,...rows];
 }
 
+function ctlHolders(wait){
+  if(!wait?.holders)return [];
+  const items=wait.holders.map(h=>{
+    const status=h.asks?tr("ждёт вашего ответа"):h.limits?tr("ждёт лимитов"):h.model?tr("ждёт локальную модель"):tr(CTL_DOING[h.stage]||"в работе");
+    return el("li","",h.title+" · "+status);
+  });
+  if(wait.outside)items.push(el("li","",tr("Деревьев вне проекта: {0}. В них открыт терминал или есть несохранённая работа.",[wait.outside])));
+  return items.length?[el("ul","ctl-holders",...items)]:[];
+}
 function ctlMayStart({wait,held}){
-  return wait?wait.reason==="after"||wait.reason!=="repo"&&!wait.accepted&&(!wait.urgent||["pause","hold"].includes(wait.reason)):!held;
+  return wait?wait.reason==="after"||!["repo","limits"].includes(wait.reason)&&!wait.accepted&&(!wait.urgent||["pause","hold"].includes(wait.reason)):!held;
 }
 function ctlReason(wait,settings){
   switch(wait.reason){
     case "repo":return tr("Начну, когда репозиторий будет готов");
     case "after":return tr("начну после «{0}»",[wait.task.title]);
-    case "places":return tr("Начну, как только освободится место");
-    case "trees":return tr("Начну, как только освободится рабочая копия");
+    case "limits":{
+      const {when,today}=ctlReturns(wait.at,now(),DATE_LOCALE);
+      return when?tr(today?"Жду лимитов, вернутся примерно в {0}":"Жду лимитов, вернутся примерно {0}",[when]):tr("Жду лимитов");
+    }
+    case "model":return tr("Жду, когда освободится локальная модель");
+    case "places":return wait.holders?tr("Занято мест: {0} из {1}",[wait.holders.length,wait.total]):tr("Начну, как только освободится место");
+    case "trees":return wait.total?tr("Все деревья заняты: {0} из {1}",[wait.total,wait.total]):tr("Начну, как только освободится рабочая копия");
     case "turn":return tr("после текущей");
     case "hold":return tr("начну через {0} с",[Math.max(0,Math.round(wait.at-now()))]);
     case "paused":return tr("Проект на паузе");

@@ -38,9 +38,9 @@ CREATE TABLE IF NOT EXISTS news (id INTEGER PRIMARY KEY AUTOINCREMENT, project I
 CREATE INDEX IF NOT EXISTS news_at ON news(at);
 CREATE TABLE IF NOT EXISTS facts (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 '''
-# hours: local time, a task starts only inside them; per_hour: tasks started in any 60 minutes; hold: seconds
+# hours: local time, a task starts only inside them; together: assigned worktrees; per_hour: legacy only; hold: seconds
 # between the notice "taking this" and the start, when the owner can still say no.
-DEFAULTS = {'hours': [10, 23], 'per_hour': 1, 'hold': 120, 'checks': '', 'paused': False, 'memory': ''}
+DEFAULTS = {'hours': [10, 23], 'per_hour': 1, 'together': 2, 'hold': 120, 'checks': '', 'paused': False, 'memory': ''}
 NEWS_KEPT = 7 * 86400
 JSON_FIELDS = ('settings', 'data', 'report', 'notices', 'files', 'local', 'pictures', 'outcome')
 ADDED = (('tasks', 'origin', ''), ('messages', 'files', '[]'), ('messages', 'agent', ''), ('messages', 'model', ''), ('messages', 'asks', ''), ('runs', 'local', '{}'), ('runs', 'outcome', '{}'))

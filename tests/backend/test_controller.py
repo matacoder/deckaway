@@ -331,6 +331,20 @@ class PrepareTest(ControllerCase):
         self.control.prepare({'project': made['id'], 'git': 'me/Site', 'memory': 'Ask first', 'repo': {'base': 'origin/main', 'setup': 'touch made', 'checks': 'test -e made', **more}}, self.home)
         return made['id'], self.control.store.rows('SELECT * FROM tasks WHERE project=?', made['id'])[0]['id']
 
+    def test_setup_waits_for_a_project_slot_without_asking(self):
+        project, task = self.ready()
+        self.control.save_project({'id': project, 'settings': {'together': 1}})
+        repo = self.control.add_repo({'project': project, 'path': str(self.repo)})['id']
+        active = self.control.add_task(project, repo, 'First', now=True)
+        self.turn(2)
+        self.assertEqual(self.state(task)['stage'], 'setup')
+        self.assertNotIn('tree', self.state(task)['data'])
+        shown = next(row for row in self.control.payload(project)['tasks'] if row['id'] == task)
+        self.assertEqual(shown['wait']['reason'], 'places')
+        self.control.act({'id': active, 'do': 'stop'})
+        self.control.tick()
+        self.assertIn('tree', self.state(task)['data'])
+
     def test_a_repository_is_cloned_prepared_and_checked_on_a_clean_copy(self):
         (self.repo / '.gitignore').write_text('made\n')
         self.git('add', '-A')
@@ -487,10 +501,11 @@ class PoolTest(ControllerCase):
         self.control.runs.terminals = lambda: list(map(str, self.trees))
         first = self.control.add_task(self.project, self.place, 'one', now=True)
         second = self.control.add_task(self.project, repo, 'two', now=True)
-        self.turn(2)
+        self.turn(1)
         self.assertEqual(self.state(first)['state'], 'queued')
         self.assertEqual(self.state(second)['state'], 'running')
         self.control.runs.terminals = lambda: []
+        self.now += 15
         self.control.tick()
         self.assertEqual(self.state(first)['state'], 'running')
 
@@ -499,9 +514,9 @@ class PoolTest(ControllerCase):
         self.control.runs.terminals = lambda: [str(self.trees[1] / 'deep')]
         task = self.begin()
         self.turn(3)
-        self.assertEqual((self.state(task)['state'], self.control.payload(self.project)['waits']), ('queued', 'trees'))
+        self.assertEqual((self.state(task)['state'], self.control.payload(self.project)['tasks'][0]['wait']['reason']), ('queued', 'trees'))
         self.control.runs.terminals = lambda: []
-        self.now += 61
+        self.now += 15
         self.turn(1)
         self.assertEqual(self.state(task)['data']['tree'], str(self.trees[1]))
         self.assertEqual((self.trees[0] / 'mine.txt').read_text(), 'unsaved')
@@ -544,6 +559,25 @@ class PoolTest(ControllerCase):
         self.control.act({'id': task, 'do': 'answer', 'text': 'ready'})
         self.turn()
         self.assertEqual((self.state(task)['state'], self.names().count('build')), ('done', 1))
+
+    def test_a_question_holds_its_tree_even_for_manual_rollout(self):
+        self.settle(ship='true')
+        done = self.begin()
+        self.turn()
+        self.control.save_project({'id': self.project, 'settings': {'together': 1}})
+        active = self.control.add_task(self.project, self.place, 'waiting', now=True)
+        self.control.tick()
+        before = self.state(active)['data']['tree']
+        self.control.ask(self.state(active), 'Continue?')
+        other = self.control.add_task(self.project, self.place, 'next', now=True)
+        self.control.tick()
+        self.assertEqual(self.state(other)['state'], 'queued')
+        self.assertEqual(self.state(active)['data']['tree'], before)
+        with self.assertRaisesRegex(ValueError, 'Все места заняты'):
+            self.control.act({'id': done, 'do': 'ship'})
+        self.control.act({'id': active, 'do': 'stop'})
+        self.control.act({'id': done, 'do': 'ship'})
+        self.assertEqual(self.state(done)['state'], 'running')
 
     def test_a_rollout_happens_only_on_the_owner_s_word_and_from_the_task_s_branch(self):
         self.settle(ship='git log -1 --format=%s > ../shipped; test -e ../open')
@@ -693,6 +727,19 @@ class QueueTest(ControllerCase):
         self.control.tick()
         self.assertEqual(self.state(fourth)['state'], 'running')
 
+    def test_project_capacity_can_shrink_without_stopping_trees(self):
+        other = self.control.save_project({'name': 'Other'})['id']
+        self.control.save_project({'id': self.project, 'settings': {'together': 3}})
+        tasks = [self.task(str(i)) for i in range(4)]
+        self.now += 121
+        self.turn(3)
+        self.assertEqual(self.control.payload(other)['settings']['together'], 2)
+        self.assertEqual(self.control.payload(self.project)['occupied'], 3)
+        self.control.save_project({'id': self.project, 'settings': {'together': 1}})
+        self.assertEqual(len(self.wait_for(tasks[-1])['holders']), 3)
+        self.control.tick()
+        self.assertEqual([self.state(i)['state'] for i in tasks], ['running'] * 3 + ['queued'])
+
     def test_retry_delay_and_busy_tree(self):
         task = self.task()
         go = {'do': 'go', 'id': task, 'without': 0}
@@ -703,6 +750,7 @@ class QueueTest(ControllerCase):
         with patch.object(places, 'take', return_value=None):
             self.control.tick()
             self.assertEqual(self.wait_for(task)['reason'], 'trees')
+        self.now += 15
         with patch.object(places, 'take', side_effect=OSError):
             self.control.tick()
             wait = self.wait_for(task)
@@ -731,12 +779,13 @@ class StartTest(ControllerCase):
         self.turn(2)
         self.assertEqual(self.stages, [])
 
-    def test_one_task_an_hour_only_in_working_hours_unless_the_owner_says_now(self):
+    def test_parallel_in_working_hours_unless_the_owner_says_now(self):
         first, second = self.task('one'), self.task('two')
         self.now += 121
+        self.turn(2)
+        self.assertEqual([self.state(i)['state'] for i in (first, second)], ['running'] * 2)
         self.turn()
-        self.assertEqual((self.state(first)['state'], self.state(second)['state']), ('done', 'queued'))
-        self.assertEqual(self.control.payload(self.project)['waits'], 'pace')
+        second = self.task('later')
         self.now += 11.5 * 3600
         self.turn()
         self.assertEqual((self.control.payload(self.project)['waits'], self.state(second)['state']), ('hours', 'queued'))
@@ -764,7 +813,7 @@ class StartTest(ControllerCase):
         self.assertEqual(self.state(task)['state'], 'cancelled')
 
     def test_settings_are_checked(self):
-        for wrong in ({'hours': [23, 10]}, {'per_hour': 0}, {'hold': True}, {'checks': "npm test 'x"}):
+        for wrong in ({'together': 0}, {'together': 11}, {'together': True}, {'together': 1.5}, {'hours': [23, 10]}, {'per_hour': 0}, {'hold': True}, {'checks': "npm test 'x"}):
             with self.assertRaises(ValueError):
                 checked(wrong)
 

@@ -48,17 +48,24 @@ class Recovery:
         return next((row for row in rows if row['data'].get('writing')), None) or next(
             (row for row in rows if row['id'] < task['id'] and row['data'].get('behind') and row['data'].get('until', 0) <= self.clock()), None)
 
+    def wait_for_writer(self, task, other):
+        data = task['data']
+        if data.pop('model_wait', None) or data.get('behind') != other['id']:
+            data['behind'] = other['id']
+            self.store.update('tasks', task['id'], data=data)
+
     def turn(self, task):
         """Does the task go on now? One that waits for its turn is looked at again at every tick."""
         data = task['data']
         if task['stage'] not in WRITING or data.get('prepare'):
             return True
         other = self.writer(task)
-        if (data.get('behind') or 0) != (other['id'] if other else 0):
-            data['behind'] = other['id'] if other else 0
-            self.store.update('tasks', task['id'], data=data)
         if other:
+            self.wait_for_writer(task, other)
             return False
+        if data.get('behind'):
+            data['behind'] = 0
+            self.store.update('tasks', task['id'], data=data)
         data['writing'] = True
         return True
 

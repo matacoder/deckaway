@@ -35,6 +35,7 @@ def earlier_questions():
 
 
 class Limits:
+    last_usage = None  # Last successful read for notices between ticks.
     usage_read = None  # The limits as read for this look of the engine; None when no task needs them.
     old_questions = None  # Questions of an earlier version still to be looked for, once after a start.
 
@@ -43,8 +44,9 @@ class Limits:
         tasks = self.store.rows("SELECT state, stage, data FROM tasks WHERE state IN ('asks', 'running')")
         if self.old_questions is None:
             self.old_questions = earlier_questions() if any(task['state'] == 'asks' for task in tasks) else ()
-        if not any(task['data'].get('limit') or self.asked_before(task) for task in tasks):
-            return None
+        queued = self.store.rows("SELECT id FROM tasks WHERE state='queued' AND start_after<=? LIMIT 1", self.clock())
+        if not queued and not any(task['state'] == 'running' or task['data'].get('limit') or self.asked_before(task) for task in tasks):
+            return False  # Idle snapshot. Work arriving before the lock needs a fresh look.
         try:
             return self.usage() or {}
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:  # The other tasks go on.
@@ -52,7 +54,7 @@ class Limits:
             return None
 
     def limits(self):
-        return agents.standing(self.usage() if self.usage_read is None else self.usage_read, self.clock())
+        return agents.standing(self.usage_read or {}, self.clock())
 
     # Who takes a step.
     def able(self, stage):

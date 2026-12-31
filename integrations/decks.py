@@ -631,17 +631,17 @@ class RemoteDecks(Discovery):
         return result
 
     @contextmanager
-    def open_model(self, descriptor, path, payload, headers=None, timeout=600):
+    def open_model(self, descriptor, path, payload, headers=None, timeout=600, *, lease_key=None):
         """Yield the authenticated response immediately after headers. A submitted prompt is never replayed."""
         descriptor = paired_model_descriptor(descriptor)
         identity, instance, provider = (descriptor[k] for k in ('deck', 'instance', 'profile'))
-        if path not in MODEL_PATHS or not isinstance(payload, dict) or payload.get('model') != descriptor['model']:
+        if (path != '/lease' and path not in MODEL_PATHS) or not isinstance(payload, dict) or payload.get('model') != descriptor['model']:
             raise PairedModelError(400, 'The request does not match the paired model')
         body = json.dumps(payload, ensure_ascii=False).encode()
         if len(body) > MODEL_REQUEST_LIMIT:
             raise PairedModelError(413, 'Paired model request is too large')
         deadline = time.monotonic() + timeout
-        slot = self.slot(identity)
+        slot = self.slot((identity, "lease") if path == "/lease" else identity)
         if not slot.acquire(timeout=max(0, deadline - time.monotonic())):
             raise PairedModelError(503, SLOW)
         connection = response = None
@@ -673,7 +673,9 @@ class RemoteDecks(Discovery):
                 request_headers = {**model_headers(headers), 'Cookie': cookie, 'Origin': transport.origin(url),
                                    'X-DeckAway-Instance': instance, 'X-DeckAway-Model-Profile': provider,
                                    'Accept-Encoding': 'identity'}
-                connection.request('POST', MODEL_PATHS[path], body, request_headers)
+                if path == '/lease':
+                    request_headers['X-DeckAway-Lease'] = lease_key
+                connection.request('POST', '/api/model_lease' if path == '/lease' else MODEL_PATHS[path], body, request_headers)
                 response = connection.getresponse()
                 sock.settimeout(timeout)
             except (OSError, http.client.HTTPException):

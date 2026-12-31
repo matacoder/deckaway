@@ -65,17 +65,33 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
             time.sleep(EVERY)
 
     def tick(self):
-        self.usage_read = self.look()  # Before the lock: it may be slow.
-        try:
+        # Recovery can turn an unanswered question into runnable work before the limits snapshot.
+        if not self.looked_back:
             with self.lock:
-                self.renew()
                 if not self.looked_back:
                     self.answered_by_itself()
                     self.looked_back = True
+        # Record the queue before an earlier writer can finish during this tick.
+        with self.lock:
+            waiting = self.store.rows("SELECT id, repo, data FROM tasks WHERE state='running' AND stage='build' ORDER BY id")
+            for row in waiting:
+                if row['data'].get('model_wait') and (other := self.writer(row)):
+                    self.wait_for_writer(row, other)
+        if any(0 < row['data'].get('model_wait', 0) <= self.clock() for row in waiting):
+            self.catalog = self.borrow()
+        self.usage_read = self.look()  # Before the lock: it may be slow.
+        try:
+            with self.lock:
+                if isinstance(self.usage_read, dict):
+                    self.last_usage = self.usage_read
+                if self.usage_read is not False:
+                    self.renew()
+                if self.usage_read is False:
+                    return
                 for project in self.store.rows('SELECT * FROM projects'):
                     self.advance(project)
         finally:
-            self.usage_read = None
+            self.usage_read = self.catalog = None
 
     def guard(self, task, step, *arguments):
         try:
@@ -86,17 +102,16 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
             self.ask(self.as_left(task), self.tr('Не могу продолжить: {0}. Продолжить ещё раз?').replace('{0}', str(error)[:300] if isinstance(error, ValueError) else type(error).__name__))
 
     def begin(self, project, task):
-        if task['stage'] == 'place':  # Only a look around: no tree, and it does not count for the pace.
+        if task['stage'] == 'place':  # Repository selection needs no worktree.
             if self.store.move(task['id'], ('queued',), 'running'):
                 self.launch(project, self.store.one('tasks', task['id']))
             return
         repo = self.store.one('repos', task['repo'])
         place = places.take(repo, self.runs.tree(task['id']), branch(task['id']), self.held(), self.runs.terminals())
         if place is None:  # Every fixed tree is busy.
-            self.crowded[project['id']] = self.crowded['task', task['id']] = self.clock()
+            self.busy_pool(task)
             return
-        self.crowded.pop(project['id'], None)
-        self.crowded.pop(('task', task['id']), None)
+        self.crowded.pop(task['repo'], None)
         stage = 'card' if repo['settings']['card'] else 'journey'
         if self.store.move(task['id'], ('queued',), 'running', started=self.clock(), stage=stage):
             self.store.update('tasks', task['id'], data={**task['data'], 'tree': str(place[0]), 'base': place[1], 'stand': bool(repo['settings']['show'])})
@@ -108,6 +123,8 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
     # One stage.
     def launch(self, project, task):
         stage, data = task['stage'], task['data']
+        if data.get('model_wait', 0) > self.clock() and stage == 'build':
+            return None
         if not self.turn(task):
             return None
         self.renewed(task)
@@ -116,6 +133,8 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
             return None  # One rollout of a repository at a time: the next look tries again.
         if stage in STEPS:
             line, tree = self.prepare_step(project, task)
+            if line is None:
+                return None
             if not line:
                 return self.next_step(project, task)
             agent, chosen, argv, text = 'code', '', ['sh', '-c', line], ''
@@ -125,7 +144,14 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
                 return self.skip(project, task)
             agent, chosen, argv, text = 'code', '', ['sh', '-c', line], commit_message(task) if stage == 'commit' else ''
         else:
-            lent = self.borrow() if stage == 'build' and data.get('local') else None
+            retry = data.pop('model_wait', None)
+            lent = None
+            if stage == 'build' and data.get('local'):
+                lent = self.catalog if retry else self.borrow()
+                if lent is None:
+                    return self.wait_model(task)
+            if lent and not lent.get('leases', True):
+                return self.nothing_lent(task, outdated=True)
             if lent == {}:
                 return self.nothing_lent(task)
             agent = 'local' if lent else self.choose(stage, data)
@@ -414,6 +440,9 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
         repo = self.store.one('repos', task['repo'])
         if not repo['settings'].get('ship') or task['data'].get('shipped') or task['data'].get('prepare'):
             raise ValueError('Состояние задачи уже изменилось')
+        project = self.store.one('projects', task['project'])
+        if len(self.holders(project)) >= self.store.settings(project)['together']:
+            raise ValueError('Все места заняты')
         place = places.reopen(repo, self.runs.tree(task['id']), branch(task['id']), self.held(), self.runs.terminals())
         if place is None:
             raise ValueError('Все рабочие деревья заняты')
@@ -515,7 +544,7 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
         return {'id': self.store.add('repos', project=project['id'], name=Path(path).name, deck=deck, path=path, note=str(d.get('note') or '')[:300], settings=places.checked(d.get('settings') or {}))}
 
     def add_task(self, project, repo, title, body='', card='', now=False, files=(), local=False, place=False, more=None):
-        """The owner hears of it and can say no. `now`: the owner's own wish, begun at once whatever the hour and the pace;
+        """The owner hears of it and can say no. `now`: the owner's own wish, begun at once whatever the hour;
         anything else waits `hold` seconds and its turn. `local`: the owner asked that a local model writes the code.
         `place`: `repo` is only a stand-in, and "taking on" is said once the right one is found."""
         repo = self.store.one('repos', repo)
@@ -530,7 +559,7 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
         return task
 
     def act(self, d):
-        """stop: also in the middle of a run; go: now, whatever the hour and the pace; answer: to the task's question;
+        """stop: also in the middle of a run; go: now, whatever the hour; answer: to the task's question;
         mark: a local model's work as bad, or not; cloud: a cloud agent goes on instead of the local model;
         accept: the work as it is, whatever the code review still says;
         place, merge, new, split: `Routing.route`; now, wait: `Limits.press`."""

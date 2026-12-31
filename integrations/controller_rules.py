@@ -78,6 +78,9 @@ def clean(value, limit, name):
 
 
 def checked(settings):
+    together = settings.get('together', 2)
+    if type(together) is not int or not 1 <= together <= 10:
+        raise ValueError('Задач одновременно: от 1 до 10')
     hours, pace, hold = settings.get('hours', [10, 23]), settings.get('per_hour', 1), settings.get('hold', 120)
     whole = [value for value in (*(hours if isinstance(hours, list) and len(hours) == 2 else ()), pace, hold) if isinstance(value, int) and not isinstance(value, bool)]
     if len(whole) != 4 or not 0 <= hours[0] < hours[1] <= 24 or not 1 <= pace <= 20 or not 0 <= hold <= 3600:
@@ -87,4 +90,4 @@ def checked(settings):
         raise ValueError('Слишком длинный текст')
     if checks:
         shlex.split(checks)  # An unclosed quote is refused here, not in the middle of a task.
-    return {'hours': hours, 'per_hour': pace, 'hold': hold, 'checks': checks.strip(), 'memory': memory.strip(), 'paused': settings.get('paused') is True}
+    return {'together': together, 'hours': hours, 'per_hour': pace, 'hold': hold, 'checks': checks.strip(), 'memory': memory.strip(), 'paused': settings.get('paused') is True}

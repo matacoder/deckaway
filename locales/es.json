@@ -1897,6 +1897,24 @@
     "Бесплатно": "Gratis",
     "бесплатно": "gratis",
     "расходует лимиты": "consume cuota",
-    "следующая в {0}": "próxima a las {0}"
+    "следующая в {0}": "próxima a las {0}",
+    "Занято мест: {0} из {1}": "Plazas ocupadas: {0} de {1}",
+    "Задач одновременно": "Tareas simultáneas",
+    "Каждая идёт в своей рабочей копии. Следующая из очереди начинается сразу, если есть место, в рабочие часы и не на паузе.": "Cada tarea tiene su copia de trabajo. Al quedar sitio, la siguiente empieza en horario laboral si no hay pausa.",
+    "Постоянных рабочих деревьев: {0}. Больше задач сразу здесь не пойдёт.": "Árboles de trabajo fijos: {0}. Es el máximo de tareas simultáneas aquí.",
+    "Включено «Выкатывать сразу». Код здесь пишет одна задача за раз, остальные тем временем планируются.": "Despliegue automático activo. Una tarea escribe código mientras las demás planifican.",
+    "Чтобы выбрать число одновременных задач, обновите DeckAway на компьютере проекта.": "Actualiza DeckAway en el equipo del proyecto para ajustar este número.",
+    "ждёт вашего ответа": "espera tu respuesta",
+    "Жду лимитов": "Esperando cuota",
+    "Жду лимитов, вернутся примерно в {0}": "Espero la renovación de la cuota hacia las {0}",
+    "Жду лимитов, вернутся примерно {0}": "Espero la renovación de la cuota el {0}",
+    "Жду, когда освободится локальная модель": "Esperando un modelo local libre",
+    "ждёт локальную модель": "espera un modelo local",
+    "в работе": "en curso",
+    "Все деревья заняты: {0} из {1}": "Todos los árboles ocupados: {0} de {1}",
+    "Деревьев вне проекта: {0}. В них открыт терминал или есть несохранённая работа.": "Árboles ocupados fuera del proyecto: {0}. Hay una terminal abierta o trabajo sin guardar.",
+    "Задач одновременно: от 1 до 10": "Elige entre 1 y 10 tareas simultáneas",
+    "Все места заняты": "Todas las plazas están ocupadas",
+    "Для работы с этой моделью обновите DeckAway на её компьютере": "Actualiza DeckAway en el equipo del modelo"
   }
 }

@@ -1897,6 +1897,24 @@
     "Бесплатно": "Free",
     "бесплатно": "free",
     "расходует лимиты": "uses quota",
-    "следующая в {0}": "next at {0}"
+    "следующая в {0}": "next at {0}",
+    "Занято мест: {0} из {1}": "Slots in use: {0} of {1}",
+    "Задач одновременно": "Concurrent tasks",
+    "Каждая идёт в своей рабочей копии. Следующая из очереди начинается сразу, если есть место, в рабочие часы и не на паузе.": "Each task has its own working copy. When a slot opens, the next task starts during working hours unless paused.",
+    "Постоянных рабочих деревьев: {0}. Больше задач сразу здесь не пойдёт.": "Fixed worktrees: {0}. This limits concurrent tasks here.",
+    "Включено «Выкатывать сразу». Код здесь пишет одна задача за раз, остальные тем временем планируются.": "Auto rollout is on. One task writes code while others plan.",
+    "Чтобы выбрать число одновременных задач, обновите DeckAway на компьютере проекта.": "Update DeckAway on the project computer to set concurrent tasks.",
+    "ждёт вашего ответа": "waiting for your reply",
+    "Жду лимитов": "Waiting for quota",
+    "Жду лимитов, вернутся примерно в {0}": "Waiting for quota to reset around {0}",
+    "Жду лимитов, вернутся примерно {0}": "Waiting for quota to reset around {0}",
+    "Жду, когда освободится локальная модель": "Waiting for a free local model",
+    "ждёт локальную модель": "waiting for a local model",
+    "в работе": "in progress",
+    "Все деревья заняты: {0} из {1}": "All worktrees busy: {0} of {1}",
+    "Деревьев вне проекта: {0}. В них открыт терминал или есть несохранённая работа.": "Worktrees in use outside the project: {0}. They have an open terminal or unsaved work.",
+    "Задач одновременно: от 1 до 10": "Concurrent tasks must be between 1 and 10",
+    "Все места заняты": "All slots are in use",
+    "Для работы с этой моделью обновите DeckAway на её компьютере": "Update DeckAway on the computer hosting this model"
   }
 }

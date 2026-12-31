@@ -206,7 +206,7 @@ class Additions:
         data['reports'] = {name: report for name, report in reports.items() if name == 'journey' and stage != 'journey'}
         data['shots'] = {'before': pictures['before']} if pictures.get('before') else {}
         data['notes'] = data.get('notes', []) if stage == 'architecture' else []
-        for name in ('fresh', 'tried', 'fails', 'spent', 'again', 'reviewed', 'plans', 'size_of_change', 'sent', 'left', 'refitted', 'fitting', 'resolving', 'emptied', 'replan', 'stuck', 'writing', 'behind'):
+        for name in ('fresh', 'tried', 'fails', 'spent', 'again', 'reviewed', 'plans', 'size_of_change', 'sent', 'left', 'refitted', 'fitting', 'resolving', 'emptied', 'replan', 'stuck', 'writing', 'behind', 'model_wait'):
             data.pop(name, None)
         for target in ('architecture', 'samples', 'build'):
             self.decide(task, target, 'void', 'addition')

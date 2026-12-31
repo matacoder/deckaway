@@ -2,9 +2,18 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.15.0
+
+- Projects can use 1–10 working copies at once, with two by default. Queued work starts as space and agent quotas allow during working hours. The hourly cap no longer applies.
+- Project settings explain fixed worktree limits and automatic rollout. The queue names tasks holding slots. Controllers reserve local models on the computer serving them and wait when busy. Update DeckAway to 3.15.0 or later on the computer hosting the local model too. Otherwise tasks using that model stop and ask for your input.
+
 ## 3.14.1
 
 - **Controller** gives plan, code and journey reviewers the selected repository and respects the owner’s choice. On startup it rechecks tasks blocked by explicit repository disputes once, preserving unfinished work.
+
+## 3.14.0
+
+- Project watchers check sources on a schedule. Review each suggestion in the queue before it can become a task. Watcher tasks always require a separate release decision.
 
 ## 3.13.1
 
@@ -12,9 +21,6 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 - **Code reviews come to an end.** A repeated review sees what was sent back before, checks that first and returns the work only for a serious fault. Small remarks are fixed along with it, or listed in the result as left for later.
 - When a serious fault stays after four fixes, the question says in plain words what is wrong and has two buttons: "Try again" and "Accept as it is"; a hint in words works too, also in Telegram.
 - A task that stopped at the fifth code review in an earlier version goes on by itself after the update.
-## 3.14.0
-
-- Project watchers check sources on a schedule. Review each suggestion in the queue before it can become a task. Watcher tasks always require a separate release decision.
 
 ## 3.13.0
 

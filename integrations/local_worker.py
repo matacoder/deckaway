@@ -64,6 +64,7 @@ class Workers:
         self.clock = clock
         self.lock = threading.RLock()
         self.leases = {}
+        self.exclusive = None
         self.capacity = threading.BoundedSemaphore(MAX_WORKERS)
         self.stopped = threading.Event()
 
@@ -99,7 +100,7 @@ class Workers:
                 or type(timeout) is not int or not 1 <= timeout <= MAX_RUNTIME):
             raise WorkerError(400, 'Invalid local worker model or timeout')
         if not self.capacity.acquire(blocking=False):
-            raise WorkerError(503, 'Too many local workers are running')
+            raise WorkerError(429 if payload.get('alone') is True else 503, 'Too many local workers are running')
         claim, entered, registered = None, False, False
         try:
             selected = self._available().get(identity)
@@ -115,15 +116,18 @@ class Workers:
                     or profile_scope(self.profiles.get(identity)) != profile_scope(profile)):
                 raise WorkerError(409, 'The selected worker model changed')
             entry = resolved
-            claim = self.claim(profile)
-            claim.__enter__()
+            alone = payload.get('alone') is True
+            claim = (self.exclusive if alone and self.exclusive else self.claim)(profile)
+            renew = claim.__enter__()
             entered = True
             lease, token = secrets.token_hex(12), secrets.token_hex(32)
             started = self.clock()
-            record = {'entry': entry, 'scope': profile_scope(profile),
+            record = {'renew': renew if alone and self.exclusive else None, 'entry': entry, 'scope': profile_scope(profile),
                       'token': hashlib.sha256(token.encode()).digest(), 'claim': claim, 'started': started,
                       'deadline': started + timeout, 'expires': min(started + timeout, started + HEARTBEAT_TTL)}
             with self.lock:
+                if alone and any(row['entry']['id'] == identity for row in self.leases.values()):
+                    raise WorkerError(429, 'Model busy')
                 if self.stopped.is_set():
                     raise WorkerError(503, 'The local worker relay is closing')
                 self._publish(lease, record)
@@ -171,6 +175,11 @@ class Workers:
             return profile, record['entry']['model']
 
     def heartbeat(self, lease, token):
+        with self.lock:
+            record = self._authorized(lease, token)
+            renew = record['renew']
+        if renew:
+            renew()
         with self.lock:
             record = self._authorized(lease, token)
             record['expires'] = min(record['deadline'], self.clock() + HEARTBEAT_TTL)

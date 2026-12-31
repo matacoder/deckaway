@@ -40,7 +40,9 @@ class LimitCase(RoutingCase):
         """A task whose first step nobody can take."""
         self.out(*ALL)
         task = self.begun()
-        self.turn(2)
+        # The limit changed between admission and the first agent selection.
+        with patch.object(self.control, 'preflight', return_value=None):
+            self.turn(2)
         self.assertEqual((self.shown(task)['state'], self.shown(task)['choice'], self.names()), ('asks', 'limit', []))
         return task
 
@@ -52,6 +54,16 @@ class LimitCase(RoutingCase):
 
 
 class ReturnTest(LimitCase):
+    def test_resumed_holder_no_longer_waits_for_limits(self):
+        self.control.save_project({'id': self.project, 'settings': {'together': 1}})
+        task = self.stopped()
+        queued = self.begun('Next')
+        self.assertTrue(self.shown(queued)['wait']['holders'][0]['limits'])
+        self.usage = {}
+        self.control.tick()
+        self.assertEqual(self.state(task)['state'], 'running')
+        self.assertFalse(self.shown(queued)['wait']['holders'][0]['limits'])
+
     def test_the_task_goes_on_by_itself_when_a_limit_returns(self):
         task = self.stopped()
         self.assertEqual(self.shown(task)['limit'], {'quiet': False, 'agents': list(ALL), 'tried': [], 'at': NOON + 7200})
@@ -107,11 +119,34 @@ class ReturnTest(LimitCase):
         self.turn()
         self.assertEqual(self.state(task)['state'], 'done')
 
+    def test_urgent_arrival_after_idle_snapshot_waits_for_a_limit_read(self):
+        self.out(*ALL)
+        look = self.control.look
+
+        def arrival():
+            snapshot = look()
+            task = self.begun()
+            self.assertEqual(self.state(task)['state'], 'queued')
+            return snapshot
+
+        with patch.object(self.control, 'look', side_effect=arrival):
+            self.turn(1)
+        self.assertEqual(self.state(1)['state'], 'queued')
+        self.assertFalse(self.control.held())
+        self.assertEqual(self.running(), 0)
+        self.turn(1)
+        self.assertEqual(self.shown(1)['wait']['reason'], 'limits')
+        self.assertFalse(self.control.held())
+        self.assertEqual(self.names(), [])
+
     def test_two_at_once_and_one_at_a_look(self):
         self.out(*ALL)
         tasks = [self.begun(f'Task {n}') for n in range(3)]
         self.turn(4)
-        self.assertEqual([self.state(task)['state'] for task in tasks], ['asks'] * 3)
+        self.assertEqual([self.state(task)['state'] for task in tasks], ['queued'] * 3)
+        self.assertEqual(self.shown(tasks[0])['wait']['reason'], 'limits')
+        self.assertEqual(self.shown(tasks[0])['wait']['at'], self.now + 7200)
+        self.assertEqual(self.control.payload(self.project)['occupied'], 0)
         self.usage, seen = {}, []
         for _ in range(60):
             self.control.tick()
@@ -159,7 +194,8 @@ class ButtonTest(LimitCase):
         self.answers['place'] = [found(self.beta)]
         task = self.wish()
         self.out(*ALL)
-        self.turn(2)
+        with patch.object(self.control, 'preflight', return_value=None):
+            self.turn(2)
         self.assertEqual((self.shown(task)['stage'], self.shown(task)['choice']), ('place', 'limit'))
         self.pause(True)
         self.press(task, 'now')

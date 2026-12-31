@@ -75,6 +75,16 @@ class OneRepositoryTest(TalkCase):
         self.assertEqual((self.state(1)['state'], self.names()[0]), ('done', 'journey'))
         self.assertNotIn('elsewhere', self.briefs('journey', 1)[0])
 
+    def test_wishes_between_ticks_use_the_last_known_limits(self):
+        self.wish('one')
+        self.usage = {name: {'windows': [{'label': 'Gemini · week', 'percent': 100, 'secs': 604800,
+                                          'resets_at': self.now + 3600}]}
+                      for name in self.control.able('journey')}
+        self.control.tick()
+        self.assertIsNone(self.control.usage_read)
+        self.wish('two')
+        self.assertEqual(self.events(), ['Беру в работу: repo · one', 'В очереди: repo · two'])
+
     def test_a_number_is_read_as_models_write_it(self):
         self.assertEqual([number(value) for value in (3, '3', '#3', ' 3 ', 0, None, True, 'repo', '-1', [3])], [3, 3, 3, 3, 0, 0, 0, 0, 0, 0])
 
@@ -175,7 +185,7 @@ class PlaceTest(RoutingCase):
         self.assertEqual(self.names(), [])
         self.control.save_project({'id': self.project, 'settings': {'paused': False}})
         self.turn(2)
-        self.assertEqual((self.state(task)['state'], self.state(task)['stage'], self.state(task)['started']), ('queued', 'journey', None))
+        self.assertEqual((self.state(task)['state'], self.state(task)['stage'], self.state(task)['started']), ('running', 'journey', self.now))
         self.assertEqual(self.control.payload(self.project)['waits'], '')
         self.turn(1)
         self.assertEqual((self.state(task)['state'], self.state(task)['started']), ('running', self.now))

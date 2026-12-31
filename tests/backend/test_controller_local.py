@@ -25,6 +25,28 @@ SMALL = {**PLAN, 'size': 'S', 'ui': False}
 BACK = {'verdict': 'changes', 'summary': 'wrong sums', 'notes': ['Sums lose the cents']}
 
 
+class HeartbeatTest(unittest.TestCase):
+    def test_retry_until_expiry_or_an_explicit_refusal(self):
+        for replies, end in (([503, OSError(), 200], None), ([429], 12), ([503] * 33, 45)):
+            with self.subTest(end=end), patch.object(launcher, 'time') as clock:
+                now = [0]
+                clock.monotonic.side_effect = lambda: now[0]
+                clock.sleep.side_effect = lambda _: now.__setitem__(0, now[0] + 1)
+                relay, process = Mock(), Mock()
+                relay.ask.side_effect = [(200, {'lease': 'a', 'context_length': 4096}, 'key')] + [
+                    (reply, {}, None) if isinstance(reply, int) else reply for reply in replies]
+                lease = launcher.Lease(relay, 'id', 'alias')
+                process.poll.side_effect = lambda: None if now[0] < 46 else 0
+                if end is None:
+                    process.poll.side_effect = lambda: None if now[0] < 16 else 0
+                    launcher.watch(process, lease)
+                    self.assertEqual(lease.expires, 14 + 45)
+                else:
+                    with self.assertRaises(launcher.Failure) as failure:
+                        launcher.watch(process, lease)
+                    self.assertEqual((failure.exception.code, now[0]), (launcher.LOST, end))
+
+
 class LocalCase(ControllerCase):
     def setUp(self):
         super().setUp()
@@ -60,6 +82,81 @@ class LocalCase(ControllerCase):
 
 
 class LocalStageTest(LocalCase):
+    def test_an_older_model_provider_requires_an_update(self):
+        self.lent = [dict(MODEL, leases=False)]
+        task = self.local_task()
+        self.assertIn('обновите DeckAway', self.state(task)['data']['question'])
+        self.assertEqual(self.commands, [])
+
+    def test_model_retry_waits_for_the_repository_writer_without_polling(self):
+        self.control.add_repo({'id': self.place, 'settings': {'base': 'main', 'ship': 'true', 'auto': 'yes'}})
+        self.lent = [dict(MODEL, busy=True)]
+        task = self.local_task()
+        self.assertIn('model_wait', self.state(task)['data'])
+        writer = self.control.add_task(self.project, self.place, 'Other change', now=True)
+        for _ in range(40):
+            self.control.tick()
+            if self.state(writer)['data'].get('writing'):
+                break
+        self.control.models = Mock(return_value=[MODEL])
+        card = next(row for row in self.control.payload(self.project)['tasks'] if row['id'] == task)
+        self.assertEqual(card['behind'], {'id': writer, 'title': 'Other change'})
+        self.assertIsNone(card['wait'])
+        self.control.tick()
+        self.assertNotIn('model_wait', self.state(task)['data'])
+        self.assertEqual(self.state(task)['data']['behind'], writer)
+        self.control.models.assert_not_called()
+        self.turn()
+        self.assertEqual(self.state(task)['state'], 'done')
+        self.assertEqual(len(self.commands), 1)
+
+    def test_writer_finishes_in_the_same_tick_as_a_model_retry(self):
+        self.control.add_repo({'id': self.place, 'settings': {'base': 'main', 'ship': 'true', 'auto': 'yes'}})
+        writer = self.control.add_task(self.project, self.place, 'Earlier change', now=True)
+        self.control.store.update('tasks', writer, state='done')
+        self.lent = [dict(MODEL, busy=True)]
+        task = self.local_task()
+        self.assertIn('model_wait', self.state(task)['data'])
+        self.control.store.update('tasks', writer, state='running', stage='ship', data={'writing': True})
+        self.now += 30
+        self.lent = [MODEL]
+        follow = self.control.follow
+
+        def finish_writer(project, row):
+            if row['id'] == writer:
+                self.control.store.update('tasks', writer, state='done')
+            else:
+                follow(project, row)
+
+        with patch.object(self.control, 'follow', finish_writer):
+            self.control.tick()
+        self.assertEqual(len(self.commands), 1)
+        self.assertNotIn('model_wait', self.state(task)['data'])
+
+    def test_busy_model_waits_without_a_failure_or_cloud_fallback(self):
+        self.outcomes = [launcher.BUSY] * 3 + [{'summary': 'done'}]
+        task = self.local_task()
+        for attempt in range(1, 4):
+            self.assertEqual(len(self.commands), attempt)
+            self.assertEqual(self.state(task)['state'], 'running')
+            self.assertFalse(self.state(task)['data']['writing'])
+            self.assertEqual(self.built(task), [])
+            self.assertFalse(any(row['agent'] == 'local' for row in self.control.comparison(self.project)['rows']))
+            self.now += 30
+            if attempt < 3:
+                self.turn()
+        self.lent = [dict(MODEL, busy=True)]
+        self.turn(2)
+        self.assertEqual(len(self.commands), 3)
+        self.lent.append(MODEL)
+        self.now += 30
+        self.turn()
+        self.assertEqual(self.state(task)['state'], 'done')
+        self.assertEqual(len(self.commands), 4)
+        self.assertEqual(self.reasons(task), [None])
+        rows = self.control.comparison(self.project)['rows']
+        self.assertEqual([row['unfinished'] for row in rows if row['agent'] == 'local'], [0])
+
     def test_only_the_code_is_written_by_the_local_model_and_only_when_the_owner_asked(self):
         task = self.local_task()
         self.assertEqual(self.state(task)['state'], 'done')

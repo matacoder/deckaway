@@ -534,6 +534,7 @@ class DisputeTest(RoutingCase):
                                        ROUNDS_OVER.replace('{0}', '3'))
         self.turn(1)
         self.assertEqual(self.state(task)['stage'], 'place')
+        self.assertTrue(self.state(task)['data'].get('run'))
 
         self.turn(1)
         row = self.state(task)

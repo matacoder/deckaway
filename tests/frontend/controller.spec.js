@@ -1156,7 +1156,7 @@ test('a repository keeps its fixed trees and its own commands',async ({ app, pag
 
 test('a planned task says whose end it waits for, and trouble says it is tried again', async ({ app, page }) => {
   const planned = (id, title, extra) => task(id, title, 'running', { stage: 'build', runs: [run(id, 'architecture', 'ok', 'claude', 'План готов')], ...extra });
-  app.controllers = [several(planned(5, 'Напоминание о брони', { behind: { id: 4, title: 'Галерея снимков задачи' } }), planned(6, 'Фильтр по семье', { pause: 1 }))];
+  app.controllers = [several(planned(5, 'Напоминание о брони', { wait: { reason: 'model' }, behind: { id: 4, title: 'Галерея снимков задачи' } }), planned(6, 'Фильтр по семье', { pause: 1 }))];
   await app.open({ width: 390, height: 844 });
   await page.evaluate(() => openController('1'));
   const card = title => page.locator('.ctl-card', { hasText: title });
