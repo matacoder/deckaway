@@ -228,3 +228,39 @@ test('priority alone does not confirm skipping a prerequisite or retry delay',()
   expect(shown('repo',false,false)).toBe(false);
   expect(ctlMayStart({})).toBe(true);
 });
+
+describe('phase completion follows the current stage',()=>{
+  const plan=[run('journey','ok'),run('architecture','ok'),run('arch_review','changes'),run('architecture','ok',2),run('arch_review','changes',2)];
+  const reviews=['design_review','journey_review'].flatMap(stage=>[1,2,3].map(round=>run(stage,'changes',round)));
+  const phases=task=>Object.fromEntries(ctlPhases({size:'M',ui:true,ships:true,state:'running',runs:plan,...task}).map(p=>[p.phase,p.state]));
+  test('the second review can leave comments and let the task proceed',()=>{
+    expect(phases({stage:'arch_review'}).plan).toBe('running');
+    expect(phases({stage:'mockup'})).toMatchObject({plan:'ok',design:'running'});
+    for(const task of [{stage:'build'},{stage:'build',behind:7},{stage:'checks'}])
+      expect(phases(task)).toMatchObject({plan:'ok',build:'running'});
+    expect(states({state:'done',stage:'commit',runs:plan}).arch_review).toBe('changes');
+  });
+  test('exhausted reviews are complete through commit and release',()=>{
+    const runs=[...plan,...reviews];
+    for(const stage of ['commit','ship'])
+      expect(phases({stage,runs})).toMatchObject({review:'ok',ship:'running'});
+    expect(phases({state:'done',stage:'ship',shipped:true,runs})).toEqual({plan:'ok',design:'ok',build:'ok',review:'ok',ship:'ok'});
+  });
+  test('replanning hides past progress even in the queue or waiting for limits',()=>{
+    const task={stage:'architecture',runs:[...plan,run('mockup','ok'),run('build','ok'),...reviews]};
+    for(const [extra,status] of [[{},'running'],[{state:'queued'},'ahead'],[{state:'asks'},'asks'],[{state:'asks',choice:'limit',limit:{quiet:true}},'limit']])
+      expect(phases({...task,...extra})).toEqual({plan:status,design:'ahead',build:'ahead',review:'ahead',ship:'ahead'});
+  });
+  test('cancellation keeps only earlier phases complete',()=>{
+    for(const [stage,count] of [['architecture',0],['build',2],['ship',4]]){
+      const result=phases({stage,state:'cancelled',runs:[...plan,run(stage,'failed')]});
+      expect(Object.values(result)).toEqual(Array(5).fill('ahead').fill('ok',0,count));
+    }
+  });
+  test('finished work can still await release after a failed attempt',()=>{
+    const task={state:'done',stage:'commit',runs:[...plan,run('commit','ok')]};
+    expect(phases(task)).toMatchObject({plan:'ok',ship:'ahead'});
+    expect(phases({...task,runs:[...task.runs,run('ship','failed')]}).ship).toBe('ahead');
+    expect(phases({...task,ships:false}).ship).toBe('ok');
+  });
+});

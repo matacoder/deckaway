@@ -32,13 +32,18 @@ function ctlSteps(task){
 }
 // Told by the owner to wait for the limits: it asks nothing, and a computer that says no limit has no such tasks.
 function ctlQuiet(task){return task.state==="asks"&&task.choice==="limit"&&Boolean(task.limit?.quiet)}
-// Five phases out of the stages: a phase is over when nothing of it is ahead, and is left out when it has no stages.
+// A review can run out of returns and pass work on with comments. The current stage
+// tells us which phases are over, including when work goes back to an earlier one.
 function ctlPhases(task){
   const steps=ctlSteps(task),ended=task.state==="done"||task.state==="cancelled",current=ended?"":task.stage;
   if(task.prepare)return steps.map(({stage,state})=>({phase:stage,title:CTL_PREPARE[stage],state:stage===current?task.state==="asks"?"asks":"running":state==="ok"||task.state==="done"?"ok":"ahead",any:true}));
-  return Object.entries(CTL_PHASES).map(([phase,[title,stages]])=>{
-    const inside=steps.filter(step=>stages.includes(step.stage)),over=inside.every(step=>["ok","skipped","failed"].includes(step.state));
-    const state=task.state!=="queued"&&stages.includes(current)?ctlQuiet(task)?"limit":task.state==="asks"?"asks":"running":inside.some(step=>step.state!=="ahead")&&over||phase==="ship"&&task.shipped?"ok":"ahead";
+  const phases=Object.entries(CTL_PHASES);
+  const at=phases.findIndex(([, [,stages]])=>stages.includes(task.stage));
+  return phases.map(([phase,[title,stages]],index)=>{
+    const inside=steps.filter(step=>stages.includes(step.stage));
+    let state=index<at?"ok":"ahead";
+    if(task.state==="done")state=phase!=="ship"||task.shipped||!task.ships?"ok":"ahead";
+    else if(index===at&&!ended&&task.state!=="queued")state=ctlQuiet(task)?"limit":task.state==="asks"?"asks":"running";
     return {phase,title,state,any:inside.length>0};
   }).filter(phase=>phase.any);
 }

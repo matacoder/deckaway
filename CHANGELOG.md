@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.12.2
+
+- **Controller** marks planning and review complete when work moves on, even if the last review left comments. A failed rollout stays unchecked until the task ships.
+
 ## 3.12.1
 
 - **Start now** shows which task is holding up the work and lets you start without its changes after confirmation. The queue shows when a slot, a working copy or a repository is unavailable and when a failed start will be retried.
