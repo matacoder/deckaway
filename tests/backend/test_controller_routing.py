@@ -185,6 +185,49 @@ class MoveTest(RoutingCase):
     def away(self, repo):
         return {**OK, 'elsewhere': str(repo), 'elsewhere_why': 'The screen is there'}
 
+    def test_reviews_see_the_selected_repository_and_respect_the_owner(self):
+        self.answers.update(place=[found(self.place)], architecture=[{**PLAN, 'ui': False}])
+        task = self.wish()
+        self.until('arch_review', task)
+        for stage in ('arch_review', 'code_review', 'journey_review'):
+            row = self.state(task)
+            for fixed in (False, True):
+                row['data']['fixed'] = fixed
+                words = self.control.brief(stage, row, self.control.store.one('repos', self.place), {'memory': ''})
+                self.assertIn('repo, in the current folder', words)
+                self.assertEqual('beta' in words, not fixed)
+                self.assertEqual('"elsewhere"' in words, not fixed)
+                self.assertEqual('choice is final' in words, fixed)
+
+    def test_code_review_waits_for_a_button_and_retries_in_place(self):
+        self.review_choice('code_review')
+
+    def test_journey_review_waits_for_a_button_and_retries_in_place(self):
+        self.review_choice('journey_review')
+
+    def test_written_choice_returns_to_planning_with_new_requirements(self):
+        self.answers['place'] = [found(self.place), found(self.place)]
+        self.answers['code_review'] = [self.away(self.beta)]
+        task = self.wish()
+        self.turn()
+        self.press(task, 'answer', text='Stay here and add a filter')
+        self.turn()
+        self.assertEqual(self.state(task)['state'], 'done')
+        self.assertEqual(len(self.briefs('architecture', task)), 2)
+        self.assertIn('add a filter', self.briefs('architecture', task)[-1])
+
+    def review_choice(self, stage):
+        self.answers['place'] = [found(self.place)]
+        self.answers[stage] = [{**self.away(self.beta), 'verdict': 'changes'}, self.away(self.beta)]
+        task = self.wish()
+        self.turn()
+        self.assertEqual(self.shown(task)['choice'], 'place')
+        tree = self.state(task)['data']['tree']
+        self.press(task, 'place', repo=self.place)
+        self.assertEqual(self.state(task)['data']['tree'], tree)
+        self.turn()
+        self.assertEqual((self.state(task)['state'], self.names().count(stage), self.names().count('build')), ('done', 2, 1))
+
     def test_a_wrong_repository_is_left_once_by_itself_and_then_the_owner_decides(self):
         self.answers.update(place=[found(self.place)], journey=[self.away(self.beta), self.away(self.place)])
         self.talk('fix it', {'tasks': [{'title': 'Fix it'}]}, [self.attach('a.png')])

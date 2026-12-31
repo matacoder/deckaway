@@ -500,6 +500,219 @@ class TroubleTest(RolloutCase):
         self.assertEqual(self.state(second)['state'], 'done')
 
 
+class DisputeTest(RoutingCase):
+    def stopped_review(self, stage='code_review', summary='Wrong repository, use beta', question=None):
+        self.answers.update(place=[{'summary': 'here', 'repo': self.place}], architecture=[{**PLAN, 'ui': False}])
+        task = self.wish()
+        self.until(stage, task)
+        row = self.state(task)
+        self.control.store.update('runs', row['data']['run'], state='changes', report={**BAD, 'summary': summary})
+        row['stage'] = 'architecture' if stage == 'arch_review' else 'build'
+        row['data']['answers'] = [{'question': 'Which?', 'answer': 'red'}]
+        self.control.ask(row, question or ROUNDS_OVER.replace('{0}', '3'))
+        self.control.looked_back = False
+        return task
+
+    def stopped_after_plans(self, first, last, question):
+        self.answers['build'] = [None]  # The stopped builder left the tree untouched.
+        self.control.store.update('repos', self.place, name='buenos')
+        self.control.store.update('repos', self.beta, name='padel-director')
+        self.answers.update(place=[{'summary': 'here', 'repo': self.place}], architecture=[{**PLAN, 'ui': False}],
+                            arch_review=[{**BAD, 'notes': [first]}, {**BAD, 'summary': last}])
+        task = self.wish()
+        self.until('build', task)
+        self.assertEqual(len(self.briefs('arch_review', task)), 2)
+        row = self.state(task)
+        self.control.store.update('runs', row['data']['run'], state='ok', report={'summary': 'Нет изменений'})
+        self.control.ask(row, question)
+        self.control.looked_back = False
+        return task
+
+    def test_plan_returns_can_block_the_builder(self):
+        task = self.stopped_after_plans('Доработайте план для padel-director.',
+                                       'Неверный репозиторий, переделайте план для padel-director.',
+                                       ROUNDS_OVER.replace('{0}', '3'))
+        self.turn(1)
+        self.assertEqual(self.state(task)['stage'], 'place')
+
+        self.turn(1)
+        row = self.state(task)
+        self.assertEqual((row['repo'], row['stage']), (self.place, 'architecture'))
+        self.assertEqual(row['data']['notes'], BAD['notes'])
+
+    def test_review_locating_existing_work_in_another_repository(self):
+        task = self.stopped_after_plans('Уточните план.',
+                                       'В buenos находятся сайт и приём заявок. В padel-director уже есть расчёт предложений…',
+                                       ROUNDS_OVER.replace('{0}', '3'))
+        self.turn(1)
+        self.assertEqual(self.state(task)['stage'], 'place')
+        self.turn(1)
+        row = self.state(task)
+        self.assertEqual((row['repo'], row['stage']), (self.place, 'architecture'))
+
+    def test_reverse_word_order(self):
+        task = self.stopped_after_plans('Уточните план.', 'В buenos сайт. Расчёт уже есть в padel-director.',
+                                       ROUNDS_OVER.replace('{0}', '3'))
+        self.turn(1)
+        self.assertEqual(self.state(task)['stage'], 'place')
+
+    def test_missing_tree_restarts_here_without_reporting_a_move(self):
+        task = self.stopped_review(summary='Это не здесь, а в beta.')
+        self.turn(1)
+        self.assertEqual(self.state(task)['stage'], 'place')
+        shutil.rmtree(self.state(task)['data']['tree'])
+        self.turn(1)
+        row = self.state(task)
+        self.assertEqual((row['repo'], row['stage']), (self.place, 'journey'))
+        self.assertNotIn('Перенёс в', self.events())
+        self.assertFalse(row['data'].get('moved'))
+
+    def test_explicit_destination(self):
+        task = self.stopped_review(summary='Это должно делаться в beta.')
+        self.turn(1)
+        self.assertEqual(self.state(task)['stage'], 'place')
+
+    def test_compatibility_is_not_a_dispute(self):
+        task = self.stopped_after_plans('Уточните план.', 'Проверьте, что buenos работает с padel-director.',
+                                       ROUNDS_OVER.replace('{0}', '3'))
+        self.turn(1)
+        self.assertNotIn('rechecked', self.state(task)['data'])
+
+    def test_empty_build_ignores_superseded_plan_return(self):
+        task = self.stopped_after_plans('Доработайте план для padel-director.', 'Уточните план.',
+                                       'Агент не смог ничего изменить. Что делать дальше?\nНет изменений')
+        self.turn(2)
+        self.assertEqual(self.state(task)['state'], 'asks')
+
+    def test_empty_build_with_only_builder_explanation(self):
+        task = self.stopped_after_plans('Уточните план.', 'Нет расчёта.',
+                                       'Агент не смог ничего изменить. Что делать дальше?\nРасчёт нужно реализовать в padel-director.')
+        self.turn(1)
+        self.assertEqual(self.state(task)['stage'], 'place')
+
+    def test_empty_build_without_other_repository_waits(self):
+        task = self.stopped_after_plans('Уточните план.', 'Нет расчёта.',
+                                       'Агент не смог ничего изменить. Что делать дальше?\nНет доступа к buenos.')
+        self.turn(1)
+        self.assertEqual(self.state(task)['state'], 'asks')
+
+    def test_incidental_reference_does_not_remove_a_stuck_question(self):
+        task = self.stopped_review(summary='Пример уже есть в beta, проверьте совместимость', question='What should change?')
+        data = self.state(task)['data']
+        self.control.store.update('tasks', task, data={**data, 'stuck': True})
+        self.turn(1)
+        self.assertEqual(self.state(task)['state'], 'asks')
+
+    def test_stuck_buttons_clear_only_for_a_repository_dispute(self):
+        task = self.stopped_review()
+        row = self.state(task)
+        row['data'].update(stuck=True, sent={'code_review': 4})
+        self.control.unsettled(row, BAD)
+        self.assertEqual(self.state(task)['data']['choice'], 'stuck')
+        self.turn(1)
+        row = self.state(task)
+        self.assertEqual((row['stage'], row['state']), ('place', 'running'))
+        self.assertTrue(row['data']['rechecked'])
+        self.assertFalse(row['data'].get('choice'))
+        self.assertFalse(row['data'].get('stuck'))
+
+    def test_unrelated_fault_keeps_both_buttons(self):
+        task = self.stopped_review(summary='Check compatibility with beta')
+        row = self.state(task)
+        row['data'].update(stuck=True, sent={'code_review': 4})
+        self.control.unsettled(row, BAD)
+        before = self.state(task)
+        self.control.answered_by_itself()
+        self.assertEqual(self.state(task), before)
+
+    def test_only_the_latest_return_counts(self):
+        task = self.stopped_review()
+        for stage in ('checks', 'show', 'commit', 'ship', 'code_review'):
+            with self.subTest(stage=stage):
+                run = self.control.store.add('runs', task=task, stage=stage, round=2, agent='', model='', started=1,
+                                             state='failed' if stage == 'ship' else 'changes', report=BAD)
+                self.control.answered_by_itself()
+                row = self.state(task)
+                self.assertEqual(row['stage'], 'build')
+                self.assertNotIn('rechecked', row['data'])
+                self.control.store.update('runs', run, state='ok')
+                self.control.ask(row, ROUNDS_OVER.replace('{0}', '3'))
+
+    def test_same_choice_reruns_checks_with_the_code_and_answers(self):
+        task = self.stopped_review()
+        old = self.state(task)['data']
+        self.turn(2)
+        row = self.state(task)
+        self.assertEqual((row['stage'], row['data']['tree'], row['data']['answers']), ('checks', old['tree'], old['answers']))
+        self.assertEqual((Path(old['tree']) / 'a.txt').read_text(), 'round 1\n')
+        self.assertIn('Wrong repository, use beta', self.briefs('place', task)[-1])
+        self.assertIn(BAD['notes'][0], self.briefs('place', task)[-1])
+        self.assertIn('Продолжаю сам: Fix it', self.events())
+        self.control.ask({**row, 'stage': 'build'}, ROUNDS_OVER.replace('{0}', '3'))
+        self.control.looked_back = False
+        self.turn(2)
+        self.assertEqual(self.state(task)['state'], 'asks')
+
+    def test_changed_choice_parks_the_code_even_across_a_stop(self):
+        task = self.stopped_review('journey_review')
+        self.answers['place'] = [{'summary': 'there', 'repo': self.beta}]
+        self.turn(1)
+        with patch.object(self.control, 'reroute', side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.control.tick()
+        self.assertEqual(self.state(task)['data']['leaving'], self.beta)
+        self.turn()
+        self.assertEqual((self.state(task)['repo'], self.state(task)['state']), (self.beta, 'done'))
+        self.assertEqual(self.git('show', f'refs/deckaway/parked/{task}:a.txt'), 'round 1\n')
+
+    def test_fixed_choice_limits_and_closed_tasks_are_left_alone(self):
+        task = self.stopped_review()
+        old = self.state(task)['data']
+        for state, extra in [('done', {}), ('cancelled', {}), ('asks', {'fixed': True}), ('asks', {'choice': 'limit'}), ('asks', {'choice': 'place'}),
+                             ('asks', {'choice': 'local'}), ('asks', {'choice': 'merge'})]:
+            self.control.store.update('tasks', task, state=state, data={**old, **extra})
+            before = self.state(task)
+            self.control.answered_by_itself()
+            self.assertEqual(self.state(task), before)
+
+    def test_owner_answer_before_start_wins(self):
+        task = self.stopped_review()
+        self.control.resolve(self.state(task), 'Use the current repository', [])
+        self.turn(1)
+        self.assertEqual(self.state(task)['stage'], 'build')
+        self.assertNotIn('rechecked', self.state(task)['data'])
+
+    def test_addition_during_search_requires_a_new_plan(self):
+        task = self.stopped_review()
+        self.turn(1)
+        self.control.add(self.state(task), 'Also add a title')
+        self.turn(5)
+        self.assertIn('Also add a title', self.briefs('architecture', task)[-1])
+        self.assertTrue(self.state(task)['data'].get('aside'))
+
+    def test_pool_move_survives_a_stop(self):
+        tree = self.repo / '.trees/w1'
+        (self.repo / '.git/info/exclude').write_text('.trees\n')
+        self.git('worktree', 'add', '-q', '-b', 'w1', str(tree))
+        self.control.add_repo({'id': self.place, 'settings': {'trees': ['.trees/w1'], 'base': 'main'}})
+        self.test_changed_choice_parks_the_code_even_across_a_stop()
+        self.assertEqual(self.git('status', '--porcelain', at=tree), '')
+
+    def test_plan_and_question_agree(self):
+        task = self.stopped_review('arch_review', 'Доработайте план для beta.', 'Перенести задачу в beta?')
+        self.turn(1)
+        self.assertEqual(self.state(task)['stage'], 'place')
+
+    def test_dependency_is_not_a_dispute(self):
+        task = self.stopped_review('arch_review', 'Check compatibility with beta', 'Which repository owns beta?')
+        self.turn(2)
+        self.assertEqual(self.state(task)['state'], 'asks')
+
+    def test_product_question_stays_open(self):
+        task = self.stopped_review('arch_review', question='What color in beta?')
+        self.turn(2)
+        self.assertEqual(self.state(task)['state'], 'asks')
+
+
 class EarlierQuestionsTest(RolloutCase):
     def asked(self, question):
         task = self.wish()

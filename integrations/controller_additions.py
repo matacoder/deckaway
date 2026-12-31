@@ -193,7 +193,9 @@ class Additions:
             self.stopped(run)
             self.store.update('runs', run, report={'summary': self.tr(data['fresh'])})
             data['run'] = None
-        if stage == 'place':  # No tree and no plan yet: only looked for again.
+        if stage == 'place':  # Restart the search. A recovered task may still hold its earlier work.
+            if data.get('resume_stage'):
+                data['replan_after_place'] = data['fresh']
             data.pop('fresh')
             return self.store.update('tasks', task['id'], data=data)
         self.put_aside(task)

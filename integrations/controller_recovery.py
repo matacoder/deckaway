@@ -9,6 +9,9 @@ design and the journey reviews are asked for the last polish only so many times:
 A code review knows what was sent back before it (`told`) and tells apart what must be fixed and what can stay (`later`).
 Trouble: an error of the program's own work (network, git) is tried again after a pause before the owner hears of it.
 """
+import re
+import subprocess
+
 from . import controller_briefs as briefs, controller_places as places
 from .controller_limits import everywhere
 from .controller_rules import following, notes_of
@@ -21,6 +24,16 @@ PAUSES = (60, 300)  # Seconds before the program's own failed work is tried agai
 FAULT = 'Код исправляли {0} раза, но серьёзная ошибка осталась. Исправлять дальше или принять как есть?'
 NOT_PASSED = 'Исправляли {0} раза, но проверка всё ещё не проходит. Попробовать иначе? Можно подсказать словами.'
 EMPTY, ROUNDS_OVER = 'Агент ничего не изменил. Попробовать ещё раз?', 'Переделывали {0} раза, замечания остались. Продолжить?'
+
+
+NO_CHANGE = 'Агент не смог ничего изменить. Что делать дальше?'
+DISPUTE = (r'(?:неверн\w+|неправильн\w+|не тот|не в том|другом) репозитор\w*|wrong repo(?:sitory)?|'
+           r'должн[оаы] делаться в|это не здесь,? а в|'
+           r'(?:задач\w+|работ\w+) (?:относится к|должна быть в|нужно делать в)|'
+           r'(?:доработайте|перенесите|переделайте) (?:план|задачу|работу) (?:для|в)|'
+           r'(?:task|work) belongs in|move (?:the )?(?:task|work) to|(?:нужно|надо) (?:делать|реализовать) в')
+PLACE_QUESTION = (r'в каком репозитор|какой репозитор|перенести (?:задачу|работу|в)|сменить репозитор|'
+                  r'which repo|move the task|switch repos|wrong repo|не тот репозитор')
 
 
 class Recovery:
@@ -135,7 +148,7 @@ class Recovery:
         why = '\n'.join([str(report.get('summary') or ''), *(str(one) for one in report.get('left') or [] if isinstance(report.get('left'), list))]).strip()[:1500]
         if data.get('emptied'):
             data['replan'] = True
-            return self.ask(task, f"{self.tr('Агент не смог ничего изменить. Что делать дальше?')}\n{why}".strip())
+            return self.ask(task, f"{self.tr(NO_CHANGE)}\n{why}".strip())
         data.update(emptied=True, notes=[briefs.EMPTY_NOTE + why], plans=1, refitted='')
         return self.enter(project, task, 'architecture')
 
@@ -160,15 +173,88 @@ class Recovery:
         return True
 
     # Questions an earlier version left open.
+    def disputed(self, task, question, rounds, unchanged):
+        """A plan review can send work on to the builder even after two objections."""
+        plan = task['stage'] == 'architecture'
+        if not plan and not unchanged and not task['data'].get('stuck') and question not in rounds:
+            return False
+        # Filter by stage only after finding the last return. A red rollout is recorded as failed.
+        rows = self.store.rows("""SELECT id, stage, report FROM runs WHERE task=? AND
+            (state='changes' OR (stage='ship' AND state='failed')) ORDER BY id DESC LIMIT 1""", task['id'])
+        if not rows or rows[0]['stage'] not in ('arch_review', 'code_review', 'journey_review'):
+            return False
+        last = rows[0]
+        if task['data'].get('choice') == 'stuck' and last['stage'] != 'code_review':
+            return False
+        if plan and last['stage'] != 'arch_review':
+            return False
+        report = last['report']
+        lines = [str(report.get('summary') or ''), *notes_of(report)]
+        review = '\n'.join(lines)
+        if unchanged:
+            builds = self.store.rows("""SELECT report FROM runs WHERE task=? AND id>? AND stage='build'
+                AND state='ok' ORDER BY id DESC LIMIT 1""", task['id'], last['id'])
+            if builds:
+                lines.extend(str(builds[0]['report'].get(key) or '') for key in ('summary', 'left', 'elsewhere_why'))
+            lines.append(question.partition('\n')[2])
+
+        def named(name):
+            return r'(?<![\w./\\-])' + re.escape(name) + r'(?![\w/\\-]|\.\w)'
+
+        current = named(self.store.one('repos', task['repo'])['name'])
+        for repo in self.neighbours(task):
+            if repo['id'] == task['repo']:
+                continue
+            name = named(repo['name'])
+            if plan and not (re.search(name, question, re.I) and re.search(PLACE_QUESTION, question, re.I)):
+                continue
+            # The two locations can be described in separate sentences of the same review.
+            there = r'\bв\s+[`«"]?' + name
+            existing = there + r'[`»"]?\s+уже есть\b|\bуже есть\s+' + there
+            if re.search(current, review, re.I) and re.search(existing, review, re.I):
+                return report, review
+            pattern = r'(?:' + DISPUTE + r')[^.!?\n]{0,100}' + name
+            for line in lines:
+                if re.search(pattern, line, re.I):
+                    return report, line
+        return False
+
     def answered_by_itself(self):
-        """Once after a start: "nothing was changed", "three rounds" and the notes of a code review are decided by the program now."""
-        for task in self.store.rows("SELECT * FROM tasks WHERE state='asks' AND stage='build' ORDER BY id"):
-            data, question = task['data'], task['data'].get('question')
-            if data.get('choice') or not (question in self.once_asked() or self.over_notes(data)):
+        """At startup, recheck disputed placements once, keeping the tree reserved until the decision."""
+        empty, no_change = everywhere(EMPTY), everywhere(NO_CHANGE)
+        rounds = {words.replace('{0}', '3') for words in everywhere(ROUNDS_OVER)}
+        for task in self.store.rows("SELECT * FROM tasks WHERE state='asks' AND stage IN ('build','architecture') ORDER BY id"):
+            data, question = task['data'], task['data'].get('question') or ''
+            if data.get('choice') and not (data['choice'] == 'stuck' and task['stage'] == 'build' and data.get('stuck')):
+                continue
+            if data.get('fixed') or data.get('rechecked') or data.get('leaving'):
+                continue
+            unchanged = task['stage'] == 'build' and (question in empty or question.partition('\n')[0] in no_change)
+            if dispute := self.disputed(task, question, rounds, unchanged):
+                review, reason = dispute
+                data['placement_reason'] = list(dict.fromkeys([reason, str(review.get('summary') or ''), *notes_of(review)]))
+                resume = 'architecture'
+                if not unchanged and task['stage'] == 'build' and self.can_resume(task) and data.get('base'):
+                    try:
+                        tree = data['tree']
+                        if (places.git(tree, 'diff', '--name-only', data['base'], '--') or
+                                places.git(tree, 'ls-files', '--others', '--exclude-standard')):
+                            resume = 'checks'
+                    except (ValueError, OSError, subprocess.SubprocessError):
+                        continue  # Leave the question open if the tree cannot be inspected.
+                data.pop('replan', None)
+                data.update(rechecked=True, resume_stage=resume, choice='', question='', run=None, tried=[], fails=0, sent={})
+                data.pop('stuck', None)
+                if resume == 'architecture':
+                    data['notes'] = notes_of(review)
+                if self.store.move(task['id'], ('asks',), 'running', stage='place', data=data):
+                    self.store.say(task['project'], 'event', self.tr('Продолжаю сам: {0}').replace('{0}', task['title']), task['id'])
+                continue
+            if data.get('choice') or task['stage'] != 'build' or not (question in empty | rounds or self.over_notes(data)):
                 continue
             data = {**data, 'question': '', 'stuck': False, 'run': None, 'tried': [], 'fails': 0, 'sent': {}}
             data.update(round=data.get('round', 1) + 1, redo=True)
-            if question in everywhere(EMPTY):
+            if question in empty:
                 why = str(data.get('reports', {}).get('build', {}).get('summary') or '')
                 data.update(emptied=True, plans=1, notes=[briefs.EMPTY_NOTE + why])
                 task['stage'] = 'architecture'
@@ -180,6 +266,3 @@ class Recovery:
         """3.11 to 3.13 stopped at the fifth code review, also for a trifle."""
         asked = tuple(words.replace('{0}', str(RETURNS['code_review'])) for words in everywhere(NOT_PASSED))
         return data.get('sent', {}).get('code_review', 0) > RETURNS['code_review'] and str(data.get('question')).startswith(asked)
-
-    def once_asked(self):
-        return everywhere(EMPTY) | {words.replace('{0}', '3') for words in everywhere(ROUNDS_OVER)}

@@ -14,7 +14,7 @@ from .controller_files import asked, folders, kept, numbered
 from .controller_rules import OPEN, branch, takes
 
 # What belongs to the work done in one repository: a task sent to another begins without it.
-LEFT_BEHIND = ('tree', 'base', 'stand', 'run', 'reports', 'author', 'size', 'ui', 'pages', 'shots', 'notes', 'round', 'plans', 'again', 'redo', 'reviewed',
+LEFT_BEHIND = ('leaving', 'placement_reason', 'resume_stage', 'replan_after_place', 'checked', 'tree', 'base', 'stand', 'run', 'reports', 'author', 'size', 'ui', 'pages', 'shots', 'notes', 'round', 'plans', 'again', 'redo', 'reviewed',
                'size_of_change', 'card', 'refits', 'tried', 'fails', 'spent', 'limit', 'question', 'choice', 'candidates', 'like', 'worded',
                'fresh', 'aside', 'kept_notes', 'earlier_plan', 'removed',
                'sent', 'left', 'refitted', 'fitting', 'resolving', 'emptied', 'replan', 'stuck', 'writing', 'behind', 'newer', 'stumbles', 'until')
@@ -76,6 +76,12 @@ class Routing:
         data, repos = task['data'], {repo['id']: repo for repo in self.repos_of(project['id'])}
         chosen = repos.get(number(report.get('repo')))
         if chosen and not chosen['deck']:
+            if data.get('resume_stage'):
+                if data.pop('worded', False):
+                    data['fixed'] = True
+                if chosen['id'] == task['repo'] and self.can_resume(task):
+                    return self.resume_here(task, data)
+                return self.move_to(task, chosen, report['summary'])
             return self.settle(task, chosen, bool(data.get('worded')))
         fits = report.get('fits') if isinstance(report.get('fits'), list) else []
         data['candidates'] = [one for one in dict.fromkeys(map(number, fits)) if one in repos and not repos[one]['deck']]
@@ -108,6 +114,32 @@ class Routing:
         repos = [] if task['data'].get('fixed') else self.repos_of(task['project'])
         return repos if len(repos) > 1 else []
 
+    def can_resume(self, task):
+        data = task['data']
+        return not data.get('leaving') and data.get('tree') and Path(data['tree']).is_dir()
+
+    def resume_here(self, task, data):
+        stage = data.pop('resume_stage', task['stage'])
+        data.pop('placement_reason', None)
+        if data.get('replan_after_place'):
+            data['fresh'] = data.pop('replan_after_place')
+        data.update(question='', choice='', candidates=[], tried=[], fails=0, run=None)
+        self.store.move(task['id'], (task['state'],), 'running', stage=stage, data=data)
+
+    def move_to(self, task, goal, why):
+        data = task['data']
+        data.update(leaving=goal['id'], run=None)
+        self.store.update('tasks', task['id'], data=data)
+        self.finish_move(task, why)
+
+    def finish_move(self, task, why=''):
+        goal = self.store.one('repos', task['data']['leaving'])
+        self.release(task)
+        if goal['id'] == task['repo']:
+            return self.settle(task, goal)
+        if self.reroute(task, {**task['data'], 'moved': True}, goal['id'], 'journey'):
+            self.tell(task, self.tr('Перенёс в {0}: {1}').replace('{0}', goal['name']).replace('{1}', why or task['title']), can_stop=True)
+
     def misplaced(self, task, report):
         """Moves the task by itself once; a second time, or where it cannot go, the owner decides. -> whether it was so."""
         data, repos = task['data'], {repo['id']: repo for repo in self.neighbours(task)}
@@ -116,11 +148,9 @@ class Routing:
         if not repos or not goal and said != 'none' or goal and goal['id'] == task['repo']:
             return False
         why = str(report.get('elsewhere_why') or report['summary']).strip()[:500]
-        written = data.get('size_of_change') or data.get('aside')  # Code there is, in the tree or put aside, never moves by itself.
+        written = task['stage'] in ('code_review', 'journey_review') or data.get('size_of_change') or data.get('aside')  # Code there is, in the tree or put aside, never moves by itself.
         if goal and not goal['deck'] and not data.get('moved') and not written:
-            self.release(task)
-            if self.reroute(task, {**data, 'moved': True}, goal['id'], 'journey'):
-                self.tell(task, self.tr('Перенёс в {0}: {1}').replace('{0}', goal['name']).replace('{1}', why), can_stop=True)
+            self.move_to(task, goal, why)
             return True
         data['candidates'] = [goal['id']] if goal and not goal['deck'] else []
         doubt = self.tr('Похоже, эта задача не для репозитория {0}. Куда её направить?').replace('{0}', repos[task['repo']]['name'])
@@ -147,11 +177,15 @@ class Routing:
         repo = next((repo for repo in self.repos_of(task['project']) if repo['id'] == identity and not repo['deck']), None)
         if repo is None:
             raise ValueError('Выберите репозиторий этого проекта на этом компьютере')
-        old, stays = task['data'], task['stage'] != 'place' and repo['id'] == task['repo'] and task['data'].get('tree')
+        old = task['data']
+        stays = (task['stage'] != 'place' or old.get('resume_stage')) and repo['id'] == task['repo'] and self.can_resume(task)
         data = {**old, 'answers': [*old.get('answers', []), {'question': old.get('question', ''), 'answer': repo['name']}], 'fixed': True}
         if stays:  # It is already at work there: the same step again, without a way elsewhere.
-            self.store.move(task['id'], ('asks',), 'running', data={**data, 'question': '', 'choice': '', 'candidates': [], 'tried': [], 'fails': 0, 'run': None})
+            self.resume_here(task, data)
         else:
+            if old.get('tree'):
+                old['leaving'] = repo['id']
+                self.store.update('tasks', task['id'], data=old)
             self.release(task)
             self.settle({**task, 'data': data}, repo)
         self.store.say(task['project'], 'owner', repo['name'], task['id'])
@@ -160,6 +194,10 @@ class Routing:
         """Words instead of a button: the place is looked for again with them, and what is found then is not doubted."""
         if task['data'].get('choice') == 'merge':
             return self.apart(task, data)
+        if data.get('tree') and not data.get('leaving'):
+            data.setdefault('resume_stage', task['stage'])
+            data['replan_after_place'] = 'Пришло дополнение'
+            return self.store.move(task['id'], ('asks',), 'running', stage='place', data={**data, 'worded': True})
         self.release(task)
         return self.reroute(task, data, task['repo'], 'place', worded=True)
 

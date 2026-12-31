@@ -185,10 +185,11 @@ Which repository (3.9.0, `controller_routing.py`):
   the program checks the number it answers. No clear answer is a question with buttons, never the first repository.
 - `place` takes no tree and does not count for the pace. Until it ends, the task's `repo` in the database is a stand-in
   and is shown nowhere.
-- `journey` and `architecture` may say that the work belongs elsewhere. The program moves a task once by itself; then the
-  owner decides, and what they chose is not doubted again. After code is written nothing moves.
+- The journey, architecture, build and plan, code and journey review stages may say that the work belongs elsewhere. The program moves a task once by itself; then the
+  owner decides, and what they chose is not doubted again. Once code exists, only startup recovery can move it automatically, saving it under `refs/deckaway/parked/<task>` first.
 - An addition that comes while the place is looked for starts the search again; code put aside for a new plan counts as
   written, and goes to `parked` with the rest when the owner sends the task elsewhere.
+- On startup, a task stuck after repeated returns or an empty build gets one new search if the last return came from a plan, code or journey review and points to a different repository in the project. This includes the retry and accept buttons after four code review returns. Other button questions stay open. For an empty build the builder’s explanation counts too. A planning question and its review must explicitly dispute the same placement. The task keeps its files and answers. The search receives the objection. A statement that the functionality already exists in another repository counts only when the review also names the current repository. Simply naming both is insufficient. A button can resume the same review. A written answer may add requirements, so it triggers fresh planning. The same choice resumes checks for an existing change or returns an empty tree to planning with the latest review notes. A different choice saves the old code under `refs/deckaway/parked/<task>` before releasing the tree. An interrupted move resumes on the next pass.
 - One open task or a new one is asked on a card with two buttons (`choice: 'merge'`); between two open tasks the
   conversation still asks in words. A wrong guess about an addition costs one tap: a part can be made a task of its own.
   A finished task keeps its code, and only remembers that this part has left (`split`).

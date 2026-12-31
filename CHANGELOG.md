@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.14.1
+
+- **Controller** gives plan, code and journey reviewers the selected repository and respects the owner’s choice. On startup it rechecks tasks blocked by explicit repository disputes once, preserving unfinished work.
+
 ## 3.13.1
 
 - **The oldest waiting task writes its code next.** The turn of a repository used to go to the task after the one that had just ended, so an earlier task could wait all day behind newer ones.

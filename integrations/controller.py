@@ -33,7 +33,6 @@ from .controller_watch import Watch
 EVERY, PLAN_ROUNDS = 3, 2
 REVIEWS = ('code_review', 'design_review', 'journey_review')
 SEEING = ('samples', 'mockup', 'build', 'design_review', 'journey_review')  # Stages that are given the pictures.
-PLACED = ('journey', 'architecture', 'arch_review', 'build')  # Stages that may say the task belongs to another repository.
 COMMANDS = ('card', 'before', 'checks', 'show', 'commit', 'ship')
 RED = 65  # EX_DATAERR from the ship command: the work does not pass its checks on the newest main branch.
 OWNER = 78  # EX_CONFIG from a project's own command: the computer is at fault, not the work; the owner decides.
@@ -160,11 +159,13 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
         return briefs.brief(stage, task, repo, settings['memory'], self.language, reports, earlier=earlier, work=work,
                             notes=data.get('notes', ()) if stage in ('architecture', 'samples', 'build') else (), told=self.told(task) if stage == 'code_review' else (0, ()), diff=diff,
                             shots=data.get('shots', {}) if stage in SEEING else {}, answers=data.get('answers', ()), card=data.get('card', ''), files=self.paths(data),
-                            repos=self.neighbours(task) if stage in PLACED else (), checks=self.checks(self.store.one('projects', task['project']), repo))
+                            repos=self.neighbours(task) if stage in briefs.PLACED else (), checks=self.checks(self.store.one('projects', task['project']), repo))
 
     def follow(self, project, task):
         if task['data'].get('until', 0) > self.clock():  # The program's own trouble is tried again after a pause.
             return None
+        if task['data'].get('leaving'):
+            return self.finish_move(task)
         if task['data'].get('fresh'):  # Something was added since the last look, or while the task waited for an answer.
             return self.revise(task)
         run = task['data'].get('run')
@@ -284,7 +285,7 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
             return self.placed(project, task, report)
         if stage == 'build' and str(report.get('elsewhere') or '').strip():
             data['size_of_change'] = places.change(data['tree'], data['base'])[1]
-        if stage in PLACED and self.misplaced(task, report):
+        if stage in briefs.PLACED and self.misplaced(task, report):
             return None
         if stage == 'architecture':
             data.update(size=report.get('size') if report.get('size') in ('S', 'M', 'L') else 'M', ui=report.get('ui') is True, notes=[], pages=pages_of(report))

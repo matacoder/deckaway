@@ -84,8 +84,9 @@ PLACE = ('You decide in which repository of a project a task is done. Nothing is
          'When several fit equally or none does, answer 0 and ask the owner. Only read files: commands are refused here.')
 PLACE_FORM = ('{"summary": "one sentence: what you found and where", "repo": the number of the repository or 0, "fits": [numbers of those that may fit, the likeliest first], '
               '"question": "" or, with 0, what the owner has to decide, naming what you found; they choose with buttons that carry the names of the repositories"}')
+PLACED = ('journey', 'architecture', 'arch_review', 'build', 'code_review', 'journey_review')  # Stages that may say the task belongs to another repository.
 ELSEWHERE = ('## Is it the right repository?\nThe project has several, listed below by number; the task was given to this one. If what it is about is not here but in another one, or in none of them, '
-             'say so in "elsewhere" and the program moves the task; never ask the owner about it in words. If it belongs here, leave "elsewhere" empty.\n')
+             'say so in "elsewhere" only. Never return work for changes or put review notes about the repository choice. Never ask the owner about it in words. If it belongs here, leave "elsewhere" empty.\n')
 ELSEWHERE_FORM = ', "elsewhere": "" or the number of the other repository or "none", "elsewhere_why": "one sentence for the owner: where it is, when elsewhere is not empty"}'
 
 
@@ -110,6 +111,9 @@ def answer_in(language, form):
 def place(task, repos, memory, language, files=()):
     data, here = task['data'], [repo for repo in repos if not repo['deck']]
     parts = [PLACE, f"## Task\n{task['title']}\n\n{task['body']}"]
+    if data.get('placement_reason'):
+        parts.append('## Why the previous placement was disputed (verify against the folders)\n' +
+                     '\n'.join(data['placement_reason']))
     if data.get('said'):
         parts.append('## In the owner\'s own words\n' + '\n'.join(f'- {text}' for text in data['said']))
     parts += changes(data)
@@ -156,7 +160,9 @@ def brief(stage, task, repo, memory, language, reports, notes=(), diff='', shots
     if stage not in ('build', 'mockup', 'samples'):
         asked += ' Only read files: commands are refused here, and the project\'s checks are run by a program.'
     parts = [asked, f"## Task\n{task['title']}\n\n{task['body']}", *changes(task['data']), f"## Repository\n{repo['name']}, in the current folder. {repo['note']}".strip()]
-    if repos:
+    if task['data'].get('fixed') and stage in PLACED:
+        parts.append('The owner chose this repository. The choice is final. Do not propose another repository or reject work over this choice.')
+    elif repos:
         parts.append(ELSEWHERE + places(repos))
         form = form[:-1] + ELSEWHERE_FORM
     if card:
