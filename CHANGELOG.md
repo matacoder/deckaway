@@ -2,9 +2,9 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
-## Unreleased
+## 3.19.0
 
-- Run the controller on native Windows with Windows agent sign-ins, Git for Windows repository commands, and background runs that survive panel restarts.
+- **Controllers work in Windows itself.** Agents run with the sign-ins you made in Windows, without WSL, and go on while the panel restarts. Repository commands need [Git for Windows](https://git-scm.com).
 
 ## 3.18.1
 
