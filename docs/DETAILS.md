@@ -163,8 +163,9 @@ now if the limit were spent evenly until the reset.
   shell can reclaim the foreground terminal, and SIGCONT does not restore it.
   Wait for the agent to be idle before a backend restart; verify foreground terminal
   ownership as well as process liveness afterward.
-- Releasing (maintainers): add a `## X.Y.Z` section to [CHANGELOG.md](../CHANGELOG.md), then
-  `./release.sh X.Y.Z` — bumps `panel/VERSION`, tags, pushes and creates the GitHub release.
+- Releasing (maintainers): push a new `panel/VERSION` with its `## X.Y.Z` section in [CHANGELOG.md](../CHANGELOG.md)
+  to `main`; once every check is green, the `release` job of `tests.yml` tags it and publishes the release.
+  By hand: `./release.sh X.Y.Z` — bumps `panel/VERSION`, tags, pushes and creates the GitHub release.
 
 ## Development
 

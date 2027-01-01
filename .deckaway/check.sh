@@ -22,11 +22,13 @@ parts=()
 for part in 1 2 3; do
     ${guard[@]+"${guard[@]}"} python3 scripts/test-unit.py "$part/3" > "$units/$part" 2>&1 & parts+=($!)
 done
+# The real HTTP server: GitHub runs this too, and a release waits for it.
+${guard[@]+"${guard[@]}"} python3 -m unittest discover -s tests/backend -p test_http.py > "$units/4" 2>&1 & parts+=($!)
 failed=0
 # A busy computer is slow, not wrong: twenty seconds a test instead of five.
 npx jest --silent --maxWorkers=50% --testTimeout=20000 2>&1 | tail -200 || failed=1
 echo "Page tests are over, waiting for Python"
-for part in 1 2 3; do
+for part in 1 2 3 4; do
     wait "${parts[part-1]}" || { failed=1; grep -E -A25 '^(ERROR|FAIL):' "$units/$part" | tail -200 || true; }
     grep -E "^(Ran |OK|FAILED)" "$units/$part"
 done

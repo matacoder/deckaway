@@ -110,7 +110,7 @@ Self-hosted panel (Python stdlib + static JS) for tmux sessions running Claude C
 Python unit + Jest/jsdom; CI also runs `ruff check .`, ShellCheck and the Playwright specs. `tests/backend/test_code_rules.py` checks the subprocess and import rules on the source. Temp dirs for settings/secrets; mock commands and network; new behavior needs tests.
 
 ## Release
-`panel/VERSION` is the source of truth (semver). Behavior change -> `CHANGELOG.md`; breaking installer/config/API -> MAJOR or `BREAKING`. Never commit `sessions.json`, `env`, `secret/`, `node_modules/`, `test-results/`, `playwright-report/`, `__pycache__/`.
+`panel/VERSION` is the source of truth (semver). Behavior change -> a new version and its section in `CHANGELOG.md` (`scripts/release.py settle`, run by `.deckaway/ship.sh`, gives a version to what was left under "Unreleased"). Once every check of a push to `main` is green, the job `release` of `tests.yml` publishes that version with the sections since the latest release; other computers update only from there, so nothing private goes into the changelog. Breaking installer/config/API -> MAJOR or `BREAKING`. Never commit `sessions.json`, `env`, `secret/`, `node_modules/`, `test-results/`, `playwright-report/`, `__pycache__/`.
 
 ## Style
 Reply in the user's language. Neutral UI copy. Errors state what failed, where, how to fix. Stay in scope. Unsure: `docs/DETAILS.md`, `docs/REVIEW-FIXES.md`, `docs/integrations.md`, `docs/localization.md`, `tests/backend/`, then ask.

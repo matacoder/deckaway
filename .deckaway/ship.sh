@@ -16,8 +16,10 @@ if ! git rebase -q origin/main; then
     git add panel/VERSION panel/index.html
     GIT_EDITOR=true git rebase --continue
 fi
+# GitHub publishes a release for a new version only (tests.yml): a change without one would never reach other computers.
+python3 scripts/release.py settle "$(git show origin/main:panel/VERSION)"
 python3 scripts/build-panel.py
-git diff --quiet || { git commit -q -am "Rebuild the page"; }
+git diff --quiet || { git commit -q -am "Set the version and rebuild the page"; }
 # The controller names the content its checks have passed on; anything else is checked here.
 if [ "$(git rev-parse 'HEAD^{tree}')" != "${DECKAWAY_CHECKED:-}" ]; then
     result=0

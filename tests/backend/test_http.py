@@ -494,7 +494,7 @@ class HTTPTests(PanelCase):
     def test_what_projects_wait_for_is_given_and_answered_only_after_sign_in(self):
         cookie = {"Cookie": self.login()}
         status, _, body = self.request("GET", "/api/controller_waiting?mark=&after=0&back=60.5", headers=cookie)
-        self.assertEqual((status, set(json.loads(body))), (200, {"mark", "after", "questions", "news"}))
+        self.assertEqual((status, set(json.loads(body))), (200, {"mark", "after", "questions", "news", "subscriptions"}))
         for path in ("/api/controller_waiting?after=x", "/api/controller_waiting?back=x", "/api/controller_news_picture?id=1&n=0"):
             self.assertEqual(self.request("GET", path, headers=cookie)[0], 400)
         for path in ("/api/controller_waiting", "/api/controller_news_picture?id=1&n=0"):

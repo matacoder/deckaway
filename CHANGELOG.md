@@ -2,8 +2,9 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
-## Unreleased
+## 3.16.3
 
+- New versions are published as GitHub releases by themselves once all checks are green, so every connected computer can update to them.
 - Desktop projects show Conversation and Watchers together above the right column and hide the session sidebar until you return to the session.
 
 - Controller conversations now preview photos, download saved files and ask before sending without a failed upload. When a reader misses a screenshot, the controller tries another reader and can still start work from the message.
