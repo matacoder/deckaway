@@ -93,6 +93,11 @@ def fixture_process(*args, **kwargs):
                             stdin=subprocess.DEVNULL, creationflags=0x08000000, **kwargs)
 
 
+def configured(repo):
+    # Git itself notes what a task's branch follows, on every system; the owner's own settings must stay.
+    return [line for line in git(repo, 'config', '--local', '--list').splitlines() if not line.startswith('branch.deckaway/')]
+
+
 def prepare(root):
     repo, remote = root / 'Рабочий репозиторий', root / 'Местный remote.git'
     repo.mkdir()
@@ -107,7 +112,7 @@ def prepare(root):
     git(repo, 'commit', '-qm', 'Fixture')
     git(repo, 'remote', 'add', 'origin', str(remote))
     git(repo, 'push', '-qu', 'origin', 'main')
-    return repo, remote, (repo / '.git/config').read_bytes()
+    return repo, remote, configured(repo)
 
 
 def pipeline(root):
@@ -134,7 +139,7 @@ def pipeline(root):
         blob = subprocess.run(windows.git_argv('-C', str(remote), 'show', 'main:result.txt'),
                               input=b'', capture_output=True, check=True, creationflags=0x08000000).stdout
         assert blob == TEXT.encode('utf-8'), 'The committed blob has wrong encoding or line endings'
-        assert (repo / '.git/config').read_bytes() == config_before, 'Repository config changed'
+        assert configured(repo) == config_before, 'Repository config changed'
         rows = control.store.rows('SELECT stage,state FROM runs WHERE task=?', ids['task'])
         for stage in ('setup', 'build', 'checks', 'commit', 'ship'):
             assert any(row['stage'] == stage and row['state'] == 'ok' for row in rows), (stage, rows)
