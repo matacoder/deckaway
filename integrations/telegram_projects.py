@@ -10,6 +10,9 @@ works after a restart and in another language.
 import json
 import re
 import time
+import threading
+
+from .telegram_talk import Talk, TALK, HINT, parts
 
 EVERY = 10
 TRIES = 3  # For a message Telegram refuses for what is in it; one it had no chance to read is tried until it goes.
@@ -29,13 +32,14 @@ def shortened(text, limit):
     return f'{text[:head].rstrip()}\n[…]\n{text[-(limit - head):].lstrip()}'
 
 
-class ProjectRelay:
-    def __init__(self, telegram, scan, answer, stop, picture, names=lambda deck: '', clock=time.monotonic):
-        """scan({computer: (mark, news)}, seconds since Telegram was switched on) -> ({computer id ('' here): what `Outbox.waiting` says} for those that answered,
+class ProjectRelay(Talk):
+    def __init__(self, telegram, scan, answer, stop, picture, names=lambda deck: '', clock=time.monotonic, send_reply=None):
+        """scan({computer: (mark, news[, talk])}, seconds since Telegram was switched on) -> ({computer id ('' here): what `Outbox.waiting` says} for those that answered,
         {id: name} of those whose version cannot be asked, ids of all); answer(deck, question, action, text);
         stop(deck, task); picture(deck, news, number) -> bytes; names(deck): the computer's name."""
         self.telegram, self.scan, self.answer, self.stop, self.picture = telegram, scan, answer, stop, picture
         self.names, self.clock = names, clock
+        self.send_reply, self.reply_lock, self.talkless = send_reply, threading.Lock(), {}
         self.checked, self.outdated = None, {}
 
     def deliver(self):
@@ -43,7 +47,7 @@ class ProjectRelay:
         with self.telegram.lock:
             c = self.telegram.config.copy()
         if not self.telegram.eligible(c):
-            self.outdated = {}
+            self.outdated, self.talkless = {}, {}
             return None
         if self.checked is not None and self.clock() - self.checked < EVERY:
             return False
@@ -53,10 +57,17 @@ class ProjectRelay:
         # not a moment: the clocks of two computers differ.
         since = c.get('enabled_at', 0)
         db.begin_projects(since)
-        found, outdated, known = self.scan(db.project_cursors(), max(0, time.time() - since))
+        found, outdated, known = self.scan(db.scan_cursors() if self.send_reply else db.project_cursors(), max(0, time.time() - since))
+        with self.telegram.lock:
+            if self.telegram.config != c:
+                return False
         # A computer that is only silent now is as old as it was.
         self.outdated = {**{deck: name for deck, name in self.outdated.items() if deck in known and deck not in found}, **outdated}
         self.clear(c, db, found, known)
+        self.talkless = {deck: name for deck, name in self.talkless.items() if deck in known and deck not in found and deck not in outdated}
+        self.talkless.update({deck: self.names(deck) for deck, data in found.items() if deck and 'talk' not in data})
+        if self.send_reply:
+            self.flush(c, db)
         problem = None
         for deck, data in found.items():
             problem = self.one_by_one(c, db, deck, data) or problem
@@ -66,6 +77,8 @@ class ProjectRelay:
 
     def clear(self, c, db, found, known):
         for row in db.project_questions():
+            if 'talk' in found.get(row['deck'], {}) and self.migrate(db, row):
+                continue
             gone = row['deck'] not in known or (row['deck'] in found and row['name'] not in {q['name'] for q in found[row['deck']]['questions']})
             if gone and row['status'] != 'answering':  # The one being answered is taken away by its answer.
                 if row['message_id'] and row['status'] == 'sent':
@@ -85,6 +98,11 @@ class ProjectRelay:
                 problem = error
         if db.project_cursors().get(deck, ('',))[0] != data['mark']:
             db.move_project_cursor(deck, data['mark'], data['after'])
+        if 'talk' in data:
+            try:
+                self.conversation(c, db, deck, data)
+            except Exception as error:
+                problem = error
         for item in data['news']:
             try:
                 self.tell(c, db, deck, data['mark'], item)
@@ -106,12 +124,18 @@ class ProjectRelay:
             self.send(c, db, QUESTIONS, row, text, buttons)
 
     def tell(self, c, db, deck, mark, item):
-        row = db.claim_project(NEWS, deck=deck, mark=mark, news=item['id'], task=item['task_id'])
+        row = db.claim_project(NEWS, deck=deck, mark=mark, news=item['id'], task=item['task_id'], project=item['project'])
         if row:
             self.show(c, db, deck, row, item['pictures'])
-            text = item['text'] if len(item['text']) <= NEWS_CHARS else item['text'][:NEWS_CHARS].rstrip() + ' […]'
+            text = item['text']
             buttons = [[{'text': self.telegram.translate('Подожди, не бери'), 'callback_data': f"n:{row['id']}"}]] if item['can_stop'] else []
-            self.send(c, db, NEWS, row, f"{text}\n\n{self.where(item['project'], deck)}", buttons)
+            footer = '\n\n' + self.where(item['project'], deck)
+            if self.send_reply and deck not in self.talkless:
+                footer += '\n\n' + self.telegram.translate(HINT)
+            if len(text) > NEWS_CHARS or len((text + footer).encode('utf-16-le')) > 8192:
+                footer = ' …\n' + self.telegram.translate('Продолжение на странице проекта.') + footer
+                text = text[:NEWS_CHARS].rstrip()
+            self.send(c, db, NEWS, row, next(parts(text, footer)), buttons)
             db.news_arrived()
 
     def show(self, c, db, deck, row, count):
@@ -186,7 +210,15 @@ class ProjectRelay:
 
     def reply(self, c, message, text):
         """A reply to a question's message -> what to show in Settings, or None when it is not one."""
-        row = self.telegram.database().project_row(QUESTIONS, 'message_id', message['reply_to_message'].get('message_id'))
+        db = self.telegram.database()
+        mid = message['reply_to_message'].get('message_id')
+        if not mid:
+            return None
+        if self.send_reply:
+            link = db.project_row(TALK, 'message_id', mid) or db.project_row(NEWS, 'message_id', mid)
+            if link:
+                return self.queue_reply(c, message, text, link)
+        row = db.project_row(QUESTIONS, 'message_id', mid)
         if not row:
             return None
         if not row['free']:

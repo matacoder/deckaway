@@ -90,6 +90,22 @@ class GatewayTests(unittest.TestCase):
                 self.assertEqual(found['a' * 24]['questions'][0]['actions'], ['again', 'now', 'wait'])
         self.assertIn('/api/controller_waiting?mark=m&after=4&back=60.5', [call.args[2] for call in self.decks.request.call_args_list])
 
+    def test_talk_cursor_and_legacy_reply_endpoint(self):
+        item = dict(id=9, project='Shop', text='Done')
+        data = dict(mark='m', after=4, news=[], questions=[], talk_after=8, talk=[item])
+        self.decks.request.return_value = (200, {}, json.dumps(data).encode())
+        found, _ = self.gateway.projects({'a' * 24: ('m', 4, 8)}, 10)
+        self.assertEqual(found['a' * 24]['talk'], [item])
+        self.assertTrue(any('talk=8' in call.args[2] for call in self.decks.request.call_args_list))
+        self.decks.request.return_value = (404, {}, b'')
+        with self.assertRaisesRegex(ValueError, 'DeckAway'):
+            self.gateway.confirmed('a' * 24, '/api/controller_reply', {}, 'answer')
+
+        for status in (401, 429):
+            self.decks.request.return_value = (status, {}, b'{"error":"retry"}')
+            with self.assertRaises(RuntimeError):
+                self.gateway.confirmed('a' * 24, '/api/controller_reply', {}, 'answer')
+
     def test_a_malformed_answer_of_one_computer_does_not_stop_the_others(self):
         good = b'{"mark":"m","after":0,"questions":[],"news":[]}'
         self.decks.request.side_effect = lambda deck, *args, **kwargs: (200, {}, good if deck == 'a' * 24 else b'{"mark":"m","after":0,"questions":[{}],"news":[]}')

@@ -71,6 +71,7 @@ class View:
                         shots=[{'kind': kind, 'name': Path(path).stem} for kind, path in pictures], runs=[run for run in runs if run['task'] == task['id']])
         messages = self.store.rows('SELECT * FROM messages WHERE project=? ORDER BY id DESC LIMIT 60', project['id'])[::-1]
         for message in messages:
+            message.pop('source', None)
             message['kept'] = [self.attachment(message, i) for i in range(len(message['files']))]
             message['files'] = [file['name'] for file in message['files']]  # Never where they lie.
         thinker = self.thinking.get(project['id'])  # Without the lock: a page does not wait for a task's git.

@@ -149,14 +149,19 @@ class Gateway:
         """What the projects of connected computers have for their owner -> ({computer id: `Outbox.waiting`}, {id: name} of
         those with a version that cannot say). One that did not answer is in neither."""
         def fetch(deck):
-            mark, news = cursors.get(deck['id'], ('', 0))
-            status, data = get_json(self.decks(), deck['id'], '/api/controller_waiting?' + urlencode({'mark': mark, 'after': news, 'back': back}))
+            mark, news, *talk = cursors.get(deck['id'], ('', 0, -1))
+            status, data = get_json(self.decks(), deck['id'], '/api/controller_waiting?' + urlencode({'mark': mark, 'after': news, 'back': back, **({'talk': talk[0]} if talk else {})}))
             if status == 404:
                 return None
             if status != 200:
                 raise ValueError('projects unavailable')
             # Taken apart here: one malformed answer must not stop the messages of every computer.
-            return {**({'subscriptions':data['subscriptions']} if 'subscriptions' in data else {}), 'mark': str(data['mark']), 'after': int(data['after']),
+            conversation = {}
+            if 'talk' in data:
+                conversation['talk_after'] = int(data['talk_after'])
+                for key in ('talk', 'open_talk'):
+                    conversation[key] = [dict(id=int(m['id']), project=str(m['project']), text=str(m['text'])) for m in data.get(key, [])]
+            return {**conversation, **({'subscriptions':data['subscriptions']} if 'subscriptions' in data else {}), 'mark': str(data['mark']), 'after': int(data['after']),
                     'questions': [{'name': str(q['name']), 'project': str(q['project']), 'task': str(q['task']), 'text': str(q['text']), 'free': q['free'] is True,
                                    'actions': [action for action in q['actions'] if action in ('again', 'cloud', 'accept', 'merge', 'new', 'now', 'wait', 'reject')]} for q in data['questions']],
                     'news': [{'id': int(n['id']), 'project': str(n['project']), 'task_id': int(n['task_id']), 'text': str(n['text']), 'can_stop': n['can_stop'] is True,
@@ -200,6 +205,10 @@ class Gateway:
             raise RuntimeError(f'Remote DeckAway did not confirm the {what}') from None
         if status == 200:
             return
+        if status in (401, 429) and path == '/api/controller_reply':
+            raise RuntimeError(f'Remote DeckAway temporarily unavailable ({status})')
+        if status == 404 and path == '/api/controller_reply':
+            raise ValueError('Обновите DeckAway на компьютере проекта и ответьте ещё раз.')
         try:
             message = json.loads(payload).get('error')
         except (ValueError, AttributeError):

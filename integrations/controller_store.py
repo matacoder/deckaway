@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS facts (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 DEFAULTS = {'hours': [10, 23], 'per_hour': 1, 'together': 2, 'hold': 120, 'checks': '', 'paused': False, 'memory': ''}
 NEWS_KEPT = 7 * 86400
 JSON_FIELDS = ('settings', 'data', 'report', 'notices', 'files', 'local', 'pictures', 'outcome')
-ADDED = (('repos', 'github', ''), ('messages', 'model_text', ''), ('tasks', 'origin', ''), ('messages', 'files', '[]'), ('messages', 'agent', ''), ('messages', 'model', ''), ('messages', 'asks', ''), ('runs', 'local', '{}'), ('runs', 'outcome', '{}'))
+ADDED = (('messages', 'source', ''), ('repos', 'github', ''), ('messages', 'model_text', ''), ('tasks', 'origin', ''), ('messages', 'files', '[]'), ('messages', 'agent', ''), ('messages', 'model', ''), ('messages', 'asks', ''), ('runs', 'local', '{}'), ('runs', 'outcome', '{}'))
 
 
 class Store:
@@ -75,6 +75,7 @@ class Store:
                 if name not in {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN {name} TEXT NOT NULL DEFAULT '{default}'")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS tasks_origin ON tasks(origin) WHERE origin<>''")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS messages_source ON messages(source) WHERE source<>''")
             # `heard`: the last message the conversation's model has dealt with; everything after it is new. Before the
             # column all that a word or a notice of the controller follows was dealt with. Both steps or neither: a
             # mark left at 0 would make tasks of the whole history again.
@@ -139,10 +140,18 @@ class Store:
     def settings(self, project):
         return {**DEFAULTS, **project['settings']}
 
-    def say(self, project, who, text, task=None, files=(), agent='', model='', asks=''):
+    def say(self, project, who, text, task=None, files=(), agent='', model='', asks='', source=''):
         """`agent` and `model`: who gave this answer; empty for the owner and for the program's own words.
         `asks`: a question to the owner, as the number of the last message its author had read."""
-        return self.add('messages', project=project, who=who, text=text, task=task, at=self.clock(), files=list(files), agent=agent, model=model, asks=asks)
+        return self.add('messages', project=project, who=who, text=text, task=task, at=self.clock(), files=list(files), agent=agent, model=model, asks=asks, source=source)
+
+    def answered(self, project, heard, text, agent='', model='', waits=False):
+        """A restart must see both the answer and its position, or neither."""
+        with self.connect() as db:
+            db.execute('UPDATE projects SET heard=? WHERE id=?', (heard, project))
+            if text:
+                db.execute("""INSERT INTO messages(project,who,text,at,agent,model,asks)
+                    VALUES(?,'controller',?,?,?,?,?)""", (project, text, self.clock(), agent, model, str(heard) if waits else ''))
 
     def report(self, project, task, text, can_stop, pictures):
         """News for the computer that has the bot; it comes for them itself (`controller_outbox.py`)."""

@@ -3368,7 +3368,7 @@ def telegram_service():
             telegram_integration.refuse = lambda task, message: controller_service().refuse(task, message)
             from integrations.telegram_projects import ProjectRelay
             telegram_integration.projects = ProjectRelay(telegram_integration, every_project, answer_project, stop_project_task,
-                                                         project_picture, computer_name)
+                                                         project_picture, computer_name, send_reply=reply_project)
         return telegram_integration
 
 
@@ -3383,7 +3383,8 @@ def every_project(cursors, back):
     known = {'', *(d['id'] for d in gateway.connected())}
     own = {}
     try:  # First: `back` is counted from now, and a silent computer takes seconds.
-        own[''] = controller_service().waiting(*cursors.get('', ('', 0)), back)
+        mark, news, *talk = cursors.get('', ('', 0, -1))
+        own[''] = controller_service().waiting(mark, news, back, *talk)
     except (OSError, ValueError, sqlite3.Error) as error:
         print(f'Telegram projects: {type(error).__name__}', flush=True)
     found, outdated = gateway.projects(cursors, back)
@@ -3397,6 +3398,12 @@ def every_project(cursors, back):
             except (OSError,ValueError,TypeError,KeyError,sqlite3.Error):
                 pass  # The subscription and its delivery position survive an unanswered request.
     return {**own, **found}, outdated, known
+
+
+def reply_project(deck, body):
+    if deck:
+        return gateway.confirmed(deck, '/api/controller_reply', body, 'answer', telegram_service().language())
+    return controller_service().take_reply(body)
 
 
 def answer_project(deck, question, action, text):
@@ -3888,6 +3895,7 @@ def integration_status():
         return {'telegram': {'available': False}}
     status = telegram_service().status()
     return {'telegram': {**status, 'duplicates': telegram_duplicates(status.get('bot', '')) if status.get('paired') else [],
+                         'talkless': [{'id': deck, 'name': name} for deck, name in telegram_service().projects.talkless.items()],
                          'outdated': [{'id': deck, 'name': name} for deck, name in telegram_service().projects.outdated.items()]}}
 
 
@@ -4382,6 +4390,7 @@ ACTIONS.update(file_save=action_file_save, file_mkdir=action_file_mkdir, open_fo
                controller_watch=lambda d: controller_service().watch.act(d),
                controller_groups=receive_groups, watch_groups=watch_groups,
                controller_act=lambda d: controller_service().act(d),
+               controller_reply=lambda d: controller_service().take_reply(d),
                controller_answer=lambda d: controller_service().take_answer(d),
                controller_discard=lambda d: controller_service().discard(d),
                vault_remove=lambda d: vault_service().remove(d.get('name')),
@@ -5439,7 +5448,8 @@ class Handler(BaseHTTPRequestHandler):
                 from integrations import controller_prepare
                 return self.send_json(200, {"repos": controller_prepare.found(project_directory.get())})
             if route == "/api/controller_waiting":
-                return self.send_json(200, service.waiting(query.get("mark", [""])[0], int(query.get("after", ["0"])[0]), float(query.get("back", ["3600"])[0])))
+                return self.send_json(200, service.waiting(query.get("mark", [""])[0], int(query.get("after", ["0"])[0]), float(query.get("back", ["3600"])[0]),
+                                                         int(query["talk"][0]) if "talk" in query else None))
             identity = int(query.get("id", [""])[0])
             if route == "/api/controller":
                 return self.send_json(200, service.payload(identity))

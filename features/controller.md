@@ -179,7 +179,15 @@ Several messages, one task (3.7.0):
 - Wrong joining is worse than a double, so: in doubt a question, always a notice, and an addition can be taken out by words.
 - The project's own commands still get only the first request in `DECKAWAY_BODY`: a long history could exceed the system's limit.
 
-Questions and news in Telegram (3.8.0):
+Project conversations, questions and news in Telegram
+
+- With Telegram enabled, every controller response goes to the paired private chat, including project details and errors.
+  Reply with up to 4000 characters to any part or to task news. The project keeps the text with the rest of the conversation.
+  Older messages include a short quote and news replies include the task title. Replies to task questions still answer the task.
+- The bot keeps message links while the bot, computer and project remain connected. Clearing or pairing the bot resets links.
+  When a computer is offline the bot queues replies in order for up to 24 hours. Turning Telegram off discards pending replies.
+- The separate conversation cursor starts at most one hour back and skips time when Telegram was disabled.
+  Older open conversation questions are included separately. Update both computers to get replies and answer news.
 - The computer with the bot comes for them; a project's computer sends nothing. It need not know who has the bot, and what was not
   collected waits there for a week.
 - A question is read from the state of the task, never from a queue: it is in the chat exactly as long as it is open.

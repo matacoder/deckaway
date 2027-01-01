@@ -119,6 +119,7 @@ class Telegram:
         self.seen = {}
         self.sent = {}  # (computer, session) -> (when, options) of the last question sent from it
         self.decisions = None  # DecisionRelay: the decisions agents filed, set by the panel.
+        self.albums = {}
         self.projects = None  # ProjectRelay: questions and news of projects, set by the panel.
         self.refuse = None  # refuse(task, message id): "do not take it" under a controller's notice sent before 3.8.
 
@@ -185,6 +186,9 @@ class Telegram:
                 self.config = {}
                 self.pair_code = None
                 self.database().reset()
+            if not data.get('enabled', True):
+                with self.database().connect() as db:
+                    db.execute('DELETE FROM project_replies')
             if data.get('enabled', True) and not self.config.get('enabled'):
                 self.config['enabled_at'] = time.time()
             self.config.update(language=language)
@@ -379,6 +383,17 @@ class Telegram:
         # database claim, not the lock, is what prevents a second answer.
         with self.lock:
             c = self.config.copy()
+        if (self.projects and self.eligible(c) and chat.get('type') == 'private' and not actor.get('is_bot')
+                and actor.get('id') == c.get('user_id') and chat.get('id') == c.get('chat_id')
+                and not text.startswith('/') and (text or any(k in message for k in ('photo', 'voice', 'document', 'video', 'audio', 'sticker', 'animation', 'video_note')))):
+            if album := message.get('media_group_id'):
+                if album in self.albums:
+                    return ''
+                self.albums[album] = True
+                if len(self.albums) > 100:
+                    self.albums.pop(next(iter(self.albums)))
+            if not message.get('reply_to_message'):
+                return self.projects.say(c, self.translate('Непонятно, какому проекту это передать. Ответьте на сообщение нужного проекта.'), message.get('message_id'))
         if message.get('reply_to_message'):
             return self.handle_reply(c, message, chat, actor, text)
         return self.handle_callback(c, update.get('callback_query'))

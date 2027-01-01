@@ -46,8 +46,21 @@ class Store:
                     task INTEGER NOT NULL, pictured INTEGER NOT NULL DEFAULT 0,
                     message_id INTEGER, status TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL,
                     UNIQUE(deck, mark, news));
+                CREATE TABLE IF NOT EXISTS project_talk (
+                    id INTEGER PRIMARY KEY, deck TEXT NOT NULL, mark TEXT NOT NULL, number INTEGER NOT NULL,
+                    part INTEGER NOT NULL, project TEXT NOT NULL, message_id INTEGER, status TEXT NOT NULL,
+                    tries INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL, UNIQUE(deck,mark,number,part));
+                CREATE INDEX IF NOT EXISTS talk_message ON project_talk(message_id);
+                CREATE INDEX IF NOT EXISTS news_message ON project_news(message_id);
+                CREATE TABLE IF NOT EXISTS project_talk_cursors (deck TEXT PRIMARY KEY, mark TEXT, number INTEGER);
+                CREATE TABLE IF NOT EXISTS project_replies (
+                    source TEXT PRIMARY KEY, deck TEXT, address TEXT, project TEXT, message_id INTEGER,
+                    text TEXT, status TEXT, created REAL);
                 CREATE TABLE IF NOT EXISTS project_cursors (deck TEXT PRIMARY KEY, mark TEXT NOT NULL, news INTEGER NOT NULL);
             ''')
+            if 'project' not in {r['name'] for r in db.execute('PRAGMA table_info(project_news)')}:
+                db.execute("ALTER TABLE project_news ADD COLUMN project TEXT NOT NULL DEFAULT ''")
+            db.execute("UPDATE project_talk SET status='uncertain' WHERE status='sending'")
             from .telegram_groups import SCHEMA
             db.executescript(SCHEMA)
             db.execute("INSERT OR IGNORE INTO metadata VALUES('watch_id',?)",(secrets.token_hex(16),))
@@ -200,15 +213,15 @@ class Store:
             return [dict(row) for row in db.execute("SELECT * FROM project_questions ORDER BY id")]
 
     def project_row(self, table, key, value):
-        assert table in ('project_questions', 'project_news') and key in ('id', 'message_id')
+        assert table in ('project_questions', 'project_news', 'project_talk') and key in ('id', 'message_id')
         with self.connect() as db:
             row = db.execute(f"SELECT * FROM {table} WHERE {key}=?", (value,)).fetchone()
             return dict(row) if row else None
 
     def claim_project(self, table, **values):
         """The row in 'sending' before its message goes, when it is new or was clearly refused; None otherwise."""
-        known = {'project_questions': ('deck', 'name'), 'project_news': ('deck', 'mark', 'news')}[table]
-        assert set(values) <= {'deck', 'name', 'project', 'task', 'actions', 'free', 'mark', 'news'}
+        known = {'project_talk': ('deck', 'mark', 'number', 'part'), 'project_questions': ('deck', 'name'), 'project_news': ('deck', 'mark', 'news')}[table]
+        assert set(values) <= {'deck', 'name', 'project', 'task', 'actions', 'free', 'mark', 'news', 'number', 'part'}
         where = ' AND '.join(f'{name}=?' for name in known)
         with self.connect() as db:
             claimed = db.execute(f"INSERT INTO {table}({','.join(values)},status,created) VALUES({','.join('?' * len(values))},'sending',?) "
@@ -219,7 +232,7 @@ class Store:
 
     def project_status(self, table, identity, status, before=None, **fields):
         """Moves a row to status (only from `before` when given) -> whether it moved."""
-        assert table in ('project_questions', 'project_news') and set(fields) <= {'message_id', 'tries', 'pictured'}
+        assert table in ('project_questions', 'project_news', 'project_talk') and set(fields) <= {'message_id', 'tries', 'pictured'}
         sets = ''.join(f', {name}=?' for name in fields)
         with self.connect() as db:
             return db.execute(f"UPDATE {table} SET status=?{sets} WHERE id=?" + (' AND status=?' if before else ''),
@@ -229,22 +242,38 @@ class Store:
         with self.connect() as db:
             db.execute("DELETE FROM project_questions WHERE id=?", (identity,))
 
+    def talk_arrived(self):
+        with self.connect() as db:
+            db.execute("UPDATE project_talk SET status='settled' WHERE status IN ('uncertain','refused')")
+
     def news_arrived(self):
         """One went through: what is not known of earlier ones, or was refused, is no longer a warning."""
         with self.connect() as db:
             db.execute("UPDATE project_news SET status='settled' WHERE status IN ('uncertain','refused')")
-            db.execute("DELETE FROM project_news WHERE created<? AND status IN ('sent','settled')", (time.time() - 7 * 86400,))
+            db.execute("DELETE FROM project_news WHERE created<? AND status='settled'", (time.time() - 7 * 86400,))
 
     def project_troubles(self):
         """Which of 'uncertain' and 'refused' messages of projects there are."""
         with self.connect() as db:
-            return {row[0] for table in ('project_questions', 'project_news')
+            return {row[0] for table in ('project_questions', 'project_news', 'project_talk')
                     for row in db.execute(f"SELECT DISTINCT status FROM {table} WHERE status IN ('uncertain','refused')")}
 
     def project_cursors(self):
         """{computer: (mark of its database, number of the last news dealt with)}"""
         with self.connect() as db:
             return {row['deck']: (row['mark'], row['news']) for row in db.execute("SELECT * FROM project_cursors")}
+
+    def scan_cursors(self):
+        with self.connect() as db:
+            return {r['deck']: (r['mark'], r['news'], r['number']) for r in db.execute("""
+                SELECT c.*, COALESCE(t.number,-1) AS number FROM project_cursors c
+                LEFT JOIN project_talk_cursors t ON t.deck=c.deck AND t.mark=c.mark""")}
+
+    def move_talk(self, deck, mark, number):
+        with self.connect() as db:
+            db.execute("""INSERT INTO project_talk_cursors VALUES(?,?,?) ON CONFLICT(deck)
+                DO UPDATE SET mark=excluded.mark,number=excluded.number
+                WHERE mark<>excluded.mark OR number<excluded.number""", (deck, mark, number))
 
     def move_project_cursor(self, deck, mark, news):
         with self.connect() as db:
@@ -256,15 +285,18 @@ class Store:
             row = db.execute("SELECT value FROM metadata WHERE key='projects_since'").fetchone()
             if (row['value'] if row else '0') != str(since):
                 db.execute("DELETE FROM project_cursors")
+                db.execute("DELETE FROM project_talk_cursors")
+                db.execute("DELETE FROM project_replies")
                 db.execute("INSERT OR REPLACE INTO metadata VALUES('projects_since',?)", (str(since),))
 
     def forget_project_cursors(self, decks):
         with self.connect() as db:
-            db.executemany("DELETE FROM project_cursors WHERE deck=?", [(deck,) for deck in decks])
+            for table in ('project_cursors', 'project_talk_cursors', 'project_talk', 'project_replies', 'project_news'):
+                db.executemany(f"DELETE FROM {table} WHERE deck=?", [(deck,) for deck in decks])
 
     def reset(self):
         with self.connect() as db:
-            for table in ('project_questions', 'project_news', 'project_cursors'):
+            for table in ('project_questions', 'project_news', 'project_cursors', 'project_talk', 'project_talk_cursors', 'project_replies'):
                 db.execute(f"DELETE FROM {table}")
             db.execute("DELETE FROM decision_messages")
             db.execute("UPDATE questions SET status='retired'")

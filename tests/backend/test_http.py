@@ -495,7 +495,11 @@ class HTTPTests(PanelCase):
         cookie = {"Cookie": self.login()}
         status, _, body = self.request("GET", "/api/controller_waiting?mark=&after=0&back=60.5", headers=cookie)
         self.assertEqual((status, set(json.loads(body))), (200, {"mark", "after", "questions", "news", "subscriptions"}))
-        for path in ("/api/controller_waiting?after=x", "/api/controller_waiting?back=x", "/api/controller_news_picture?id=1&n=0"):
+        status, _, body = self.request("GET", "/api/controller_waiting?talk=-1", headers=cookie)
+        self.assertEqual((status, json.loads(body)["talk"]), (200, []))
+        self.assertEqual(self.request("POST", "/api/controller_reply", "{}", cookie)[0], 400)
+        self.assertEqual(self.request("POST", "/api/controller_reply", "{}", {**cookie, "Origin": "http://sibling.test"})[0], 403)
+        for path in ("/api/controller_waiting?talk=x", "/api/controller_waiting?after=x", "/api/controller_waiting?back=x", "/api/controller_news_picture?id=1&n=0"):
             self.assertEqual(self.request("GET", path, headers=cookie)[0], 400)
         for path in ("/api/controller_waiting", "/api/controller_news_picture?id=1&n=0"):
             self.assertNotEqual(self.request("GET", path)[0], 200)

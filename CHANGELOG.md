@@ -6,6 +6,9 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 
 - **You are told at once when an agent is signed out.** One notice names the agent and the computer, Settings → Agents shows "Sign in" for it, and another agent takes the work meanwhile. Tasks that had nobody left go on by themselves after you sign in. Before, every step just failed with "no answer in the needed form".
 - Projects can discover related local and GitHub repositories, review commands and connect selected matches.
+## Unreleased
+
+- Telegram now carries controller replies from each updated computer. Reply to any part or to project news to continue in that project's conversation. The bot keeps replies for an offline computer for up to a day.
 
 ## 3.17.0
 

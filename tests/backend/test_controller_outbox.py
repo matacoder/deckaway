@@ -157,11 +157,14 @@ class NewsTest(OutboxCase):
     def test_a_database_of_an_earlier_version_learns_the_new_columns(self):
         path = self.root / 'config/controllers.sqlite3'
         with sqlite3.connect(path) as db:
-            db.executescript('ALTER TABLE messages DROP COLUMN asks; DROP TABLE news; DROP TABLE facts;')
+            db.executescript('DROP INDEX messages_source; ALTER TABLE messages DROP COLUMN source; ALTER TABLE messages DROP COLUMN asks; DROP TABLE news; DROP TABLE facts;')
         store = Store(path)
         store.say(self.project, 'controller', 'Which one?', asks='1')
         self.assertEqual(store.rows('SELECT asks FROM messages')[-1]['asks'], '1')
         self.assertEqual(Store(path).mark(), store.mark())
+        store.say(self.project, 'owner', 'Hi', source='1:2:3')
+        with self.assertRaises(sqlite3.IntegrityError):
+            store.say(self.project, 'owner', 'Hi', source='1:2:3')
 
 
 class PictureTest(OutboxCase):

@@ -119,10 +119,10 @@ class Files:
         for file in self.received(d.get('project'), d.get('attachments')):
             (self.drafts(d.get('project')) / file['file']).unlink()
 
-    def say_with(self, project, text, files, task=None):
+    def say_with(self, project, text, files, task=None, source=""):
         """Writes the owner's message once its files are safe; the drafts stay, so a send cut off can be repeated."""
         def said():
-            return self.store.say(project, 'owner', text, task, files)
+            return self.store.say(project, 'owner', text, task, files, source=source)
         if not files:
             return said()
         kept, drafts = self.runs.directory / 'files', self.drafts(project)

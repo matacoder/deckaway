@@ -135,8 +135,8 @@ async function disableTelegramOn(deck){
 }
 // A version that cannot say what its projects ask: its silence must not look like "no questions".
 function outdatedRows(c){
-  return (c.outdated||[]).map(deck=>el("div","card-outdated",
-    el("div","card-outdated-info",el("strong","",deck.name),el("p","",tr("Старая версия DeckAway: вопросы и новости проектов с этого компьютера не приходят."))),
+  return [...(c.outdated||[]),...(c.talkless||[])].map(deck=>el("div","card-outdated",
+    el("div","card-outdated-info",el("strong","",deck.name),el("p","",(c.talkless||[]).includes(deck)?tr("Старая версия DeckAway: ответы контроллера с этого компьютера не приходят, ответить на новость нельзя."):tr("Старая версия DeckAway: вопросы и новости проектов с этого компьютера не приходят."))),
     labelledButton(tr("Перейти к обновлению"),"",()=>openSettings("computers"),deck.name)));
 }
 function renderTelegramCard(){
@@ -145,7 +145,7 @@ function renderTelegramCard(){
   const card=hubCard({key:"telegram",icon:el("span","telegram-glyph",svgIcon("telegram")),title:"Telegram",status,tone,
     primary:{label:tr("Настроить"),run:openIntegrations,quiet:Boolean(telegramConfig.paired)},
     more:[telegramConfig.configured&&[tr("Отключить"),clearTelegram,true]],
-    body:[el("p","hint",tr("Вопросы агентов и проектов, на которые можно ответить прямо в чате, новости проектов и сообщения о законченной работе.")),duplicateWarning(telegramConfig),...outdatedRows(telegramConfig)]});
+    body:[el("p","hint",tr("Ответы контроллера, вопросы агентов и проектов, новости проектов и сообщения о законченной работе. Ответить можно прямо в чате.")),duplicateWarning(telegramConfig),...outdatedRows(telegramConfig)]});
   $("telegram_cards").replaceChildren(...placeEditor([card],"telegram",$("integrations_dlg")));
 }
 function renderTelegram(config){

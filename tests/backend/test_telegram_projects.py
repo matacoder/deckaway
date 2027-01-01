@@ -117,6 +117,106 @@ class RelayCase(unittest.TestCase):
         return self.sent()[-1]['reply_markup']['inline_keyboard'][0][0]['callback_data']
 
 
+class ConversationTest(RelayCase):
+    def setUp(self):
+        super().setUp()
+        self.relay.send_reply = self.forward = Mock()
+        self.relay.scan = lambda cursors, back: (self.waiting, {}, self.known)
+
+    def test_parts_and_news_are_reusable_after_restart(self):
+        self.waiting[MAC].update(talk_after=0, talk=[dict(id=4, project='Shop', text='😀' * 4000)], news=[told(1)])
+        self.look()
+        sent = self.sent()
+        self.assertEqual(len(sent), 4)
+        self.assertTrue(all(len(item['text'].encode('utf-16-le')) <= 8192 for item in sent))
+        self.assertEqual(sum(m['text'].count('😀') for m in sent), 4000)
+        for item in sent:
+            self.assertTrue(item['text'].endswith('Компьютер: Mac Studio\n\n'
+                                                  'Чтобы ответить, отправьте текст ответом на это сообщение.'))
+        news = self.last()
+        self.restart()
+        self.relay.send_reply = self.forward
+        for index, mid in enumerate([news-3, news-2, news-1, news, news]):
+            self.assertIn('Ответ передан в переписку', self.reply('go', mid, message_id=200+index))
+        self.reply('go', news, message_id=204)
+        self.assertEqual([call.args[1]['address'] for call in self.forward.call_args_list],
+                         ['first.m4'] * 3 + ['first.t7'] * 2)
+        self.assertTrue(all(call.args[0] == MAC for call in self.forward.call_args_list))
+        self.assertIn('4000', self.reply('', news, voice={}))
+        self.assertIn('4000', self.reply('x'*4001, news))
+
+    def test_old_question_stays_and_pending_replies_survive_restart(self):
+        self.waiting[MAC]['questions'] = [asked('first.m2', task='')]
+        self.look()
+        mid = self.last()
+        self.waiting[MAC].update(questions=[], talk_after=0, talk=[dict(id=2, project='Shop', text='Which bank?')])
+        self.look()
+        self.assertEqual(self.last(), mid)
+        self.assertFalse(self.sent('deleteMessage'))
+        self.forward.side_effect = OSError()
+        for i in range(2):
+            self.assertIn('Повторять не нужно', self.reply(str(i), mid, message_id=300+i))
+        self.restart()
+        self.relay.send_reply = Mock()
+        self.relay.scan = lambda cursors, back: (self.waiting, {}, self.known)
+        self.look()
+        self.assertEqual([call.args[1]['text'] for call in self.relay.send_reply.call_args_list], ['0', '1'])
+        self.look()
+        self.assertEqual(self.relay.send_reply.call_count, 2)
+
+    def test_old_bot_database_and_crash_during_send(self):
+        db = self.telegram.database()
+        with db.connect() as conn:
+            conn.executescript("""ALTER TABLE project_news DROP COLUMN project;
+                DROP TABLE project_talk; DROP TABLE project_talk_cursors; DROP TABLE project_replies;
+                INSERT INTO project_cursors VALUES('here','m',4);""")
+        self.restart()
+        db = self.telegram.database()
+        self.assertEqual(db.scan_cursors()['here'], ('m', 4, -1))
+        db.claim_project('project_talk', deck='', mark='m', number=1, part=0, project='Shop')
+        self.restart()
+        self.assertIn('uncertain', self.telegram.database().project_troubles())
+        self.telegram.database().reset()
+        self.assertFalse(self.telegram.database().project_troubles())
+
+    def test_timeout_and_legacy_computer(self):
+        self.waiting[MAC]['news'] = [told(1)]
+        self.look()
+        self.assertEqual(self.relay.talkless, {MAC: 'Mac Studio'})
+        mid = self.last()
+        self.forward.side_effect = OSError()
+        self.reply('go', mid)
+        with self.telegram.database().connect() as db:
+            db.execute("UPDATE project_replies SET created=created-86401")
+        self.look()
+        self.assertIn('За сутки', self.sent()[-1]['text'])
+        self.forward.assert_called_once()
+        with self.telegram.database().connect() as db:
+            self.assertEqual(db.execute('SELECT text FROM project_replies').fetchone()[0], '')
+
+    def test_refused_part_retries_and_uncertain_part_never_repeats(self):
+        self.waiting[MAC].update(talk_after=0, talk=[dict(id=4, project='Shop', text='Hello')], news=[told(1)])
+        self.api.fails['sendMessage'] = [busy()]
+        with self.assertRaises(TelegramError):
+            self.look()
+        self.assertEqual(self.texts(), ['Rolled out'])
+        self.look()
+        self.waiting[MAC]['talk'][0]['id'] = 5
+        self.api.fails['sendMessage'] = [lost()]
+        with self.assertRaises(TelegramError):
+            self.look()
+        self.look()
+        self.assertIn('Неизвестно', self.relay.warning())
+        self.assertEqual(self.texts(), ['Rolled out', 'Hello'])
+        self.waiting[MAC]['talk'].append(dict(id=6, project='Shop', text='Next'))
+        self.look()
+        self.look()
+        self.assertFalse(self.relay.warning())
+        self.assertEqual(self.texts(), ['Rolled out', 'Hello', 'Next'])
+        self.assertIn('Ответ передан', self.reply('go', self.last() - 1))
+        self.assertEqual(self.forward.call_args.args[1]['address'], 'first.m4')
+
+
 class QuestionTest(RelayCase):
     def test_watcher_questions_and_receipts(self):
         for name, action, result in [('proposal.1','reject','Предложение отклонено.'),
@@ -337,9 +437,13 @@ class NewsTest(RelayCase):
         self.assertEqual((len(self.api.albums), len(self.sent())), (1, 1))
 
     def test_long_news_are_cut(self):
-        self.waiting[''] = self.computer(news=[told(1, 'x' * 9000)])
+        self.waiting[''] = self.computer(news=[told(1, 'x' * 9000), told(2, '😀' * 2800)])
         self.look()
-        self.assertLess(len(self.sent()[0]['text']), NEWS_CHARS + 100)
+        self.assertEqual(len(self.sent()), 2)
+        for item in self.sent():
+            self.assertLessEqual(len(item['text'].encode('utf-16-le')), 8192)
+            self.assertIn('Продолжение на странице проекта.', item['text'])
+        self.assertLessEqual(self.sent()[0]['text'].count('x'), NEWS_CHARS)
 
 
 class StopTest(RelayCase):
@@ -407,6 +511,23 @@ class SwitchTest(RelayCase):
         found = self.texts()
         self.api.calls.clear()
         return found
+
+    def test_open_question_is_separate_from_paging_and_closed_questions_still_arrive(self):
+        box = self.boxes[MAC]
+        box.store.say(box.project, 'controller', 'old')
+        old = box.store.say(box.project, 'controller', 'still open', asks='1')
+        self.wall += 4000
+        for i in range(22):
+            box.store.say(box.project, 'controller', str(i))
+        page = box.waiting(talk=-1)
+        self.assertEqual([m['id'] for m in page['open_talk']], [old])
+        self.assertEqual(page['questions'], [])
+        self.assertEqual(len(page['talk']), 20)
+        box.store.say(box.project, 'controller', 'closed', asks=str(old))
+        box.store.say(box.project, 'owner', 'ok')
+        page = box.waiting(page['mark'], talk=page['talk'][-1]['id'])
+        self.assertEqual([m['text'] for m in page['talk']], ['20', '21', 'closed'])
+        self.assertEqual(page['open_talk'], [])
 
     def test_news_told_while_telegram_was_off_never_come(self):
         self.tell('Before')

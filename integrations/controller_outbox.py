@@ -5,6 +5,7 @@ Nothing is sent from here: the computer with the Telegram bot, this one or anoth
 exactly as long as it is open. News wait in a table for a week. Reading takes no lock of the engine.
 """
 import hashlib
+import re
 from pathlib import Path
 import threading
 
@@ -83,16 +84,59 @@ class Outbox:
                           'text': row['text'], 'actions': [], 'free': True})
         return found
 
-    def waiting(self, mark='', after=0, back=FIRST):
+    def waiting(self, mark='', after=0, back=FIRST, talk=None):
         """Open questions, and the news after number `after` of the database `mark`; of another one only those of the
         last `back` seconds (how long Telegram has been on), and never more than the last hour's."""
         own = self.store.mark()
         if mark != own:
             after = self.store.rows('SELECT COALESCE(MAX(id), 0) AS id FROM news WHERE at<=?', self.clock() - (back if 0 <= back <= FIRST else FIRST))[0]['id']
         news = self.store.rows('SELECT news.*, projects.name FROM news JOIN projects ON projects.id=news.project WHERE news.id>? ORDER BY news.id LIMIT ?', after, BATCH)
-        return {'subscriptions': self.watch.subscriptions() if self.watch else [], 'mark': own, 'after': after, 'questions': self.questions(),
+        result = {'subscriptions': self.watch.subscriptions() if self.watch else [], 'mark': own, 'after': after, 'questions': self.questions(),
                 'news': [{'id': row['id'], 'project': row['name'], 'task_id': row['task'], 'text': row['text'], 'can_stop': bool(row['can_stop']),
                           'pictures': len(row['pictures'])} for row in news]}  # How many pictures, never where they lie.
+
+        if talk is not None:
+            if mark != own or talk < 0:
+                cutoff = self.clock() - (back if 0 <= back <= FIRST else FIRST)
+                talk = self.store.rows("SELECT COALESCE(MAX(id),0) AS id FROM messages WHERE at<=?", cutoff)[0]['id']
+            result['talk_after'] = talk
+            result['talk'] = self.store.rows("""SELECT m.id, p.name AS project, m.text FROM messages m
+                JOIN projects p ON p.id=m.project WHERE m.who='controller' AND m.id>? ORDER BY m.id LIMIT 20""", talk)
+            # Old open questions do not consume a batch slot or advance the stream.
+            result['open_talk'] = []
+            for question in result['questions'][:]:
+                if question['name'].startswith(own + '.m'):
+                    result['questions'].remove(question)
+                    number = int(question['name'].split('.m')[1])
+                    if number <= talk:
+                        result['open_talk'].append(dict(id=number, project=question['project'], text=question['text']))
+        return result
+
+    def take_reply(self, d):
+        address = clean(d.get('address'), 128, 'Адрес')
+        source = clean(d.get('source'), 160, 'Telegram')
+        text = clean(d.get('text'), 4000, 'Ответ')
+        target = re.fullmatch(re.escape(self.store.mark()) + r'\.([mt])([1-9][0-9]{0,17})', address)
+        if not target:
+            raise ValueError('Запись не найдена')
+        with self.lock:
+            if self.store.rows('SELECT id FROM messages WHERE source=?', source):
+                return {'ok': True}
+            number = int(target[2])
+            quote = ''
+            if target[1] == 't':
+                task = self.store.one('tasks', number)
+                project, quote = task['project'], task['title']
+            else:
+                message = self.store.one('messages', number)
+                if message['who'] != 'controller':
+                    raise ValueError('Запись не найдена')
+                project = message['project']
+                if self.store.rows("SELECT 1 FROM messages WHERE project=? AND id>? AND who='controller' LIMIT 1", project, number):
+                    quote = message['text'][:200]
+            if quote:
+                text = '> ' + ' '.join(quote.split()) + '\n\n' + text
+            return self.say({'project': project, 'text': text}, source=source)
 
     def news_picture(self, news, number):
         rows = self.store.rows('SELECT pictures FROM news WHERE id=?', news)

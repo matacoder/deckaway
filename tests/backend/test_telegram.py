@@ -317,6 +317,15 @@ class TelegramTests(unittest.TestCase):
                         'chat': {'id': chat, 'type': 'private'}},
             'data': f"q:{row['id']}:{index}"}}
 
+    def test_only_the_owner_gets_a_hint_for_unaddressed_text_or_album(self):
+        self.pair()
+        self.service.projects = Mock()
+        message = dict(chat=dict(type='private', id=100), message_id=1)
+        for user, data in [(101, dict(text='hello')), (100, dict(text='/help')), (100, dict(text='hi')),
+                           (100, dict(photo=[], media_group_id='a')), (100, dict(photo=[], media_group_id='a'))]:
+            self.service.handle({'message': {**message, **data, 'from': {'id': user}}})
+        self.assertEqual(self.service.projects.say.call_count, 2)
+
     def test_pair_code_private_owner_and_secret_redaction(self):
         status = self.service.pair()
         self.assertNotIn(TOKEN, json.dumps(status))

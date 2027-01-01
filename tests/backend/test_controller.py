@@ -121,6 +121,45 @@ class ControllerCase(unittest.TestCase):
             return ask(agent, folder)[0]
 
 
+class TelegramConversationTest(ControllerCase):
+    def test_controller_replies_to_telegram_in_the_same_stream(self):
+        control, store = self.control, self.control.store
+        first = store.say(self.project, 'controller', 'First')
+        control.quick = lambda *args: ({'reply': 'On it', 'waits': True}, {'agent': 'claude', 'model': 'haiku'})
+        with patch.object(threading.Thread, 'start'):
+            control.take_reply(dict(address=f'{store.mark()}.m{first}', source='1:2:3', text='Yes'))
+        control.think(store.one('projects', self.project))
+        page = control.waiting(store.mark(), talk=first)
+        self.assertEqual([m['text'] for m in page['talk']], ['On it'])
+        self.assertEqual(page['questions'], [])
+        self.assertEqual(control.waiting()['questions'][0]['text'], 'On it')
+
+    def test_source_once_quotes_and_recovery_even_after_more_messages(self):
+        control, store = self.control, self.control.store
+        first = store.say(self.project, 'controller', 'First')
+        store.say(self.project, 'controller', 'Second')
+        data = dict(address=f'{store.mark()}.m{first}', source='1:2:3', text='Yes')
+        with patch.object(control, 'start_talk') as start:
+            control.take_reply(data)
+            control.take_reply(data)
+            start.assert_called_once()
+            control.take_reply(dict(data, address=f'{store.mark()}.t{self.task("Ship")}', source='1:2:4'))
+            with self.assertRaises(ValueError):
+                control.take_reply(dict(data, address='other.m1'))
+        self.assertEqual([r['text'] for r in store.rows("SELECT text FROM messages WHERE who='owner' ORDER BY id")],
+                         ['> First\n\nYes', '> Ship\n\nYes'])
+        store.say(self.project, 'owner', 'More')
+        with patch('threading.Thread'), patch.object(control, 'start_talk') as resume:
+            control.start()
+            resume.assert_called_once()
+            control.thread = None
+            resume.reset_mock()
+            store.say(self.project, 'controller', 'Не получилось ответить. Напишите ещё раз.')
+            control.start()
+            resume.assert_not_called()
+        self.assertTrue(all('source' not in m for m in control.payload(self.project)['messages']))
+
+
 class PipelineTest(ControllerCase):
     def test_pending_build_is_unfinished_until_reviewed(self):
         task = self.task()

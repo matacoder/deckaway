@@ -61,6 +61,10 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
             self.thread = threading.Thread(target=self.loop, name='deckaway-controller', daemon=True)
             self.thread.start()
             self.watch.start()
+            for project in self.store.rows("""SELECT * FROM projects p WHERE EXISTS
+                    (SELECT 1 FROM messages m WHERE m.project=p.id AND m.source<>'' AND m.id>p.heard
+                     AND NOT EXISTS (SELECT 1 FROM messages r WHERE r.project=p.id AND r.who='controller' AND r.id>m.id))"""):
+                self.start_talk(project)
             if self.finds.root:
                 threading.Thread(target=self.finds.loop, daemon=True).start()
 
@@ -678,16 +682,19 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
             raise ValueError('Эта кнопка недоступна')
         self.act({'id': task, 'do': 'stop'})
 
-    def say(self, d):
+    def say(self, d, *, source=""):
         project = self.store.one('projects', d.get('project'))
         files = self.received(project['id'], d.get('attachments'))
         text = worded(d.get('text'), 8000, 'Сообщение', files)
-        if self.finds.root and not files and re.fullmatch(r'(?i)\s*(?:найди|поищи|find|search for) (?:остальные |все |другие |other |all |missing )?(?:репозитории(?: этого проекта| проекта)?|repositories(?: for this project)?)[.!? ]*', text):
+        if not source and self.finds.root and not files and re.fullmatch(r'(?i)\s*(?:найди|поищи|find|search for) (?:остальные |все |другие |other |all |missing )?(?:репозитории(?: этого проекта| проекта)?|repositories(?: for this project)?)[.!? ]*', text):
             self.store.say(project['id'], 'owner', text, task=0)
             return self.finds.act({'project': project['id']})
         if not any(not repo['deck'] for repo in self.store.rows('SELECT deck FROM repos WHERE project=?', project['id'])):
             raise ValueError('Сначала добавьте репозиторий в проект')
-        self.say_with(project['id'], text, files)
+        self.say_with(project['id'], text, files, source=source)
+        return self.start_talk(project)
+
+    def start_talk(self, project):
         with self.lock:
             busy = project['id'] in self.thinking
             self.thinking.setdefault(project['id'], {})
@@ -696,6 +703,7 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
         return {'ok': True}
 
     def think(self, project):
+        messages = []
         try:
             while True:
                 project = self.store.one('projects', project['id'])
@@ -712,6 +720,9 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
                                                                 else 'Не получилось ответить. Напишите ещё раз.'))
             with self.lock:
                 self.thinking.pop(project['id'], None)
+                if messages and self.store.rows("SELECT 1 FROM messages WHERE project=? AND source<>'' AND id>? LIMIT 1",
+                                                project['id'], messages[-1]['id']):
+                    self.start_talk(project)
 
     def reply(self, project, messages):
         for message in messages:
@@ -737,9 +748,8 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
             reply = report.get('reply')
             report['reply'] = ((reply[:max(0, 3998 - len(note))] + '\n\n') if isinstance(reply, str) and reply else '') + note
         # Before anything is done: a stop in the middle may lose a wish, which the owner sees, but never does one twice.
-        self.store.update('projects', project['id'], heard=messages[-1]['id'])
-        if isinstance(report.get('reply'), str) and report['reply'].strip():
-            self.store.say(project['id'], 'controller', report['reply'].strip()[:4000], **author, asks=str(messages[-1]['id']) if report.get('waits') is True else '')
+        text = report['reply'].strip()[:4000] if isinstance(report.get('reply'), str) else ''
+        self.store.answered(project['id'], messages[-1]['id'], text, **author, waits=report.get('waits') is True)
         self.carry_out(project, repos, messages, report, project['heard'])
         search = report.get('find')
         if self.finds.root and (search is True or isinstance(search, str) and search.strip()):

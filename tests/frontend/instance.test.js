@@ -548,13 +548,14 @@ test('the same Telegram bot on another computer can be turned off there from her
 test('the Telegram card names a computer whose version cannot send its projects and leads to its update',async()=>{
   const routes=routesFor({local:()=>({sessions:[session('alpha')]})});
   let outdated=[{id:DECK,name:'Mac <b>Studio</b>'}];
-  routes['/api/integrations']=()=>({telegram:{available:true,configured:true,paired:true,enabled:true,bot:'deck_bot',duplicates:[],outdated}});
+  routes['/api/integrations']=()=>({telegram:{available:true,configured:true,paired:true,enabled:true,bot:'deck_bot',duplicates:[],outdated,talkless:outdated.length?[{id:"old",name:"Laptop"}]:[]}});
   const window=boot(routes);
   try{
   await settle();await settle();
   const doc=window.document,rows=()=>[...doc.querySelectorAll('#telegram_cards .card-outdated')];
   window.eval('openSettings("notifications")');await settle();
-  expect(rows().map(row=>row.querySelector('strong').textContent)).toEqual(['Mac <b>Studio</b>']);
+  expect(rows().map(row=>row.querySelector('strong').textContent)).toEqual(['Mac <b>Studio</b>','Laptop']);
+  expect(rows()[1].querySelector('p').textContent).not.toBe(rows()[0].querySelector('p').textContent);
   rows()[0].querySelector('button').click();await settle();
   expect(doc.getElementById('hub_computers').hidden).toBe(false);
   expect(doc.getElementById('hub_notifications').hidden).toBe(true);
