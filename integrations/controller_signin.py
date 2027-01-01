@@ -11,6 +11,7 @@ import time
 WAIT = 15 * 60
 SIGNED_OUT = '{0} вышел из аккаунта на этом компьютере'
 UNREACHABLE = '{0} не может связаться со службой входа на этом компьютере'
+SILENT = '{0} не отвечает на этом компьютере'
 HELP = 'Компьютер: {0}. Откройте Настройки → Агенты → Войти на этом компьютере.'
 OFFLINE = 'Компьютер: {0}. Проверьте на нём интернет, VPN или прокси.'
 QUESTION = 'Войдите в аккаунт на этом компьютере: {0}. После входа задача продолжится сама.'
@@ -67,9 +68,9 @@ def worked(agent):
 class Signin:
     def signin_failed(self, project, agent, reason, task=None):
         from .controller_agents import TITLES
-        summary = self.tr(UNREACHABLE if reason == 'unreachable' else SIGNED_OUT).replace('{0}', TITLES[agent])
+        summary = self.tr({'unreachable': UNREACHABLE, 'silent': SILENT}.get(reason, SIGNED_OUT)).replace('{0}', TITLES[agent])
         if failed(agent, self.clock()):
-            text = summary + '. ' + self.tr(OFFLINE if reason == 'unreachable' else HELP).replace('{0}', socket.gethostname())
+            text = summary + '. ' + self.tr(HELP if reason == 'signed_out' else OFFLINE).replace('{0}', socket.gethostname())
             if task:
                 self.tell(task, text)
             else:

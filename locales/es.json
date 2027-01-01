@@ -2018,6 +2018,8 @@
     "Организации GitHub": "Organizaciones de GitHub",
     "Выберите папку проектов внутри домашней папки": "Elige una subcarpeta de tu carpeta personal para los proyectos",
     "Для ежедневного поиска выберите, кто оценивает репозитории. Для модели укажите, можно ли передавать закрытые данные.": "Para buscar a diario, elige quién evalúa los repositorios. Si usas un modelo, indica si puede recibir datos de repositorios privados.",
+    "Агент перестал отвечать": "El agente dejó de responder",
+    "{0} не отвечает на этом компьютере": "{0} no responde en este ordenador",
     "{0} вышел из аккаунта на этом компьютере": "{0} ha cerrado la sesión en este equipo",
     "{0} не может связаться со службой входа на этом компьютере": "{0} no puede conectar con el servicio de inicio de sesión en este equipo",
     "Компьютер: {0}. Проверьте на нём интернет, VPN или прокси.": "Ordenador: {0}. Comprueba su conexión a Internet, la VPN o el proxy.",

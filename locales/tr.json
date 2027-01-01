@@ -2018,6 +2018,8 @@
     "Организации GitHub": "GitHub kuruluşları",
     "Выберите папку проектов внутри домашней папки": "Ev dizininin altında bir proje klasörü seçin",
     "Для ежедневного поиска выберите, кто оценивает репозитории. Для модели укажите, можно ли передавать закрытые данные.": "Günlük arama için depoları kimin değerlendireceğini seçin. Model kullanıyorsanız özel depo bilgilerinin paylaşılıp paylaşılmayacağını belirtin.",
+    "Агент перестал отвечать": "Aracı yanıt vermeyi bıraktı",
+    "{0} не отвечает на этом компьютере": "{0} bu bilgisayarda yanıt vermiyor",
     "{0} вышел из аккаунта на этом компьютере": "{0} bu bilgisayarda oturumdan çıkmış",
     "{0} не может связаться со службой входа на этом компьютере": "{0} bu bilgisayarda oturum açma hizmetine ulaşamıyor",
     "Компьютер: {0}. Проверьте на нём интернет, VPN или прокси.": "Bilgisayar: {0}. İnternet bağlantısını, VPN'i veya vekil sunucuyu kontrol edin.",

@@ -2018,6 +2018,8 @@
     "Организации GitHub": "GitHub organizations",
     "Выберите папку проектов внутри домашней папки": "Choose a projects folder below your home directory",
     "Для ежедневного поиска выберите, кто оценивает репозитории. Для модели укажите, можно ли передавать закрытые данные.": "For daily searches, choose who reviews repositories. If using a model, choose whether to share private repository details.",
+    "Агент перестал отвечать": "The agent stopped responding",
+    "{0} не отвечает на этом компьютере": "{0} does not respond on this computer",
     "{0} вышел из аккаунта на этом компьютере": "{0} is signed out on this computer",
     "{0} не может связаться со службой входа на этом компьютере": "{0} cannot reach the sign-in service on this computer",
     "Компьютер: {0}. Проверьте на нём интернет, VPN или прокси.": "Computer: {0}. Check its internet connection, VPN or proxy.",

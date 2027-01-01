@@ -50,6 +50,10 @@ class Runs:
         except (OSError, ValueError):
             return None
 
+    def heard(self, run):
+        """When the run last wrote anything."""
+        return max((path.stat().st_mtime for name in ('out', 'err') if (path := self.folder(run) / name).exists()), default=0)
+
     def alive(self, run):
         return f'ctl-{run}' in self.tmux('list-sessions', '-F', '#{session_name}', check=False).split()
 

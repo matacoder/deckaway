@@ -12,13 +12,14 @@ Trouble: an error of the program's own work (network, git) is tried again after 
 import re
 import subprocess
 
-from . import controller_briefs as briefs, controller_places as places
+from . import controller_agents as agents, controller_briefs as briefs, controller_places as places
 from .controller_limits import everywhere
 from .controller_rules import following, notes_of
 
 WRITING = ('build', 'checks', 'code_review', 'show', 'design_review', 'journey_review', 'commit', 'rollout', 'ship')
 RETURNS = {'checks': 4, 'show': 3, 'commit': 3, 'ship': 2, 'code_review': 4, 'design_review': 2, 'journey_review': 2}  # Times one may send the work back.
 POLISH = ('design_review', 'journey_review')
+UNBEGUN, SILENT = 600, 1800  # Seconds without a word: before the first step, and after it (a long test run is silent too).
 PAUSES = (60, 300)  # Seconds before the program's own failed work is tried again.
 # Questions of earlier versions that nobody has to answer any more.
 FAULT = 'Код исправляли {0} раза, но серьёзная ошибка осталась. Исправлять дальше или принять как есть?'
@@ -37,6 +38,14 @@ PLACE_QUESTION = (r'в каком репозитор|какой репозито
 
 
 class Recovery:
+    def hung(self, run):
+        """Has nothing come from this agent for too long? Every one of them tells each step as it goes; a program without
+        a network may wait for ever and say nothing. A local model's launcher watches over its own agent."""
+        if run['agent'] in ('code', 'local'):
+            return False
+        quiet = self.clock() - max(run['started'], self.runs.heard(run['id']))
+        return quiet >= SILENT or quiet >= UNBEGUN and not agents.steps(run['agent'], self.runs.text(run['id'], 'out'))
+
     # One writer in a repository.
     def writer(self, task):
         """The task that writes in this repository now, None when this one may."""

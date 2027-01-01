@@ -5,6 +5,7 @@ import shlex
 from .controller_shots import SHOTS
 
 FAILS, LONGEST = 3, 3600  # Starts of a stage in a row without a result; seconds one may take.
+HUNG = 124  # As `timeout` says it: an agent was stopped because nothing came from it any more.
 OPEN = ('queued', 'running', 'asks')
 
 

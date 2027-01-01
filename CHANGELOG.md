@@ -5,6 +5,9 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 ## 3.18.0
 
 - Start a controller conversation without a repository. Standalone files get a local project folder automatically. Settings show its path.
+## 3.17.4
+
+- An agent that hangs without a word is stopped after 10 minutes (30 once it has begun) and another one takes the step; you are told when it does not respond at all. Before, the step waited an hour and went to the same agent again.
 
 ## 3.17.3
 

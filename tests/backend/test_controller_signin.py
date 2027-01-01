@@ -258,6 +258,63 @@ class StatusTest(Isolation, PanelCase):
             self.assertTrue(self.panel.agent_status('claude')['logged_in'])
 
 
+class HangingTest(Isolation, LimitCase):
+    """An agent that keeps running and says nothing: another one takes the step long before the hour is over."""
+    def setUp(self):
+        super().setUp()
+        self.isolate()
+        self.hanging, self.written, self.ended = 'claude', '', []
+        for name, stand_in in (('alive', lambda run: True), ('end', self.ended.append), ('heard', lambda run: self.at)):
+            patched = patch.object(self.control.runs, name, stand_in)
+            patched.start()
+            self.addCleanup(patched.stop)
+        self.at = 0
+
+    def run_stage(self, run, *args, **kwargs):
+        super().run_stage(run, *args, **kwargs)
+        if self.control.store.one('runs', run)['agent'] == self.hanging:
+            folder = self.control.runs.folder(run)
+            (folder / 'exit').unlink()
+            (folder / 'out').write_text(self.written)
+
+    def runs_of(self, task):
+        return self.control.store.rows('SELECT * FROM runs WHERE task=? ORDER BY id', task)
+
+    def test_one_that_never_began_gives_way_and_is_told_once(self):
+        task = self.begun()
+        self.turn()
+        first = self.runs_of(task)[0]
+        self.assertEqual((first['agent'], first['state']), ('claude', 'running'))
+        self.now += 599
+        self.turn()
+        self.assertEqual(len(self.runs_of(task)), 1)
+        self.now += 1
+        self.turn()
+        rows = self.runs_of(task)
+        self.assertEqual((rows[0]['state'], self.ended), ('failed', [first['id']]))
+        self.assertNotIn(rows[1]['agent'], ('claude', 'code'))
+        self.assertEqual(self.state(task)['data']['fails'], 0)
+        self.assertEqual(len([n for n in self.control.store.rows('SELECT * FROM news') if 'VPN' in n['text']]), 1)
+        self.assertFalse(signin.ready('claude', self.now))
+
+    def test_one_at_work_has_more_time(self):
+        self.written = json.dumps({'type': 'assistant', 'message': {'content': [{'type': 'text', 'text': 'Looking'}]}})
+        task = self.begun()
+        self.turn()
+        self.now += 1799
+        self.turn()
+        self.assertEqual(len(self.runs_of(task)), 1)
+        self.at = self.now  # It has just written something.
+        self.now += 1799
+        self.turn()
+        self.assertEqual(len(self.runs_of(task)), 1)
+        self.now += 1
+        self.turn()
+        self.assertEqual(self.runs_of(task)[0]['state'], 'failed')
+        self.assertGreater(len(self.runs_of(task)), 1)
+        self.assertTrue(signin.ready('claude', self.now))  # It works here: only this run got stuck.
+
+
 class MigrationTest(Isolation, unittest.TestCase):
     def test_existing_news_keep_ids_cursors_and_foreign_keys(self):
         import sqlite3

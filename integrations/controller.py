@@ -29,7 +29,7 @@ from .controller_queue import Queue
 from .controller_recovery import POLISH, NOT_PASSED, RETURNS, Recovery
 from .controller_rollout import Rollout
 from .controller_routing import Routing
-from .controller_rules import FAILS, LONGEST, OPEN, branch, checked, clean, commit_message, following, given, later_of, notes_of, pages_of
+from .controller_rules import FAILS, HUNG, LONGEST, OPEN, branch, checked, clean, commit_message, following, given, later_of, notes_of, pages_of
 from .controller_runs import Runs, git
 from .controller_seen import WAIT, WAIT_LOOKING, Seen
 from .controller_store import Store
@@ -235,10 +235,13 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
         run = task['data'].get('run')
         if not run:
             return self.launch(project, task)
-        code = self.runs.code(run)
-        began = self.store.one('runs', run)['started']
-        if code is None and self.runs.alive(run) and self.clock() - began < LONGEST:
-            return None
+        code, row = self.runs.code(run), self.store.one('runs', run)
+        if code is None and self.runs.alive(run):
+            if self.hung(row):
+                self.runs.end(run)  # Another agent goes on in this very tree.
+                return self.finish(project, task, row, HUNG)
+            if self.clock() - row['started'] < LONGEST:
+                return None
         if code is None:
             code = self.runs.code(run)  # It may have ended between the two looks.
         if code is None and task['stage'] in STEPS:
@@ -339,6 +342,10 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
         by_agent = run['agent'] != 'code' and code is not None
         errors = self.runs.text(run['id'], 'err')
         auth = agents.signed_out(run['agent'], output, errors, code) if by_agent else ''
+        if code == HUNG and not auth and not agents.steps(run['agent'], output):
+            auth = 'silent'  # It never began: the next step would wait for it just as long.
+        if code == HUNG:
+            why = 'Агент перестал отвечать'
         spent = by_agent and agents.spent(output, errors)
         why = self.tr('Прервано' if code is None else 'Лимит исчерпан' if spent else why or 'Агент не дал ответа в нужном виде')
         if auth:

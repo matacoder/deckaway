@@ -2018,6 +2018,8 @@
     "Организации GitHub": "Organisasi GitHub",
     "Выберите папку проектов внутри домашней папки": "Pilih subfolder di direktori utama untuk proyek",
     "Для ежедневного поиска выберите, кто оценивает репозитории. Для модели укажите, можно ли передавать закрытые данные.": "Untuk pencarian harian, pilih penilai repositori. Jika memakai model, tentukan apakah detail repositori privat boleh dibagikan.",
+    "Агент перестал отвечать": "Agen berhenti merespons",
+    "{0} не отвечает на этом компьютере": "{0} tidak merespons di komputer ini",
     "{0} вышел из аккаунта на этом компьютере": "{0} telah keluar dari akun di komputer ini",
     "{0} не может связаться со службой входа на этом компьютере": "{0} tidak dapat menghubungi layanan masuk di komputer ini",
     "Компьютер: {0}. Проверьте на нём интернет, VPN или прокси.": "Komputer: {0}. Periksa koneksi internet, VPN, atau proksinya.",
