@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import threading
 
-from . import controller_agents as agents
+from . import controller_agents as agents, controller_signin as signin
 from .controller_local import Lease, Relay, PING
 
 
@@ -31,22 +31,33 @@ def local(model, prompt):
 
 
 def cloud(engine, project, agent, prompt):
+    signin.refresh()
     now = engine.clock()
-    if agent not in agents.workers() or agents.standing(engine.usage(),now).get(agent) not in ('on_pace','plenty'):
+    if not signin.ready(agent, now) or agent not in agents.workers() or agents.standing(engine.usage(),now).get(agent) not in ('on_pace','plenty'):
         raise RuntimeError()
     with engine.store.connect() as db:
         db.execute('DELETE FROM watch_calls WHERE at<=?',(now-86400,))
         if db.execute('SELECT count(*) FROM watch_calls WHERE project=?',(project,)).fetchone()[0]>=48:
             raise RuntimeError()
         db.execute('INSERT INTO watch_calls VALUES(?,?)',(project,now))
+    if not signin.claim(agent, now):
+        raise RuntimeError()
     with tempfile.TemporaryDirectory() as folder:
         cmd = agents.command(agent,'talk',agents.model(agent,'talk'),folder,attached=True)
         if agent=='codex':
             cmd.insert(2,'--ignore-user-config')
         else:
             cmd.extend(['--disable-slash-commands','--setting-sources=','--no-session-persistence'])
-        result = subprocess.run(cmd,cwd=folder,input=prompt,text=True,capture_output=True,timeout=100,check=True)
-        return agents.answer(agent,result.stdout)
+        result = subprocess.run(cmd,cwd=folder,input=prompt,text=True,capture_output=True,timeout=100)
+        answer = agents.answer(agent,result.stdout)
+        if not agents.report(answer) and (auth := agents.signed_out(agent, result.stdout, result.stderr, result.returncode)):
+            engine.signin_failed(project, agent, auth)
+            raise RuntimeError()
+        if result.returncode:
+            raise RuntimeError()
+        if agents.report(answer):
+            engine.signin_worked(project, agent)
+        return answer
 
 
 def classify(engine, project, w, text, titles):

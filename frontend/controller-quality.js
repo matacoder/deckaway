@@ -35,7 +35,7 @@ function ctlMaker(run,extra,grade){
 }
 function ctlVerdict(run,decisions,batch=[run]){
   const outcome=run.outcome||{},backs=batch.flatMap(ctlReturnEvents),grade=outcome.grade;
-  const reasons={base:"основная ветка изменилась",addition:"дополнение владельца",empty:"ничего не изменено",commit:"только текст коммита",limit:"лимит",failure:"сбой"};
+  const reasons={base:"основная ветка изменилась",addition:"дополнение владельца",empty:"ничего не изменено",commit:"только текст коммита",limit:"лимит",signin:"Агенту нужен вход",failure:"сбой"};
   const reason=CTL_LOCAL_ENDS[run.local?.end]||reasons[outcome.reason];
   const remarks=batch.filter(r=>r.state==="changes").length;
   const decision=decisions.get(run.id);

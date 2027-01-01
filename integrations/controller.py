@@ -19,6 +19,8 @@ from .controller_finds import Finds
 from .controller_files import Files, folders, worded
 from .controller_judge import Judge, named
 from .controller_limits import Limits
+from . import controller_signin as signin
+from .controller_signin import Signin
 from .controller_outbox import Outbox
 from .controller_prepare import STEPS, Prepare
 from .controller_quality import Quality
@@ -41,7 +43,7 @@ RED = 65  # EX_DATAERR from the ship command: the work does not pass its checks 
 OWNER = 78  # EX_CONFIG from a project's own command: the computer is at fault, not the work; the owner decides.
 REFIT = 75  # EX_TEMPFAIL from the rollout: the branch has moved on and the work no longer fits it.
 REFITS = 3
-class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions, Routing, Limits, Recovery, Outbox):
+class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions, Routing, Limits, Recovery, Outbox):
     def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time, local=lambda: None, models=list):
         self.store, self.runs = Store(Path(directory) / 'controllers.sqlite3', clock), Runs(Path(directory) / 'controller', tmux)
         self.usage, self.language, self.tr, self.clock = usage, language, tr, clock
@@ -88,6 +90,7 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
         candidates = self.store.rows("SELECT * FROM tasks WHERE state='running' AND stage='build'")
         if any(self.lends(row) and not row['data'].get('run') and not self.writer(row) for row in candidates):
             self.automatic_catalog = self.borrow() or {}
+        signin.refresh()
         self.usage_read = self.look()  # Before the lock: it may be slow.
         try:
             with self.lock:
@@ -254,9 +257,10 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
             return self.failed(project, task, run, code, output)
         if stage in ('samples', 'mockup') and not self.drawn(task, stage):
             return self.failed(project, task, run, code, output, 'Агент не подготовил файл')
+        self.signin_worked(project['id'], run['agent'])
         state = 'changes' if report.get('verdict') == 'changes' else 'ok'
         self.store.update('runs', run['id'], state=state, finished=self.clock(), report=report, local={**run['local'], 'end': 'done'} if run['agent'] == 'local' else {})
-        data = {name: value for name, value in task['data'].items() if name not in ('spent', 'limit')} | {'run': None, 'tried': [], 'fails': 0}
+        data = {name: value for name, value in task['data'].items() if name not in ('spent', 'limit', 'signin')} | {'run': None, 'tried': [], 'fails': 0}
         if stage not in COMMANDS:
             data['reports'] = {**data.get('reports', {}), stage: report}
             data['author'] = {**data.get('author', {}), stage: run['agent']}
@@ -310,18 +314,22 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
     def failed(self, project, task, run, code, output, why='', tail=''):
         """No usable answer: another vendor takes the same stage."""
         by_agent = run['agent'] != 'code' and code is not None
-        spent = by_agent and agents.spent(output, self.runs.text(run['id'], 'err'))
+        errors = self.runs.text(run['id'], 'err')
+        auth = agents.signed_out(run['agent'], output, errors, code) if by_agent else ''
+        spent = by_agent and agents.spent(output, errors)
         why = self.tr('Прервано' if code is None else 'Лимит исчерпан' if spent else why or 'Агент не дал ответа в нужном виде')
-        outcome = {**run['outcome'], 'reason': 'limit' if spent else 'failure'} if run['outcome'] else {}
+        if auth:
+            why = self.signin_failed(project['id'], run['agent'], auth, task)
+        outcome = {**run['outcome'], 'reason': 'signin' if auth else 'limit' if spent else 'failure'} if run['outcome'] else {}
         self.store.update('runs', run['id'], state='failed', finished=self.clock(), outcome=outcome,
                           report={'summary': why, 'notes': [tail] if tail else []})
-        data = {**task['data'], 'run': None, 'fails': task['data'].get('fails', 0) + 1}
+        data = {**task['data'], 'run': None, 'fails': task['data'].get('fails', 0) + (0 if auth else 1)}
         if by_agent:
             data['tried'] = [*data.get('tried', []), run['agent']]
         if spent:
             data['spent'] = [*data.get('spent', []), run['agent']]
         self.store.update('tasks', task['id'], data=data)
-        if data['fails'] >= FAILS:
+        if not auth and data['fails'] >= FAILS:
             if self.by_limit({**task, 'data': data}):
                 return self.limited({**task, 'data': data})
             return self.ask({**task, 'data': data}, self.tr('Три попытки подряд не дали результата. Попробовать ещё раз?') + f' ({why})')
@@ -543,16 +551,19 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
             print(f'Controller tracker: {type(error).__name__}', flush=True)
             self.store.say(task['project'], 'event', self.tr('Не получилось отметить результат в трекере проекта'), task['id'])
 
-    def ask(self, task, question, choice='', known=False):
+    def ask(self, task, question, choice='', known=False, signin_wait=False):
         """`choice`: what the page offers to press. local: again or a cloud agent; place: the project's repositories, also
         whenever the search for one stops; merge: the earlier task or a new one; limit: now or wait (`Limits`); again: only that.
         `known`: the owner has heard of it already, so only the conversation says it."""
         choice = choice or ('place' if task['stage'] == 'place' else '')
         # Any other question ends the waiting for limits, also a quiet one: it must be seen.
-        data = {name: value for name, value in task['data'].items() if name not in ('spent', 'writing', 'behind', 'stumbles', 'until') and (name != 'limit' or choice == 'limit')}
+        data = {name: value for name, value in task['data'].items() if name not in ('spent', 'writing', 'behind', 'stumbles', 'until', 'signin') and (name != 'limit' or choice == 'limit')}
         # `asked` numbers the questions of a task: an answer counts only for the very question it was given to.
-        data.update(question=question, choice=choice, run=None, asked=data.get('asked', 0) + 1)
-        if self.transition(task, task['stage'], data, asking=True) and task.get('state') != 'asks':
+        repeat = signin_wait and bool(task['data'].get('signin'))
+        data.update(question=question, choice=choice, run=None, asked=data.get('asked', 0) + (0 if repeat else 1))
+        if signin_wait:
+            data['signin'] = True
+        if self.transition(task, task['stage'], data, asking=True) and task.get('state') != 'asks' and not repeat:
             self.alert(task, f"{task['title']}\n{self.explained(question, choice)}", known)
 
     # What the owner does.
@@ -742,8 +753,9 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
         return report, author
 
     def attempts(self, project, ask, states, seen):
+        signin.refresh()
         start, readers, best = time.monotonic(), seen.readers(), None
-        available = [agent for agent in agents.PROGRAMS if agents.program(agent)]
+        available = [agent for agent in agents.PROGRAMS if agents.program(agent) and signin.ready(agent, self.clock())]
         spent = {agent for agent in available if states.get(agent) == 'blocked'}
         # Try every reader before accepting an answer without the pictures.
         retry = set(available) - readers
@@ -754,6 +766,8 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
             tried = []
             while agent := agents.pick('talk', states, candidates.intersection(available), tried=tried):
                 tried.append(agent)
+                if not signin.claim(agent, self.clock()):
+                    continue
                 author = {'agent': agent, 'model': agents.model(agent, 'talk')}
                 with self.lock:
                     self.thinking[project] = author
@@ -769,6 +783,7 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
                     continue
                 report = agents.report(agents.answer(agent, result.stdout))
                 if report:
+                    self.signin_worked(project, agent)
                     if plain:
                         return report, author, set()
                     opened, errors = agents.opened_copies(agent, result.stdout, files)
@@ -781,7 +796,10 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
                     # A usable interpretation of the request matters more than a count of pictures.
                     if best is None or self.answer_rank(report, opened) > self.answer_rank(best[0], best[2]):
                         best = report, author, opened
-                if agents.spent(result.stdout, result.stderr):
+                if not report and (auth := agents.signed_out(agent, result.stdout, result.stderr, result.returncode)):
+                    self.signin_failed(project, agent, auth)
+                    available.remove(agent)
+                elif agents.spent(result.stdout, result.stderr):
                     spent.add(agent)
                 elif files:
                     retry.add(agent)

@@ -2566,6 +2566,7 @@ _version_cache_lock = threading.Lock()
 
 
 def agent_status(agent):
+    from integrations.controller_signin import known
     home = os.path.expanduser("~")
     if agent == "claude-kimi":
         return {**agent_status("claude"), "logged_in": kimi_config.status()["configured"]}
@@ -2611,7 +2612,7 @@ def agent_status(agent):
     logged_in = os.path.exists(auth)
     if agent == "claude" and sys.platform == "darwin" and not logged_in and installed:
         logged_in = bool(cached("claude-keychain", 60, claude_credentials).get("claudeAiOauth", {}).get("accessToken"))
-    return {"installed": installed, "version": version, "logged_in": logged_in}
+    return {"installed": installed, "version": version, "logged_in": logged_in and not known(agent)}
 
 
 # ---- server info & subscription limits ---------------------------------------------------

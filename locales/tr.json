@@ -2009,6 +2009,12 @@
     "не удалось проверить": "kontrol edilemedi",
     "Организации GitHub": "GitHub kuruluşları",
     "Выберите папку проектов внутри домашней папки": "Ev dizininin altında bir proje klasörü seçin",
-    "Для ежедневного поиска выберите, кто оценивает репозитории. Для модели укажите, можно ли передавать закрытые данные.": "Günlük arama için depoları kimin değerlendireceğini seçin. Model kullanıyorsanız özel depo bilgilerinin paylaşılıp paylaşılmayacağını belirtin."
+    "Для ежедневного поиска выберите, кто оценивает репозитории. Для модели укажите, можно ли передавать закрытые данные.": "Günlük arama için depoları kimin değerlendireceğini seçin. Model kullanıyorsanız özel depo bilgilerinin paylaşılıp paylaşılmayacağını belirtin.",
+    "{0} вышел из аккаунта на этом компьютере": "{0} bu bilgisayarda oturumdan çıkmış",
+    "{0} не может связаться со службой входа на этом компьютере": "{0} bu bilgisayarda oturum açma hizmetine ulaşamıyor",
+    "Компьютер: {0}. Проверьте на нём интернет, VPN или прокси.": "Bilgisayar: {0}. İnternet bağlantısını, VPN'i veya vekil sunucuyu kontrol edin.",
+    "Компьютер: {0}. Откройте Настройки → Агенты → Войти на этом компьютере.": "Bilgisayar: {0}. Bu bilgisayarda Ayarlar → Ajanlar → Oturum aç yolunu izleyin.",
+    "Войдите в аккаунт на этом компьютере: {0}. После входа задача продолжится сама.": "Bu bilgisayarda oturum açın: {0}. Oturum açtıktan sonra görev otomatik olarak devam edecek.",
+    "{0} снова работает на этом компьютере": "{0} bu bilgisayarda yeniden çalışıyor"
   }
 }

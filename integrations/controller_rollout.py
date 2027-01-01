@@ -104,6 +104,7 @@ class Rollout:
         report = agents.report(agents.answer(run['agent'], output))
         if code != 0 or not isinstance(report, dict) or not isinstance(report.get('summary'), str):
             return self.failed(project, task, run, code, output)
+        self.signin_worked(project['id'], run['agent'])
         question, line = report.get('question'), report.get('ship')
         if not isinstance(question, str) or not isinstance(line, str) or (line != '' and not valid_line(line)):
             return self.failed(project, task, run, code, output)

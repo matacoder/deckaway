@@ -198,6 +198,40 @@ def spent(output, errors):
     return bool(LIMIT.search(errors[-4000:] + '\n' + '\n'.join(line for line in output.splitlines() if heard(line))[-4000:]))
 
 
+def signed_out(agent, output, errors, code=1):
+    """Only a failed request's vendor errors, never tool results or a usable answer.
+
+    Claude sometimes reports authentication as its last assistant message; accept
+    only the complete known error on a nonzero exit, never arbitrary prose.
+    """
+    if agent not in ('claude', 'codex') or code is None:
+        return ''
+    if report(answer(agent, output)):
+        return ''
+    auth = re.compile(r'failed to authenticate: oauth session expired and could not be refreshed|please run /login|invalid api key|authentication_error|not logged in|oauth session expired and could not be refreshed', re.I)
+    own, last = [errors[-4000:]], ''
+    for event in events(output):
+        kind = event.get('type')
+        if kind == 'result' and event.get('is_error') is not False:
+            own.append(json.dumps({key: event.get(key) for key in ('result', 'errors', 'error')}))
+        elif kind in ('error', 'turn.failed'):
+            own.append(json.dumps(event))
+        elif kind == 'item.completed' and (event.get('item') or {}).get('type') == 'error':
+            own.append(json.dumps(event['item']))
+        elif agent == 'claude' and code != 0 and kind == 'assistant':
+            parts = (event.get('message') or {}).get('content') or []
+            last = '\n'.join(p.get('text', '') for p in parts if p.get('type') == 'text').strip()
+    if auth.fullmatch(last):
+        own.append(last)
+    text = '\n'.join(own)
+    # A bare 401 may come from some tool server of the owner's: only the vendor's own address counts.
+    if agent == 'codex' and re.search(r'failed to refresh token: error sending request for url \(https://auth\.openai\.com/oauth/token\)', text, re.I):
+        return 'unreachable'
+    if auth.search(text) or (agent == 'codex' and re.search(r'failed to refresh token|refresh token.*(?:refused|revoked|expired|invalid|401)|\b401 unauthorized\b[^\n]*\b(?:chatgpt|openai)\.com', text, re.I)):
+        return 'signed_out'
+    return ''
+
+
 def report(text):
     """The last JSON object of an answer: agents put words or a fence around it however they are asked."""
     decoder, found = json.JSONDecoder(), None

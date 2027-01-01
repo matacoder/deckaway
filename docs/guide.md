@@ -477,6 +477,19 @@ closed meanwhile, or its computer is off, the bot says so. News of tasks (queued
 come with their pictures, and "Wait, don't take it" under them cancels the task. Connected computers need DeckAway 3.8
 or later; the Telegram card names those that must be updated first.
 
+When a controller detects that Claude or Codex has signed out, it tells you once in the project's conversation
+and through the usual project notification, naming the computer. Open **Settings → Agents → Sign in** on that
+computer. Settings offers the sign-in button even if an old credentials file is still present. If Codex cannot
+reach its sign-in service, the notice says so; restore that computer's connection to the service as well.
+The controller immediately tries another suitable agent across stages, repository selection and conversation
+replies; watchers also leave the affected agent out. These failures do not count as bad model results or use the
+three-attempt failure allowance. With no suitable agent left, tasks ask for sign-in and continue automatically.
+Changed credentials allow the next real request to try again; otherwise a real request may retry once every
+15 minutes, including Claude sign-ins stored in the macOS Keychain. No extra model request is made to check
+sign-in. One short conversation event confirms recovery. The known failure is kept in memory on this computer;
+a panel restart forgets it, and the next failed request will report it again. Local models are unaffected.
+
+
 When a repository has no rollout command, the controller reads its instructions, release skills, scripts and CI
 in a read-only step after commit. It saves the discovered command in the project's repository settings and enables
 automatic rollout; you can change both there. With no documented procedure, it fetches, rebases onto the configured

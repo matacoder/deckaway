@@ -13,7 +13,7 @@ try:
 except ModuleNotFoundError:
     locales = None
 
-from . import controller_agents as agents
+from . import controller_agents as agents, controller_signin as signin
 from .controller_additions import PLANNING
 from .controller_rules import quiet
 
@@ -45,7 +45,7 @@ class Limits:
         if self.old_questions is None:
             self.old_questions = earlier_questions() if any(task['state'] == 'asks' for task in tasks) else ()
         queued = self.store.rows("SELECT id FROM tasks WHERE state='queued' AND start_after<=? LIMIT 1", self.clock())
-        if not queued and not any(task['state'] == 'running' or task['data'].get('limit') or self.asked_before(task) for task in tasks):
+        if not queued and not any(task['state'] == 'running' or task['data'].get('limit') or task['data'].get('signin') or self.asked_before(task) for task in tasks):
             return False  # Idle snapshot. Work arriving before the lock needs a fresh look.
         try:
             return self.usage() or {}
@@ -59,7 +59,7 @@ class Limits:
     # Who takes a step.
     def able(self, stage):
         here = agents.workers()
-        return [agent for agent in agents.PROGRAMS if agent in agents.FIT.get(stage, ()) and agent in here]
+        return [agent for agent in agents.PROGRAMS if agent in agents.FIT.get(stage, ()) and agent in here and signin.ready(agent, self.clock())]
 
     def choose(self, stage, data):
         """The agent for this start, None when nobody is left. One that gave no answer is asked again only after all others."""
@@ -71,10 +71,15 @@ class Limits:
             agent = agents.pick(stage, {}, here, avoid=avoid, tried=tried)
         if agent is None and (agent := agents.pick(stage, states, here, avoid=avoid, tried=spent)):
             data['tried'] = list(spent)
+        while agent and not signin.claim(agent, self.clock()):
+            here.remove(agent)  # A conversation or watcher took the trial meanwhile.
+            agent = agents.pick(stage, {} if (data.get('limit') or {}).get('force') else states, here, avoid=avoid, tried=data.get('tried', []))
         return agent
 
     def nobody(self, task):
         """No agent for the step: none on this computer, or all of them out of their limits."""
+        if self.signin_question(task):
+            return None
         if self.able(task['stage']):
             return self.limited(task)
         missing = [agent for agent in agents.PROGRAMS if agent in agents.FIT[task['stage']]]
@@ -114,6 +119,8 @@ class Limits:
         """The oldest waiting task of the project that can go on, already going: one at a look."""
         if self.usage_read is None or self.store.settings(project)['paused']:
             return None
+        if task := self.signin_returned(project):
+            return task
         states = self.limits()
         for task in self.store.rows("SELECT * FROM tasks WHERE project=? AND state='asks' ORDER BY id", project['id']):
             if task['data'].get('choice') != 'limit':

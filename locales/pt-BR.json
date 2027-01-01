@@ -2009,6 +2009,12 @@
     "не удалось проверить": "não foi possível verificar",
     "Организации GitHub": "Organizações do GitHub",
     "Выберите папку проектов внутри домашней папки": "Escolha uma subpasta da pasta pessoal para os projetos",
-    "Для ежедневного поиска выберите, кто оценивает репозитории. Для модели укажите, можно ли передавать закрытые данные.": "Para pesquisar diariamente, escolha quem avalia os repositórios. Se usar um modelo, indique se ele pode receber dados de repositórios privados."
+    "Для ежедневного поиска выберите, кто оценивает репозитории. Для модели укажите, можно ли передавать закрытые данные.": "Para pesquisar diariamente, escolha quem avalia os repositórios. Se usar um modelo, indique se ele pode receber dados de repositórios privados.",
+    "{0} вышел из аккаунта на этом компьютере": "{0} está desconectado neste computador",
+    "{0} не может связаться со службой входа на этом компьютере": "{0} não consegue acessar o serviço de login neste computador",
+    "Компьютер: {0}. Проверьте на нём интернет, VPN или прокси.": "Computador: {0}. Verifique a conexão com a internet, a VPN ou o proxy.",
+    "Компьютер: {0}. Откройте Настройки → Агенты → Войти на этом компьютере.": "Computador: {0}. Abra Configurações → Agentes → Entrar neste computador.",
+    "Войдите в аккаунт на этом компьютере: {0}. После входа задача продолжится сама.": "Entre na conta neste computador: {0}. A tarefa continuará automaticamente após o login.",
+    "{0} снова работает на этом компьютере": "{0} voltou a funcionar neste computador"
   }
 }
