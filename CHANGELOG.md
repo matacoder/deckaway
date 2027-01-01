@@ -7,6 +7,7 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 - Start a controller conversation without a repository. Standalone files get a local project folder automatically. Settings show its path.
 ## 3.17.4
 
+- Codex without a sign-in on the project's computer gets no work from the controller and you are told once; a sign-in in Windows does not count for Linux (WSL) on the same computer.
 - An agent that hangs without a word is stopped after 10 minutes (30 once it has begun) and another one takes the step; you are told when it does not respond at all. Before, the step waited an hour and went to the same agent again.
 
 ## 3.17.3

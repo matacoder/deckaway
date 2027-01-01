@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from integrations import controller_agents as agents  # noqa: E402
+from integrations import controller_agents as agents, controller_signin as signin  # noqa: E402
 from integrations import controller_places as places, controller_prepare as prepare, controller_shots as shots  # noqa: E402
 from integrations.controller import Controller, checked  # noqa: E402
 from integrations.controller_rules import takes  # noqa: E402
@@ -53,6 +53,9 @@ class ControllerCase(unittest.TestCase):
         patched = patch.object(agents, 'program', side_effect=lambda agent: f'/bin/{agent}')
         patched.start()
         self.addCleanup(patched.stop)
+        entered = patch.object(signin, 'entered', return_value=True)
+        entered.start()
+        self.addCleanup(entered.stop)
         sandbox = patch.object(agents, 'sandboxed', return_value=True)
         self.sandbox = sandbox.start()
         self.addCleanup(sandbox.stop)

@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from integrations import controller_watch_model, telegram_groups, public_web
+from integrations import controller_signin, controller_watch_model, telegram_groups, public_web
 from integrations.controller import Controller
 from integrations.telegram import Telegram
 
@@ -16,6 +16,9 @@ class WatchTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.engine = Controller(folder.name,None,lambda:{},'ru',clock=lambda:1000)
+        entered = patch.object(controller_signin, 'entered', return_value=True)
+        entered.start()
+        self.addCleanup(entered.stop)
         self.watch = self.engine.watch
         self.project = self.engine.save_project({'name':'test'})['id']
         self.store = self.engine.store

@@ -3,7 +3,9 @@
 Memory only; credential stamps are refreshed outside the controller lock. A Keychain
 sign-in is discovered by a real trial after fifteen minutes, without reading secrets.
 """
+import os
 from pathlib import Path
+import re
 import socket
 import threading
 import time
@@ -16,7 +18,19 @@ HELP = 'Компьютер: {0}. Откройте Настройки → Аге�
 OFFLINE = 'Компьютер: {0}. Проверьте на нём интернет, VPN или прокси.'
 QUESTION = 'Войдите в аккаунт на этом компьютере: {0}. После входа задача продолжится сама.'
 RECOVERED = '{0} снова работает на этом компьютере'
-_lock, _blocked, _stamps = threading.RLock(), {}, {}
+_lock, _blocked, _stamps, _absent = threading.RLock(), {}, {}, set()
+
+
+def entered():
+    """Has Codex anything to sign in with here? Without it every request waits for ever instead of failing. A sign-in
+    in Windows is not one for Linux on the same computer. Claude may keep its own in the Keychain and says so itself."""
+    home = Path(os.environ.get('CODEX_HOME') or Path.home() / '.codex')
+    if (home / 'auth.json').exists() or os.environ.get('OPENAI_API_KEY') or os.environ.get('CODEX_API_KEY'):
+        return True
+    try:
+        return bool(re.search(r'^\s*(cli_auth_credentials_store|model_provider|profile)\s*=', (home / 'config.toml').read_text(errors='replace'), re.M))
+    except OSError:
+        return False
 
 
 def refresh():
@@ -31,6 +45,9 @@ def refresh():
             if agent in _blocked and agent in _stamps and stamp != _stamps[agent]:
                 _blocked[agent]['next'] = 0
             _stamps[agent] = stamp
+    here = entered()
+    with _lock:
+        (_absent.discard if here else _absent.add)('codex')
 
 
 def known(agent):
@@ -40,7 +57,7 @@ def known(agent):
 
 def ready(agent, now=None):
     with _lock:
-        return agent not in _blocked or _blocked[agent]['next'] <= (time.time() if now is None else now)
+        return agent not in _absent and (agent not in _blocked or _blocked[agent]['next'] <= (time.time() if now is None else now))
 
 
 def claim(agent, now):
@@ -78,6 +95,13 @@ class Signin:
                 self.store.report(project, 0, text, False, [])
                 self.notice({'id': None}, text)
         return summary
+
+    def signin_absent(self, project, stage, task):
+        """Tell once about an agent that worked here before and has no sign-in now."""
+        from . import controller_agents as agents
+        for agent in sorted(_absent):
+            if agent in agents.FIT[stage] and not known(agent) and agents.program(agent) and (Path.home() / f'.{agent}/sessions').is_dir():
+                self.signin_failed(project['id'], agent, 'signed_out', task)
 
     def signin_worked(self, project, agent):
         from .controller_agents import TITLES

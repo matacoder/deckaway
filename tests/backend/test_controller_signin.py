@@ -11,6 +11,7 @@ from support import PanelCase
 from test_controller import said
 from test_controller_limits import LimitCase
 
+ENTERED = signin.entered
 EXPIRED = 'Failed to authenticate: OAuth session expired and could not be refreshed'
 NETWORK = 'ERROR codex_login::auth::manager: Failed to refresh token: error sending request for url (https://auth.openai.com/oauth/token)'
 
@@ -21,8 +22,8 @@ def error(text=EXPIRED):
 
 class Isolation:
     def isolate(self):
-        for name in ('_blocked', '_stamps'):
-            mocked = patch.object(signin, name, {})
+        for name, empty in (('_blocked', {}), ('_stamps', {}), ('_absent', set())):
+            mocked = patch.object(signin, name, empty)
             mocked.start()
             self.addCleanup(mocked.stop)
 
@@ -256,6 +257,43 @@ class StatusTest(Isolation, PanelCase):
             self.assertFalse(self.panel.agent_status('claude')['logged_in'])
             signin.worked('claude')
             self.assertTrue(self.panel.agent_status('claude')['logged_in'])
+
+
+class AbsentTest(Isolation, LimitCase):
+    """Codex without a sign-in on this computer hangs for ever: it gets no work, and its owner hears of it once."""
+    def setUp(self):
+        super().setUp()
+        self.isolate()
+        (self.root / 'home/.codex/sessions').mkdir(parents=True)
+        home = patch.object(Path, 'home', return_value=self.root / 'home')
+        home.start()
+        self.addCleanup(home.stop)
+
+    def test_another_agent_works_until_the_owner_signs_in(self):
+        signin.entered.return_value = False
+        self.begun()
+        for _ in range(12):
+            self.turn()
+        used = [agent for _, agent in self.stages]
+        self.assertIn('claude', used)
+        self.assertNotIn('codex', used)
+        told = [row for row in self.control.store.rows('SELECT * FROM news') if row['text'].startswith('Codex')]
+        self.assertEqual(len(told), 1)
+        signin.entered.return_value = True
+        signin.refresh()
+        self.assertTrue(signin.ready('codex', self.now + signin.WAIT))
+
+    def test_what_counts_as_a_sign_in(self):
+        entered, home = ENTERED, self.root / 'home/.codex'
+        with patch.dict('os.environ', clear=True):
+            self.assertFalse(entered())
+            (home / 'config.toml').write_text('model = "gpt-6-astra"\n')
+            self.assertFalse(entered())
+            (home / 'config.toml').write_text('cli_auth_credentials_store = "keyring"\n')
+            self.assertTrue(entered())
+            (home / 'config.toml').unlink()
+            (home / 'auth.json').write_text('{}')
+            self.assertTrue(entered())
 
 
 class HangingTest(Isolation, LimitCase):

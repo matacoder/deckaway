@@ -186,6 +186,8 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
             ready, lent = self.lent_model(task)
             if not ready:
                 return None
+            if not lent:
+                self.signin_absent(project, stage, task)
             agent = 'local' if lent else self.choose(stage, data)
             if agent is None:
                 return self.nobody(task)
