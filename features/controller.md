@@ -13,7 +13,7 @@ List only task paths in `trees`. Leave duty trees out. The controller prefers cl
 
 Setup runs on onboarding and for new permanent copies. With no pool, opt in to setup per task with `each: "yes"`. Make setup repeatable. Keep dependencies and private settings ignored by Git or outside the checkout. Tracked changes and unignored new files are removed before the trial and after it. Temporary task copies skip the trial. A failed trial retries from setup in the reserved copy.
 
-Automatic rollout keeps the checkout through commit and ship. A later manual rollout prepares a missing or unfinished checkout before restoring the task branch. While the pool is busy it retries every minute until cancelled. An error stops the wait and appears in the conversation. Only the repository's ship command publishes.
+Automatic rollout keeps the checkout through commit and ship. A later manual rollout prepares a missing or unfinished checkout before restoring the task branch. While the pool is busy it retries every minute until cancelled. An error stops the wait and appears in the conversation. Only the program executes the ship command. When it is empty, the read-only rollout stage reads repository instructions, release skills, scripts and CI; it validates and saves the documented command with automatic rollout enabled. An owner edit made meanwhile wins. Without a documented procedure the program fetches, rebases onto the configured base (or default branch), and pushes HEAD there, with hooks enabled. Rebase conflicts abort and exit 75; a push race also exits 75 so the controller refits. Discovery is serialized per repository and retries three failed agent answers before asking. Ambiguous production targets or missing access may ask the owner; answers return to rollout. Older finished branches also offer Roll out and use discovery first. Preparation tasks never roll out; watcher tasks retain their release decision. A repository without a remote for its base finishes in its branch with an explicit explanation.
 
 ## Starting a queued task
 
@@ -129,9 +129,9 @@ off where the vendor lets it be.
 
 ## Phases
 1. Built: project with repositories of this computer, conversation, agent by limits, the pipeline with all reviews,
-   notices with cancel, pace and hours, history. The result waits in the branch `deckaway/task-N`: nothing merges it.
+   notices with cancel, pace and hours, history. The result is committed in `deckaway/task-N`, then released by the configured or discovered ship command.
 2. Built: a repository's own settings (fixed trees, base branch, commands for screenshots, tracker and commit), a mockup
-   before the code and pictures before and after. The rollout is the repository's own command on a tap.
+   before the code and pictures before and after. The rollout uses the repository's command, automatically when enabled or on a tap; a missing command is discovered and saved automatically.
    The page opens these pictures in the panel's one viewer. A result hides the mockup; work sent back hides the earlier
    result (`redo` in the task) from the page until it is built again, while its builder still gets those pictures.
 3. Duty as code, working groups.

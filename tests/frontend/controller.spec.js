@@ -1508,3 +1508,23 @@ for (const [label, body] of [['Файлы проекта', '#files_body'], ['И�
     await expect(page.locator('#project_dlg.docked ' + body)).toBeVisible();
   });
 }
+
+test('missing ship command shows discovery in rollout and releases old branches', async ({ app, page }) => {
+  const one=project();
+  one.tasks=[
+    task(2,'Найти способ выката','running',{repo:1,stage:'rollout',size:'S',ui:false,ships:true,rollout:true,
+      runs:[run(1,'commit','ok','code',''),run(2,'rollout','running','claude','')]}),
+    task(1,'Старая готовая задача','done',{repo:1,stage:'commit',size:'S',ui:false,ships:true,rollout:true,
+      branch:'deckaway/task-1',finished:at-100,runs:[run(3,'commit','ok','code','')]})
+  ];
+  app.controllers=[one];
+  await app.open();await showProjects(page);await page.locator('.ctl-row').click();
+  await expect(page.locator('.ctl-doing')).toContainText('выбирает способ выката');
+  await expect(page.locator('.ctl-card .ctl-step.running')).toContainText('Выкат');
+  await page.locator('.ctl-past-head').click();
+  const button=page.locator('.ctl-past').getByRole('button',{name:'Выкатить',exact:true});
+  await expect(button).toBeVisible();
+  await page.screenshot({path:require('node:path').resolve('test-results/rollout.png'),fullPage:true});
+  await button.click();await page.locator('#confirm_ok').click();
+  await expect.poll(()=>lastAct(app)).toEqual({id:1,do:'ship'});
+});

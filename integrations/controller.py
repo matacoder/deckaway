@@ -23,6 +23,7 @@ from .controller_prepare import STEPS, Prepare
 from .controller_quality import Quality
 from .controller_queue import Queue
 from .controller_recovery import POLISH, NOT_PASSED, RETURNS, Recovery
+from .controller_rollout import Rollout
 from .controller_routing import Routing
 from .controller_rules import FAILS, LONGEST, OPEN, branch, checked, clean, commit_message, following, given, later_of, notes_of, pages_of
 from .controller_runs import Runs, git
@@ -39,7 +40,7 @@ RED = 65  # EX_DATAERR from the ship command: the work does not pass its checks 
 OWNER = 78  # EX_CONFIG from a project's own command: the computer is at fault, not the work; the owner decides.
 REFIT = 75  # EX_TEMPFAIL from the rollout: the branch has moved on and the work no longer fits it.
 REFITS = 3
-class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing, Limits, Recovery, Outbox):
+class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions, Routing, Limits, Recovery, Outbox):
     def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time, local=lambda: None, models=list):
         self.store, self.runs = Store(Path(directory) / 'controllers.sqlite3', clock), Runs(Path(directory) / 'controller', tmux)
         self.usage, self.language, self.tr, self.clock = usage, language, tr, clock
@@ -134,16 +135,14 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
         stage, data = task['stage'], task['data']
         if data.get('model_wait', 0) > self.clock() and stage == 'build':
             return None
+        if stage == 'rollout' and self.rollout_ready(project, task):
+            return None
         if not self.turn(task):
             return None
         self.renewed(task)
         settings, repo, tree = self.store.settings(project), self.store.one('repos', task['repo']), data.get('tree')
-        if stage == 'ship' and self.shipping(task):
-            return None  # One rollout of a repository at a time: the next look tries again.
-        if stage == 'ship' and data.get('restore_branch'):
-            git(tree, 'reset', '-q', '--hard', branch(task['id']))
-            data.pop('restore_branch')
-            self.store.update('tasks', task['id'], data=data)
+        if stage in ('rollout', 'ship') and self.rollout_command(project, task, repo):
+            return None
         if stage in STEPS:
             line, tree = self.prepare_step(project, task)
             if line is None:
@@ -231,6 +230,8 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
             self.store.update('runs', run['id'], state='failed', finished=self.clock(), report={'summary': (words.splitlines() or [''])[-1][:300]})
             why = self.tr('Команда проекта не может работать на этом компьютере')
             return self.ask(task, f'{why}:\n{words}' if words else why)
+        if stage == 'rollout':
+            return self.rollout_finished(project, task, run, code, output)
         if stage == 'ship':
             return self.shipped(project, task, run, code, output)
         if stage in ('card', 'before', 'show'):
@@ -424,7 +425,13 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
 
     def committed(self, project, task):
         repo = self.store.one('repos', task['repo'])
-        if task.get('origin') or not (repo['settings'].get('auto') and repo['settings'].get('ship')):
+        if not task.get('origin') and not task['data'].get('prepare') and not repo['settings'].get('ship'):
+            if self.rollout_remote(repo):
+                return self.enter(project, task, 'rollout')
+            task['data']['rollout_unavailable'] = True
+            self.store.update('tasks', task['id'], data=task['data'])
+            self.store.say(task['project'], 'event', self.tr('Выкат невозможен: у основной ветки нет удалённого репозитория'), task['id'])
+        if task.get('origin') or task['data'].get('prepare') or not (repo['settings'].get('auto') and repo['settings'].get('ship')):
             return self.done(task)
         self.hear(repo, task)
         return self.enter(project, task, 'ship')
@@ -454,8 +461,8 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
     def ship(self, task):
         """The rollout: the owner's word, the project's own command, the task's branch."""
         repo = self.store.one('repos', task['repo'])
-        if not repo['settings'].get('ship'):
-            raise ValueError(self.tr('Команда выката') + ' — ' + self.tr('нет'))
+        if not repo['settings'].get('ship') and not self.rollout_remote(repo):
+            raise ValueError(self.tr('Выкат невозможен: у основной ветки нет удалённого репозитория'))
         if task['data'].get('shipped') or task['data'].get('prepare'):
             raise ValueError('Состояние задачи уже изменилось')
         project = self.store.one('projects', task['project'])
@@ -473,7 +480,9 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
         self.clear_pool(task)
         data = {**task['data'], 'tree': str(place[0]), 'base': place[1], 'run': None, 'fails': 0}
         data.pop('pool_wait', None)
-        stage = 'ship'
+        stage = 'ship' if repo['settings'].get('ship') else 'rollout'
+        if not repo['settings'].get('ship'):
+            data['release_requested'] = True
         if places.needs_setup(repo, own, place[0]):
             data.update(resume='ship', temporary=place[0] == own, restore_branch=place[0] != own)
             stage = 'setup'
@@ -492,7 +501,7 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
         else:
             fitting = {'run': task['data']['run'], 'head': head}
             self.store.update('tasks', task['id'], data={**task['data'], 'fitting': fitting})
-            data['base'], conflicts = places.refit(repo, data['tree'], task['id'])
+            data['base'], conflicts = places.refit(self.rollout_repo(repo), data['tree'], task['id'])
         data['notes'], data['redo'] = [briefs.REFIT_NOTE + '\n'.join(conflicts)] if conflicts else [], False
         data['refitted'] = 'conflicts' if conflicts else 'clean'
         data['resolving'] = bool(conflicts)
@@ -559,6 +568,10 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
             return {'id': self.store.add('projects', name=name, settings=checked(settings), created=self.clock())}
 
     def add_repo(self, d):
+        with self.lock:
+            return self.edit_repo(d)
+
+    def edit_repo(self, d):
         if d.get('id'):
             repo = self.store.one('repos', d['id'])
             about = {'note': str(d['about'] or '').strip()[:300]} if 'about' in d else {}
@@ -597,6 +610,9 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
             task, what = self.store.one('tasks', d.get('id')), d.get('do')
             if what == 'cancel_ship' and task['state'] == 'done' and task['stage'] == 'ship_wait':
                 self.cancel_ship_wait(task)
+                return {'ok': True}
+            if what == 'stop' and task['stage'] == 'rollout' and task['data'].get('release_requested'):
+                self.stop_rollout(task)
                 return {'ok': True}
             if what == 'stop' and task['stage'] == 'ship' and task['state'] == 'running':
                 raise ValueError('Выкат уже идёт, его нельзя прервать')

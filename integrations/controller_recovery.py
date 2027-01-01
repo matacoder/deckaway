@@ -16,7 +16,7 @@ from . import controller_briefs as briefs, controller_places as places
 from .controller_limits import everywhere
 from .controller_rules import following, notes_of
 
-WRITING = ('build', 'checks', 'code_review', 'show', 'design_review', 'journey_review', 'commit', 'ship')
+WRITING = ('build', 'checks', 'code_review', 'show', 'design_review', 'journey_review', 'commit', 'rollout', 'ship')
 RETURNS = {'checks': 4, 'show': 3, 'commit': 3, 'ship': 2, 'code_review': 4, 'design_review': 2, 'journey_review': 2}  # Times one may send the work back.
 POLISH = ('design_review', 'journey_review')
 PAUSES = (60, 300)  # Seconds before the program's own failed work is tried again.

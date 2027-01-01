@@ -1963,6 +1963,10 @@
     "Деревьев вне проекта: {0}. В них открыт терминал или есть несохранённая работа.": "Proje dışında kullanılan ağaç sayısı: {0}. Açık terminal veya kaydedilmemiş çalışma var.",
     "Задач одновременно: от 1 до 10": "1 ile 10 arasında eşzamanlı görev seçin",
     "Все места заняты": "Tüm yerler dolu",
-    "Для работы с этой моделью обновите DeckAway на её компьютере": "Modelin bilgisayarındaki DeckAway’i güncelleyin"
+    "Для работы с этой моделью обновите DeckAway на её компьютере": "Modelin bilgisayarındaki DeckAway’i güncelleyin",
+    "Способ выката": "Yayınlama yöntemi",
+    "выбирает способ выката": "yayınlama yöntemini seçiyor",
+    "Выкат невозможен: у основной ветки нет удалённого репозитория": "Yayınlanamıyor: ana dalın uzak deposu yok",
+    "Выкат для {0}: {1}. Команду можно изменить в настройках проекта.": "{0} için yayınlama: {1}. Komutu proje ayarlarından değiştirebilirsiniz."
   }
 }

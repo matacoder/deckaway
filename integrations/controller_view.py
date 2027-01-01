@@ -31,7 +31,8 @@ class View:
         runs = self.store.rows("SELECT * FROM runs WHERE task IN (SELECT id FROM tasks WHERE project=? AND stage<>'merged' ORDER BY id DESC LIMIT 100) ORDER BY id", project['id'])
         repos = self.store.rows('SELECT * FROM repos WHERE project=? ORDER BY id', project['id'])
         queue = self.queue_state(project, usage)
-        ships = {repo['id'] for repo in repos if repo['settings'].get('ship')}
+        ships = {repo['id'] for repo in repos if repo['settings'].get('ship') or not repo['deck']}
+        discovery = {repo['id'] for repo in repos if repo['id'] in ships and not repo['settings'].get('ship')}
         for run in runs:
             if run['state'] == 'running' and run['agent'] == 'code':  # What a long command says meanwhile.
                 run['tail'] = next((line.strip()[:200] for line in reversed(self.runs.text(run['id'], 'out').splitlines()) if line.strip()), '')
@@ -45,13 +46,16 @@ class View:
             data = task.pop('data')
             if task.pop('origin'):
                 task['watcher'] = data.get('watcher')
+            if data.get('release_requested'):
+                task['for_ship'] = True
             if data.get('resume'):
                 task['for_ship'] = data['resume'] == 'ship'
                 task['copy'] = Path(data['tree']).name
             if task['state'] == 'done' and data.get('pool_wait'):
                 task['stage'], task['ship_wait'] = 'commit', data['pool_wait']
             placed = task['stage'] != 'place'  # Until then the task's repository is only a stand-in.
-            task['ships'], task['prepare'] = placed and task['repo'] in ships and not data.get('prepare'), data.get('prepare') is True
+            task['ships'], task['prepare'] = placed and task['repo'] in ships and not data.get('prepare') and not (task['repo'] in discovery and data.get('rollout_unavailable')), data.get('prepare') is True
+            task['rollout'] = task['ships'] and task['repo'] in discovery
             task['held'] = placed and task['state'] == 'queued' and task['wait']['reason'] == 'repo'
             task['added'] = [{**one, 'files': [file['name'] for file in one['files']]} for one in data.get('added', [])]  # Never where they lie.
             task['like'] = self.earlier(data) if data.get('choice') == 'merge' else None

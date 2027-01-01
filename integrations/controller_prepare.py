@@ -164,7 +164,7 @@ class Prepare:
             self.stopped(run)
         if data.pop('temporary', False):
             places.give_back(self.store.one('repos', task['repo']), data['tree'], data['base'], branch(task['id']))
-        for key in ('resume', 'restore_branch', 'removed_files', 'question', 'choice', 'setup_ref'):
+        for key in ('resume', 'release_requested', 'restore_branch', 'removed_files', 'question', 'choice', 'setup_ref'):
             data.pop(key, None)
         self.store.move(task['id'], OPEN, 'done', stage='commit', start_after=0, data=data)
         return True

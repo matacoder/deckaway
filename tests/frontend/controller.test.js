@@ -299,3 +299,25 @@ test.each(['build','clone','setup','trial'])('%s only moves during a matching li
   expect(status({})).toBe('running');
   expect(status({state:'done'})).toBe('ok');
 });
+
+describe('discovering the rollout command',()=>{
+  test.each(['running','asks'])('belongs to the rollout phase while %s',state=>{
+    const task={stage:'rollout',state,ships:true,rollout:true,size:'S',ui:false,runs:[run('commit','ok'),run('rollout',state==='running'?'running':'ok')]};
+    expect(ctlPhases(task).find(p=>p.phase==='ship').state).toBe(state);
+    expect(ctlSteps(task).map(s=>s.stage)).toContain('rollout');
+  });
+  test('configured repositories omit discovery and older branches offer it',()=>{
+    const task={stage:'commit',state:'done',ships:true,size:'S',ui:false,runs:[run('commit','ok')]};
+    expect(ctlSteps(task).map(s=>s.stage)).not.toContain('rollout');
+    expect(ctlSteps({...task,rollout:true}).map(s=>s.stage)).toContain('rollout');
+    expect(ctlPhases({...task,rollout:true}).find(p=>p.phase==='ship').state).toBe('ahead');
+  });
+  test('new rollout copy is prepared before discovery',()=>{
+    const task={stage:'setup',state:'running',ships:true,rollout:true,for_ship:true,runs:[run('commit','ok'),run('trial','ok')]};
+    const steps=ctlSteps(task).map(s=>s.stage);
+    expect(steps.slice(-4)).toEqual(['setup','trial','rollout','ship']);
+  });
+  test('all new copy is translated',()=>{
+    expect(untranslated(['Способ выката','выбирает способ выката','Выкат невозможен: у основной ветки нет удалённого репозитория','Выкат для {0}: {1}. Команду можно изменить в настройках проекта.'])).toEqual([]);
+  });
+});

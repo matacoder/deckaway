@@ -1963,6 +1963,10 @@
     "Деревьев вне проекта: {0}. В них открыт терминал или есть несохранённая работа.": "Drzewa zajęte poza projektem: {0}. Jest w nich otwarty terminal lub niezapisana praca.",
     "Задач одновременно: от 1 до 10": "Wybierz od 1 do 10 jednoczesnych zadań",
     "Все места заняты": "Wszystkie miejsca są zajęte",
-    "Для работы с этой моделью обновите DeckAway на её компьютере": "Zaktualizuj DeckAway na komputerze modelu"
+    "Для работы с этой моделью обновите DeckAway на её компьютере": "Zaktualizuj DeckAway na komputerze modelu",
+    "Способ выката": "Sposób wdrożenia",
+    "выбирает способ выката": "wybiera sposób wdrożenia",
+    "Выкат невозможен: у основной ветки нет удалённого репозитория": "Nie można wdrożyć: główna gałąź nie ma zdalnego repozytorium",
+    "Выкат для {0}: {1}. Команду можно изменить в настройках проекта.": "Wdrożenie dla {0}: {1}. Polecenie można zmienić w ustawieniach projektu."
   }
 }

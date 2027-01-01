@@ -1963,6 +1963,10 @@
     "Деревьев вне проекта: {0}. В них открыт терминал или есть несохранённая работа.": "Pohon kerja di luar proyek: {0}. Ada terminal terbuka atau pekerjaan yang belum disimpan.",
     "Задач одновременно: от 1 до 10": "Pilih 1 hingga 10 tugas bersamaan",
     "Все места заняты": "Semua slot terpakai",
-    "Для работы с этой моделью обновите DeckAway на её компьютере": "Perbarui DeckAway di komputer model"
+    "Для работы с этой моделью обновите DeckAway на её компьютере": "Perbarui DeckAway di komputer model",
+    "Способ выката": "Cara rilis",
+    "выбирает способ выката": "memilih cara rilis",
+    "Выкат невозможен: у основной ветки нет удалённого репозитория": "Tidak dapat merilis: cabang utama tidak memiliki repositori jarak jauh",
+    "Выкат для {0}: {1}. Команду можно изменить в настройках проекта.": "Rilis untuk {0}: {1}. Perintah dapat diubah di pengaturan proyek."
   }
 }

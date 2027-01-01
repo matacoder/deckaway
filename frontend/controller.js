@@ -2,10 +2,10 @@
 // (integrations/controller.py) runs the agents; this page shows what is going on, what waits, and the history of
 // every stage: who did it, what it said, how often it was sent back. Bundled before app.js; nothing runs at load.
 const CTL_POLL=3000;
-const CTL_STAGES={place:"Выбор репозитория",setup:"Подготовка копии",trial:"Проверка копии",card:"Карточка",journey:"Путь человека",architecture:"План",arch_review:"Ревью плана",samples:"Данные",before:"Как сейчас",mockup:"Мокап",build:"Код",checks:"Проверки",code_review:"Ревью кода",show:"Снимки",design_review:"Ревью дизайна",journey_review:"Ревью пути",commit:"Коммит",ship:"Выкат"};
+const CTL_STAGES={place:"Выбор репозитория",setup:"Подготовка копии",trial:"Проверка копии",card:"Карточка",journey:"Путь человека",architecture:"План",arch_review:"Ревью плана",samples:"Данные",before:"Как сейчас",mockup:"Мокап",build:"Код",checks:"Проверки",code_review:"Ревью кода",show:"Снимки",design_review:"Ревью дизайна",journey_review:"Ревью пути",commit:"Коммит",rollout:"Способ выката",ship:"Выкат"};
 // What the owner follows; the stages above are what is inside.
-const CTL_PHASES={plan:["Планирование",["place","setup","trial","card","journey","architecture","arch_review"]],design:["Дизайн",["samples","before","mockup"]],build:["Исполнение",["build","checks"]],review:["Ревью",["code_review","show","design_review","journey_review"]],ship:["Выкат",["commit","ship"]]};
-const CTL_DOING={place:"выбирает репозиторий",card:"открывает карточку в трекере",samples:"готовит данные для снимков",before:"снимает экран как сейчас",mockup:"рисует мокап",show:"снимает результат",journey:"проходит путь человека",architecture:"составляет план",arch_review:"проверяет план",build:"пишет код",checks:"запускает проверки",code_review:"проверяет код",design_review:"проверяет дизайн",journey_review:"проходит путь по готовому",commit:"сохраняет коммит",ship:"выкатывает",clone:"скачивает репозиторий",setup:"готовит проект",trial:"запускает проверки"};
+const CTL_PHASES={plan:["Планирование",["place","setup","trial","card","journey","architecture","arch_review"]],design:["Дизайн",["samples","before","mockup"]],build:["Исполнение",["build","checks"]],review:["Ревью",["code_review","show","design_review","journey_review"]],ship:["Выкат",["commit","rollout","ship"]]};
+const CTL_DOING={place:"выбирает репозиторий",card:"открывает карточку в трекере",samples:"готовит данные для снимков",before:"снимает экран как сейчас",mockup:"рисует мокап",show:"снимает результат",journey:"проходит путь человека",architecture:"составляет план",arch_review:"проверяет план",build:"пишет код",checks:"запускает проверки",code_review:"проверяет код",design_review:"проверяет дизайн",journey_review:"проходит путь по готовому",commit:"сохраняет коммит",rollout:"выбирает способ выката",ship:"выкатывает",clone:"скачивает репозиторий",setup:"готовит проект",trial:"запускает проверки"};
 const CTL_PREPARE={clone:"Скачать",setup:"Подготовить",trial:"Проверить"};
 const CTL_RUN={running:"идёт",ok:"принято",changes:"вернул на доработку",failed:"не справился",stopped:"остановлено",skipped:"пропущено"};
 const CTL_ENDED={done:"готово, в ветке",cancelled:"отменено",failed:"не вышло"};
@@ -26,10 +26,10 @@ function ctlSteps(task){
   const order=Object.keys(CTL_STAGES);
   if(ctlRolloutSetup(task)){
     const preparation=order.splice(order.indexOf("setup"),2);
-    order.splice(order.indexOf("ship"),0,...preparation);
+    order.splice(order.indexOf("rollout"),0,...preparation);
   }
   const planned=order.filter(stage=>latest[stage]||stage===task.stage||
-    !(stage==="arch_review"&&task.size==="S"||["mockup","show","design_review"].includes(stage)&&task.size&&!task.ui||["place","setup","trial","card"].includes(stage)||stage==="ship"&&!task.ships||["samples","before"].includes(stage)&&!(task.stand&&task.ui)));
+    !(stage==="arch_review"&&task.size==="S"||["mockup","show","design_review"].includes(stage)&&task.size&&!task.ui||["place","setup","trial","card"].includes(stage)||stage==="ship"&&!task.ships||stage==="rollout"&&!task.rollout||["samples","before"].includes(stage)&&!(task.stand&&task.ui)));
   const at=planned.indexOf(task.stage);
   return planned.map((stage,i)=>{
     const run=latest[stage];

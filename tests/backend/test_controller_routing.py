@@ -102,7 +102,8 @@ class RoutingCase(TalkCase):
         self.git('clone', '-q', str(self.repo), str(self.other), at=self.root)
         self.git('config', 'user.name', 'Owner', at=self.other)
         self.git('config', 'user.email', 'owner@example.test', at=self.other)
-        self.beta = self.control.add_repo({'project': self.project, 'path': str(self.other)})['id']
+        # Routing tests keep release manual; discovery is covered separately.
+        self.beta = self.control.add_repo({'project': self.project, 'path': str(self.other), 'settings': {'ship': 'true'}})['id']
 
     def has_branch(self, repo, task):
         return bool(self.git('branch', '--list', f'deckaway/task-{task}', at=repo).strip())

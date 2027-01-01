@@ -7,7 +7,23 @@ from .controller_rules import OPEN, branch, takes
 DIFF_LIMIT = 60000
 TOLD_LIMIT = 2000  # Of one text of a task, for the model of the conversation; the agents of the task get it whole.
 VERDICT = '{"verdict": "ok" or "changes", "summary": "one or two sentences", "notes": ["what exactly to change and why", ...]'
+ROLLOUT = ('Discover how this repository releases to production. Read AGENTS.md, CLAUDE.md, README, .claude/skills, '
+           '.agents/skills, justfile, Makefile, package.json scripts, CI workflows and .deckaway. Read only; never run the rollout. '
+           'Return one documented shell line (at most 500 characters), or an empty ship string when no procedure is documented: '
+           'the program then supplies fetch, rebase and plain push to the configured main branch. '
+           'The program runs sh -c in the task tree with its commit on top, no terminal and no input. '
+           'The line must fetch the newest main branch, rebase the task onto it, push HEAD to that branch by the project’s own way '
+           'and run its documented deployment when one exists. If pushing to main itself deploys, pushing is enough. '
+           'A failed rebase must abort and exit 75; a push lost to a race must exit 75; '
+           'a push refused although main has not moved must exit 65 when the push runs the project’s own checks, else 1. '
+           'Example when the repository documents just push and just redeploy: '
+           'git fetch origin main && { git rebase FETCH_HEAD || { git rebase --abort; exit 75; }; } && '
+           '{ just push HEAD:main || { git fetch origin main && git merge-base --is-ancestor FETCH_HEAD HEAD && exit 65; exit 75; }; } && just redeploy. '
+           'Never force pushes, skip hooks or checks, or invent an undocumented command. '
+           'Ask the owner only when you truly cannot choose, such as several production environments or missing access. '
+           'An absent documented release command alone is not a question.')
 ASKS = {
+    'rollout': (ROLLOUT, '{"summary": "words for the owner", "ship": "one shell line or empty for the program default", "question": ""}'),
     'journey': ('You are the customer journey reviewer. Nothing is built yet. Find in the product how a real person comes to what the '
                 'task asks for: where they start, what they look for, what they see and press at each step, where they get lost, and what '
                 'happens when it goes wrong or there is nothing to show. Judge whether the task makes sense from their side. '
@@ -267,7 +283,7 @@ RULES = ('## How the program works\n'
 
 def released(repo):
     settings = repo.get('settings') or {}
-    return 'rolls out by itself' if settings.get('ship') and settings.get('auto') else 'finished work waits for the button "Roll out"' if settings.get('ship') else 'has no rollout command: finished work waits in its branch'
+    return 'rolls out by itself' if settings.get('ship') and settings.get('auto') else 'finished work waits for the button "Roll out"' if settings.get('ship') else 'release procedure will be discovered from its documentation, then saved and run automatically'
 
 
 def talk(project, repos, tasks, messages, memory, language, states, seen=''):

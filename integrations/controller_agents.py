@@ -19,6 +19,7 @@ TITLES = {'claude': 'Claude', 'codex': 'Codex', 'antigravity': 'Antigravity'}
 SPEAKS = {'local': 'claude'}  # A local model works through Claude Code: the same command and the same events.
 # Antigravity only reads: without a window it cannot ask for a command's permission and gives up at the first one.
 FIT = {
+    'rollout': ('claude', 'codex', 'antigravity'),
     'journey': ('claude', 'antigravity', 'codex'),
     'architecture': ('claude', 'codex', 'antigravity'),
     'arch_review': ('codex', 'claude', 'antigravity'),
@@ -32,7 +33,7 @@ FIT = {
     'place': ('claude', 'codex', 'antigravity'),
 }
 COST = {'plenty': 0, 'on_pace': 0.5, 'over_pace': 1.5, 'unknown': 2.5, 'tight': 4}
-STRONG = ('architecture', 'mockup', 'build')
+STRONG = ('architecture', 'mockup', 'build', 'rollout')  # One line of `rollout` is then run in production again and again.
 WRITES = ('samples', 'mockup', 'build')
 CLAUDE_MODELS = {'strong': 'opus', 'light': 'sonnet', 'talk': 'haiku'}
 AGY_MODELS = {'strong': 'gemini-4-neon-high', 'light': 'gemini-4-neon-medium', 'talk': 'gemini-helium-low'}

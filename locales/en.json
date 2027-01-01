@@ -1963,6 +1963,10 @@
     "Деревьев вне проекта: {0}. В них открыт терминал или есть несохранённая работа.": "Worktrees in use outside the project: {0}. They have an open terminal or unsaved work.",
     "Задач одновременно: от 1 до 10": "Concurrent tasks must be between 1 and 10",
     "Все места заняты": "All slots are in use",
-    "Для работы с этой моделью обновите DeckAway на её компьютере": "Update DeckAway on the computer hosting this model"
+    "Для работы с этой моделью обновите DeckAway на её компьютере": "Update DeckAway on the computer hosting this model",
+    "Способ выката": "Release procedure",
+    "выбирает способ выката": "chooses the release procedure",
+    "Выкат невозможен: у основной ветки нет удалённого репозитория": "Cannot roll out: the main branch has no remote repository",
+    "Выкат для {0}: {1}. Команду можно изменить в настройках проекта.": "Rollout for {0}: {1}. You can change the command in the project settings."
   }
 }

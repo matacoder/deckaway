@@ -772,11 +772,11 @@ class PoolTest(ControllerCase):
         self.assertTrue(shown['ships'])
         self.assertTrue(self.control.store.rows("SELECT * FROM messages WHERE task=? AND text LIKE '%git fetch failed%'", task))
 
-    def test_removed_ship_command_ends_wait_even_after_settings_are_restored(self):
+    def test_removed_ship_command_without_remote_explains_why_wait_ends(self):
         task = self.waiting_rollout()
         self.settle(ship='')
         self.turn(1)
-        self.assertTrue(self.control.store.rows("SELECT * FROM messages WHERE task=? AND text LIKE '%Команда выката%'", task))
+        self.assertTrue(self.control.store.rows("SELECT * FROM messages WHERE task=? AND text LIKE '%нет удалённого репозитория%'", task))
         self.settle(ship='true')
         self.control.runs.terminals = lambda: []
         self.now += 61

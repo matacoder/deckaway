@@ -477,6 +477,15 @@ closed meanwhile, or its computer is off, the bot says so. News of tasks (queued
 come with their pictures, and "Wait, don't take it" under them cancels the task. Connected computers need DeckAway 3.8
 or later; the Telegram card names those that must be updated first.
 
+When a repository has no rollout command, the controller reads its instructions, release skills, scripts and CI
+in a read-only step after commit. It saves the discovered command in the project's repository settings and enables
+automatic rollout; you can change both there. With no documented procedure, it fetches, rebases onto the configured
+main branch (or the default), and pushes there with hooks enabled. Conflicts and push races are refitted automatically.
+Only genuine choices such as multiple production environments or missing access ask you a question. Older finished
+branches also have **Roll out**, which discovers the command first. Existing commands keep their automatic/manual
+setting. Watcher tasks still wait for your release decision; preparation tasks never roll out. Without a remote for
+the base branch, the result stays in its branch and the conversation explains why.
+
 Where finished work rolls out by itself, the tasks of one repository are planned side by side, but write code and roll out
 one after another, the oldest first, each from the newest main branch; the card says whose end a task waits for. Failed checks, conflicts and
 network trouble are settled without you. A question means that this did not help, and says why; a hint in words is enough. For a
