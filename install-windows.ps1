@@ -333,6 +333,7 @@ function Register-DeckAway([string]$Root, [string]$Address, [string]$Config, $Id
     $oldTask = $null
     $oldSettings = $null
     if (Test-Path -LiteralPath $settingsPath) {
+        Set-DeckAwaySettingsOwner $settingsPath $Identity  # An elevated run that went back left its own copy.
         Assert-DeckAwayOwned $settingsPath $sid
         $oldSettings = [IO.File]::ReadAllBytes($settingsPath)
     }
