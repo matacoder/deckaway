@@ -103,3 +103,80 @@ for(const width of [320,1280])test(`folder search keeps its viewport for one, ze
   sameBox(before,await page.locator('#n_folders_list').boundingBox());sameBox(advanced,await page.locator('#n_adv').boundingBox());
  }
 });
+
+const loadingProject={id:1,name:'Club',settings:{hours:[0,24]},repos:[],messages:[],watchers:[],
+ tasks:[{id:1,title:'Booking',state:'running',stage:'build',runs:[],shots:[],started:Math.floor(Date.now()/1000)}]};
+
+test('project shows feedback before a slow response @performance',async({app,page},testInfo)=>{
+ app.controllers=[loadingProject];
+ await page.route('**/api/controller?*',async route=>{
+  await new Promise(resolve=>setTimeout(resolve,1500));
+  await route.fallback();
+ });
+ await app.open({width:1280,height:900});
+ const row=page.locator('.ctl-row');
+ await row.evaluate(node=>node.addEventListener('click',()=>{
+  const start=performance.now();
+  window.projectTimes={};
+  function measure(){
+   for(const [name,selector] of [['placeholder','#ctl_now .sk-line'],['data','#ctl_now h3']]){
+    if(window.projectTimes[name]==null&&document.querySelector(selector)?.getBoundingClientRect().height)
+     window.projectTimes[name]=Math.round(performance.now()-start);
+   }
+   if(!window.projectTimes.data)requestAnimationFrame(measure);
+  }
+  requestAnimationFrame(measure);
+ },{capture:true,once:true}));
+ await row.click();
+ await expect(page.locator('#ctl_talk .ctl-sk')).toBeVisible();
+ await page.waitForFunction(()=>window.projectTimes.data);
+ const times=await page.evaluate(()=>window.projectTimes);
+ console.log('Project opening (ms)',times);
+ await testInfo.attach('Project opening (ms)',{body:JSON.stringify(times),contentType:'application/json'});
+ expect(times.placeholder).toBeLessThanOrEqual(300);
+ expect(times.data).toBeGreaterThanOrEqual(1500);
+ await expect(page.locator('#controller .sk-line')).toHaveCount(0);
+});
+
+test('project placeholders follow the phone tabs and leave the draft intact',async({app,page})=>{
+ app.controllers=[loadingProject];
+ let release;
+ const gate=new Promise(resolve=>release=resolve);
+ await page.route('**/api/controller?*',async r=>{await gate;await r.fallback()});
+ await app.open({width:390,height:844});
+ await page.evaluate(()=>setBoard(true));
+ await page.locator('.ctl-tile').click();
+ await page.locator('#ctl_reply textarea').fill('draft');
+ for(const tab of ['work','talk','watch']){
+  await page.locator('#ctl_tabs [data-tab='+tab+']').click();
+  await expect(page.locator('.ctl-sk.'+tab)).toBeVisible();
+ }
+ release();
+ await expect(page.locator('#controller .sk-line')).toHaveCount(0);
+ await page.locator('#ctl_tabs [data-tab=talk]').click();
+ await expect(page.locator('#ctl_reply textarea')).toHaveValue('draft');
+});
+
+test('phone loading notices keep their spacing and round retry indicator',async({app,page})=>{
+ app.controllers=[loadingProject];
+ let release;
+ const gate=new Promise(resolve=>release=resolve);
+ await page.route('**/api/controller?*',async r=>{await gate;await r.fulfill({status:500,json:{error:'offline'}})});
+ await app.open({width:390,height:844});
+ await page.evaluate(()=>{openController('1');ctl.slow=true;renderController()});
+ for(const state of ['slow','failed']){
+  if(state==='failed')release();
+  for(const tab of ['work','talk','watch']){
+   await page.locator('#ctl_tabs [data-tab='+tab+']').click();
+   const notice=page.locator('.ctl-'+state+':visible');
+   await expect(notice).toBeVisible();
+   await expect(notice).toHaveCSS('margin-top','16px');
+   if(state==='slow'){
+    await expect(page.locator('.ctl-sk-limits')).toHaveCSS('margin-top','0px');
+   }else{
+    await expect(notice.locator('.spinner')).toHaveCSS('width','14px');
+    await expect(notice.locator('.spinner')).toHaveCSS('height','14px');
+   }
+  }
+ }
+});

@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## Unreleased
+
+- Projects show task and conversation placeholders immediately, explain slow responses and retry failed loads without losing drafts.
+
 ## 3.16.1
 
 - Opening a terminal session on another computer now closes the project or board on the first click. A delayed project response can no longer cover the selected session.

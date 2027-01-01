@@ -1461,7 +1461,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-work{display:flex;flex-direction:column;gap:20px;min-height:0;overflow:auto;padding-bottom:calc(16px + var(--sab))}
 .ctl-work>div:empty{display:none}
 #ctl_now{display:flex;flex-direction:column;gap:12px}
-.ctl-card{display:flex;flex-direction:column;gap:16px;padding:16px;border:1px solid var(--bd);border-radius:var(--r-md);background:var(--side)}
+.ctl-card,.ctl-sk-card{display:flex;flex-direction:column;gap:16px;padding:16px;border:1px solid var(--bd);border-radius:var(--r-md);background:var(--side)}
 .ctl-card.asks{border-color:var(--warn)}
 .ctl-card-top{display:flex;align-items:flex-start;gap:12px}
 .ctl-card-title{display:flex;flex-direction:column;gap:var(--s-4);flex:1;min-width:0}
@@ -1906,6 +1906,72 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 }
 /* The card above already ends the heading. */
 .ctl-blocked+.ctl-task{border-top:0}
+
+.ctl-sk{display:flex;flex-direction:column;flex:none}
+.ctl-sk.work{gap:12px}
+#ctl_status{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+/* The row "In work" and the seats over the cards. */
+.ctl-sk-seats{display:flex;align-items:center;justify-content:space-between;height:var(--h-sm)}
+.ctl-sk-seats .sk-line{width:68px}.ctl-sk-seats .sk-line+.sk-line{width:128px}
+/* The card: the sizes of a real one (top row 32, doing 18, steps 48, links 32), so nothing jumps when the data comes. */
+.ctl-sk-top{display:flex;align-items:center;justify-content:space-between;gap:12px;height:var(--h-sm)}
+.ctl-sk-top .sk-line:first-child{width:58%;height:16px;border-radius:var(--r-sm)}
+.ctl-sk-btn{flex:none;width:94px;height:var(--h-sm);border-radius:var(--r-sm)}
+.ctl-sk-doing{display:flex;align-items:center;gap:var(--s-8);height:18px}
+.ctl-sk-doing .sk-line:first-child{width:18px;height:18px;border-radius:50%}
+.ctl-sk-doing .sk-line:last-child{width:34%}
+.ctl-sk-steps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));justify-items:center}
+.ctl-sk-steps>span{display:flex;flex-direction:column;align-items:center;gap:11px;width:100%;height:48px}
+.ctl-sk-steps i{width:24px;height:24px;border-radius:50%}
+.ctl-sk-steps b{width:56%;height:10px}
+.ctl-sk-links{display:flex;align-items:center;gap:var(--s-16);height:var(--h-sm)}
+.ctl-sk-links .sk-line{width:84px}.ctl-sk-links .sk-line+.sk-line{width:200px}
+/* The queue: a heading and rows of 64. */
+.ctl-sk.queue>.sk-line{width:72px;margin:3px 0 11px}
+.ctl-sk-row{display:flex;align-items:center;gap:var(--s-16);height:64px;border-top:1px solid var(--bd)}
+.ctl-sk-row>span:first-child{flex:1;display:grid;gap:10px}
+.ctl-sk-row>span:first-child .sk-line:last-child{height:10px}
+.ctl-sk-row .ctl-sk-btn:last-child{width:87px}.ctl-sk-row .ctl-sk-btn{width:128px}
+.ctl-sk-row .ctl-sk-btn+.ctl-sk-btn{margin-left:-8px}
+/* The conversation: from the bottom up, like the real one. */
+.ctl-sk.talk{gap:16px;margin-top:auto}
+.ctl-sk-say{align-self:flex-end;border-radius:var(--r-md)}
+.ctl-sk-answer{display:grid;gap:8px;width:86%}
+.ctl-sk-answer .sk-line:last-child{width:42%;height:10px;margin-top:2px}
+.ctl-sk.watch{overflow:auto;flex:1}
+.ctl-sk-watch-top{display:flex;align-items:center;justify-content:space-between;height:56px}
+.ctl-sk-watcher{display:flex;gap:var(--s-12);padding:14px 0 var(--s-16);border-top:1px solid var(--bd)}
+.ctl-sk-watcher>i{flex:none;width:24px;height:24px;border-radius:50%}
+.ctl-sk-watcher>span{flex:1;display:grid;gap:10px;padding-top:4px}
+.ctl-sk-watcher .sk-line+.sk-line{height:10px}
+.ctl-sk-limits{display:flex;align-items:center;gap:var(--s-8);height:20px;margin-top:0}
+.ctl-sk-limits .sk-line{width:96px;height:10px}.ctl-sk-limits .sk-line+.sk-line{width:64px}
+/* 10 seconds without an answer: above the placeholder, where it is seen without scrolling. */
+.ctl-slow{display:flex;align-items:flex-start;gap:var(--s-8);flex:none;margin:0;padding-top:var(--s-4);color:var(--mut)}
+.ctl-slow .ui-icon{width:var(--icon-lg);height:var(--icon-lg)}
+.ctl-slow b,.ctl-failed b{display:block;font-weight:600;color:var(--fg2)}
+.ctl-slow span,.ctl-failed span{min-width:0;overflow-wrap:anywhere}
+/* An error instead of the placeholder: what, why, what happens next. */
+.ctl-blocked.ctl-failed{flex-direction:row;align-items:flex-start;gap:var(--s-12)}
+.ctl-failed>div{display:flex;flex-direction:column;gap:var(--s-4);min-width:0;padding-top:3px}
+.ctl-failed .again{display:flex;align-items:center;gap:var(--s-8);margin-top:var(--s-8);color:var(--mut)}
+.ctl-failed .again .spinner{flex:none;width:var(--icon-sm);height:var(--icon-sm)}
+.ctl-failed .ctl-dot{color:var(--bad-text);border-color:var(--bad)}
+.ctl-side :is(.ctl-slow,.ctl-failed){display:none}
+@media (max-width:1000px),(pointer:coarse) and (max-height:500px){
+  .ctl-side :is(.ctl-slow,.ctl-failed){display:flex}
+  .ctl-page :is(.ctl-slow,.ctl-failed){margin-top:var(--s-16)}
+  .ctl-page .ctl-slow{padding-top:0}
+}
+@media (max-width:760px),(pointer:coarse) and (max-height:500px){
+  .ctl-sk-seats,.ctl-sk-top,.ctl-sk-btn,.ctl-sk-links{height:var(--tap)}
+  .ctl-sk-btn{width:104px}
+  .ctl-sk-doing .sk-line:last-child{width:56%}
+  .ctl-sk-steps b{width:72%}
+  .ctl-sk-links .sk-line+.sk-line{width:160px}
+  .ctl-sk-row .ctl-sk-btn{display:none}
+}
+@media (prefers-reduced-motion:reduce){#controller .sk-line{animation:none}}
 /* ---------- themes ---------- */
 /* A theme only sets the tokens of style.css; a token it leaves out keeps the dark value. Text keeps WCAG AA on every
    surface (tests/frontend/theme.test.js). Light is a warm, homely look: cream paper, white cards, a coral accent,
@@ -2108,6 +2174,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
       <p id="ctl_error" class="ctl-error" role="alert" hidden></p>
       <div id="ctl_form" class="ctl-form" hidden></div>
       <div id="ctl_body" class="ctl-body">
+        <span id="ctl_status" role="status"></span>
         <div id="ctl_tabs" class="ctl-tabs"><button type="button" data-tab="work" onclick="ctlTab('work')">Работа</button><button type="button" data-tab="talk" onclick="ctlTab('talk')">Разговор</button><button type="button" data-tab="watch" onclick="ctlTab('watch')">Наблюдатели<span class="ctl-tab-dot" hidden></span></button></div>
         <div class="ctl-work"><div id="ctl_now"></div><div id="ctl_queue"></div><div id="ctl_past"></div></div>
         <div class="ctl-side"><div id="ctl_watch" hidden></div><div id="ctl_talk" class="ctl-talk" tabindex="0" role="log" aria-label="Разговор"></div>
@@ -7500,7 +7567,7 @@ const CTL_DOING={place:"выбирает репозиторий",card:"откр�
 const CTL_PREPARE={clone:"Скачать",setup:"Подготовить",trial:"Проверить"};
 const CTL_RUN={running:"идёт",ok:"принято",changes:"вернул на доработку",failed:"не справился",stopped:"остановлено",skipped:"пропущено"};
 const CTL_ENDED={done:"готово, в ветке",cancelled:"отменено",failed:"не вышло"};
-const ctl={on:false,back:"",deck:"",id:null,key:null,projects:[],asked:new Map(),data:null,answered:0,error:"",timer:null,tab:"work",form:"",open:new Set(),logs:new Map(),signs:new Map(),busy:"",read:false};
+const ctl={on:false,back:"",deck:"",id:null,key:null,projects:[],asked:new Map(),data:null,answered:0,error:"",timer:null,tab:"work",form:"",open:new Set(),logs:new Map(),signs:new Map(),opening:0,busy:null,slow:false,delay:null,read:false};
 
 /* ---------- pure: tests require these ---------- */
 // Stages of a task as steps: the latest run of each decides its look; a stage the task skips is not shown.
@@ -7608,8 +7675,9 @@ function ctlKey(deck,id){return deck?deck+"/"+id:String(id)}
 function ctlApi(path,body=null,options={}){
   return api(instancePath(ctl.deck,path),body,true,options.timeout||!ctl.deck?options:{timeout:API_READ_TIMEOUT*2});
 }
-async function loadControllers(){
+async function loadControllers(confirmed=false){
   const decks=["",...deckDirectory.decks.map(d=>d.id)];
+  if(confirmed&&ctl.back&&!decks.includes(ctl.deck))closeController();
   ctl.projects=ctl.projects.filter(p=>decks.includes(p.deck));
   // Each computer answers for itself: one that is off keeps what it last said and holds nobody up.
   await Promise.all(decks.map(async deck=>{
@@ -7617,23 +7685,31 @@ async function loadControllers(){
     if(asked&&(asked.pending||Date.now()<asked.retry))return;
     const request={pending:true,retry:0};ctl.asked.set(deck,request);
     let found=[];
-    try{found=(await api(instancePath(deck,"/api/controllers"),null,true)).projects||[]}
-    catch(e){if(deck)request.retry=Date.now()+30000;if(e.offline)return}
+    try{found=(await api(instancePath(deck,"/api/controllers"),null,true)).projects;if(!Array.isArray(found))return}
+    catch(e){if(deck)request.retry=Date.now()+30000;return}
     finally{request.pending=false}
     ctl.projects=[...ctl.projects.filter(p=>p.deck!==deck),...found.map(p=>({...p,deck,key:ctlKey(deck,p.id)}))];
-    // The project open before a reload, once its computer has answered and nothing else was chosen meanwhile.
-    const back=ctl.back;
-    if(back&&!board.on&&ctl.projects.some(p=>p.key===back))openController(back);else{renderTabs();renderBoard()}
+    if(ctl.back&&ctl.deck===deck){
+      if(!ctl.projects.some(p=>p.key===ctl.back))closeController();
+      else ctlTitle();
+    }
+    renderTabs();renderBoard();
   }));
 }
 async function loadController(){
   if(!ctl.on||!ctl.id)return;
   // Three polls without an answer (a hidden tab, a lost connection): the model's last speed is no longer its speed.
   if(ctl.data?.local&&Date.now()-ctl.answered>CTL_POLL*3){ctl.data.local=null;renderController()}
-  if(document.hidden||ctl.busy===ctl.key)return;
-  const key=ctl.key,accepted=ctlAccepted(key);ctl.busy=key;
-  try{const data=await ctlApi("/api/controller?id="+ctl.id);if(ctl.key!==key)return;for(const id of accepted)ctlStarting.delete(id);const first=!ctl.data;ctl.data=data;ctl.answered=Date.now();ctl.error="";for(const task of data.tasks)for(const run of task.runs)if(run.state==="running"&&run.agent==="code"&&ctl.open.has("r"+run.id))ctlLog(run);if(first&&ctl.form)ctlForm()}
-  catch(e){if(ctl.key===key){ctl.error=e.message;if(ctl.data)ctl.data.local=null}}finally{if(ctl.busy===key)ctl.busy=""}
+  if(document.hidden||ctl.busy===ctl.opening)return;
+  const opening=ctl.opening,accepted=ctlAccepted(ctl.key);ctl.busy=opening;
+  if(!ctl.data&&!ctl.error)ctl.delay=setTimeout(()=>{
+    if(ctl.opening===opening&&!ctl.data&&!ctl.error){ctl.slow=true;renderController()}
+  },10000);
+  try{const data=await ctlApi("/api/controller?id="+ctl.id);if(opening!==ctl.opening)return;
+    if(!Array.isArray(data.tasks))throw new Error(tr("Панель вернула неожиданный ответ"));
+    for(const id of accepted)ctlStarting.delete(id);const first=!ctl.data;ctl.data=data;ctl.answered=Date.now();ctl.error="";for(const task of data.tasks)for(const run of task.runs)if(run.state==="running"&&run.agent==="code"&&ctl.open.has("r"+run.id))ctlLog(run);if(first&&ctl.form)ctlForm()}
+  catch(e){if(opening!==ctl.opening)return;ctl.error=e.message;if(ctl.data)ctl.data.local=null}
+  finally{if(ctl.busy===opening){ctl.busy=null;clearTimeout(ctl.delay)}}
   renderController();
 }
 async function ctlSend(action,body,failed){
@@ -7669,20 +7745,28 @@ function ctlBoard(multi){
   return [ctl.board.node];
 }
 function ctlAsking(){return ctl.projects.filter(p=>p.counts.asks).length}
+function ctlTitle(){
+  const {key,deck}=ctl;
+  $("board_title").replaceChildren(ctl.projects.find(p=>p.key===key)?.name||tr("Проект"),el("span","ctl-dim"," "+[tr("Контроллер"),deckDirectory.decks.length?deckName(deck):""].filter(Boolean).join(" · ")));
+}
 // `key` names the computer and the project; `form` opens its settings or the choice of repositories.
-function openController(key,form=""){
+function openController(key,form="",restore=false){
   if(board.on)setBoard(false);
   const [deck,id]=key.includes("/")?key.split("/"):["",key];
   if(!ctl.on||ctl.key!==key||form)leaveVoice();
+  if(!ctl.on||ctl.key!==key){
+    ++ctl.opening;
+    clearTimeout(ctl.delay);ctl.slow=false;ctl.error="";ctl.back=restore?key:"";
+  }
   // Tasks of two computers have the same numbers: nothing opened or read for one is kept for the other.
   if(ctl.key!==key){
-    closeViewer();ctl.data=null;ctl.signs.clear();for(const part of ["ctl_watch","ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
+    closeViewer();ctl.read=false;ctl.data=null;ctl.signs.clear();for(const part of ["ctl_watch","ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
     ctl.open.clear();ctl.logs.clear();quotaOpen.delete($("ctl_limits"));
   }
-  ctl.deck=deck;ctl.id=Number(id);ctl.key=key;ctl.back="";ctl.on=true;ctl.form=form;ctl.error="";
+  ctl.deck=deck;ctl.id=Number(id);ctl.key=key;ctl.on=true;ctl.form=form;
   if(!ctlNode(ctlSayField()))$("ctl_reply").replaceChildren(ctlComposer(ctlSayField(),tr("Что изменить?"),ctlSay));
   document.body.classList.add("ctl-on");boardStore("controller",key);drawer(false);
-  $("board_title").replaceChildren(ctl.projects.find(p=>p.key===key)?.name||tr("Проект"),el("span","ctl-dim"," "+[tr("Контроллер"),deckDirectory.decks.length?deckName(deck):""].filter(Boolean).join(" · ")));
+  ctlTitle();
   clearInterval(ctl.timer);ctl.timer=setInterval(loadController,CTL_POLL);
   if(ctl.form)ctlForm();
   renderTabs();renderController();loadController();
@@ -7691,6 +7775,7 @@ function closeController(){
   ctl.back="";boardStore("controller",null);
   if(!ctl.on)return;
   leaveVoice();
+  ++ctl.opening;clearTimeout(ctl.delay);
   ctl.on=ctl.read=false;clearInterval(ctl.timer);document.body.classList.remove("ctl-on");
   $("board_title").textContent=tr("Пульт");renderTabs();
 }
@@ -7711,14 +7796,59 @@ function ctlDraw(id,shown,build){
   if(ctl.signs.get(id)===sign||box.contains(document.activeElement)&&document.activeElement.matches("textarea,input"))return;
   ctl.signs.set(id,sign);box.replaceChildren(...build());
 }
+function ctlSkeleton(part){
+  const line=(width,height,cls="")=>{
+    const bar=el("span","sk-line "+cls);
+    if(width)bar.style.width=width+"%";
+    if(height)bar.style.height=height+"px";
+    return bar;
+  };
+  const button=()=>line(0,0,"ctl-sk-btn"),row=(name,...kids)=>el("div","ctl-sk-"+name,...kids);
+  const card=width=>el("div","ctl-sk-card",row("top",line(width),button()),row("doing",line(),line()),
+    row("steps",...Array.from({length:5},()=>el("span","",el("i","sk-line"),el("b","sk-line")))),row("links",line(),line()));
+  const say=(width,height)=>line(width,height,"ctl-sk-say"),answer=(...sizes)=>row("answer",...sizes.map(w=>line(w)),line());
+  const box=el("div",part==="limits"?"ctl-sk-limits":"ctl-sk "+part);
+  box.setAttribute("aria-hidden","true");
+  switch(part){
+    case "work":box.append(row("seats",line(),line()),card(58),card(44));break;
+    case "queue":box.append(line(),...[46,38,52].map(w=>row("row",el("span","",line(w),line(w===38?24:18)),button(),button())));break;
+    case "talk":box.append(say(78,52),answer(96,70),say(56,36),answer(88),say(84,70),answer(94,82));break;
+    case "watch":box.append(row("watch-top",line(38),button()),...[[64,42],[78,36],[52,44]].map(([a,b])=>
+      row("watcher",el("i","sk-line"),el("span","",line(a),line(b)))));break;
+    case "limits":box.append(line(),line(),line());break;
+  }
+  return box;
+}
+function ctlLoading(){
+  $("ctl_watch").hidden=ctl.tab!=="watch";
+  $("ctl_tabs").querySelector(".ctl-tab-dot").hidden=true;
+  const state=JSON.stringify([ctl.opening,ctl.error,ctl.slow]);
+  if(ctl.loading===state)return;
+  ctl.loading=state;
+  const title=ctl.error?tr("Проект не загрузился"):tr("Компьютер проекта долго не отвечает");
+  const hint=ctl.error?tr("Пробуем снова каждые 3 секунды"):tr("Ждём ответа, проект откроется сам");
+  $("ctl_status").textContent=ctl.error||ctl.slow?[title,ctl.error,hint].filter(Boolean).join(". "):tr("Загрузка…");
+  for(const [id,part] of Object.entries({now:"work",queue:"queue",talk:"talk",watch:"watch",limits:"limits"})){
+    const box=$("ctl_"+id);
+    box.replaceChildren();
+    if((ctl.error||ctl.slow)&&part!=="queue"&&part!=="limits"){
+      const note=ctl.error?el("div","ctl-blocked ctl-failed",el("span","ctl-dot","!"),
+        el("div","",el("b","",title),el("span","",ctl.error),el("span","again",el("i","spinner"),hint))):
+        el("p","ctl-slow",svgIcon("clock"),el("span","",el("b","",title),hint));
+      note.setAttribute("aria-hidden","true");box.append(note);
+    }
+    if(!ctl.error)box.append(ctlSkeleton(part));
+  }
+}
 function renderController(){
   if(!ctl.on)return;
   const data=ctl.data,view=$("controller");
   ctlHoldSay();view.dataset.tab=ctl.tab;$("ctl_form").hidden=!ctl.form;$("ctl_body").hidden=Boolean(ctl.form);
   $("ctl_gear").setAttribute("aria-pressed",String(Boolean(ctl.form)));
   for(const button of $("ctl_tabs").children)button.setAttribute("aria-pressed",String(button.dataset.tab===ctl.tab||ctl.tab==="work"&&button.dataset.tab==="talk"&&!$("ctl_tabs").firstElementChild.offsetWidth));
-  $("ctl_error").hidden=!ctl.error;$("ctl_error").textContent=ctl.error;
-  if(!data)return;
+  $("ctl_error").hidden=!data||!ctl.error;$("ctl_error").textContent=data?ctl.error:"";
+  if(!data){ctlLoading();return}
+  if(ctl.loading){ctl.loading=null;$("ctl_status").textContent="";$("ctl_watch").replaceChildren()}
   ctlWatch(data);
   const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open],repos=data.repos.map(repo=>[repo.id,repo.name,repo.note]);
   ctlDraw("ctl_now",[parts.now,data.settings.paused,data.occupied,data.settings.together,repos,minute,opened,[...ctl.logs.keys()]],()=>{
@@ -12947,7 +13077,7 @@ async function loadDeckSettings(){
   findHere(network,data.decks).then(found=>{if(found!==null&&deckDirectory.decks===data.decks){names();renderSessionContainers();renderTitle();if(projectTab==="files"&&files.listing)renderFiles()}});
   // Most installs have a single machine; the switcher appears once another DeckAway is connected.
   $("deck_switch").hidden=!data.decks.length&&!selectedDeck;$("deck_direct").hidden=!selectedDeck;
-  deckDirectory={decks:data.decks,name:network.name,network};loadOtherDecks();loadControllers();
+  deckDirectory={decks:data.decks,name:network.name,network};loadOtherDecks();loadControllers(true);
   keepShown(localStore,"","decks",decksToKeep(data,network));
   if(Date.now()-fleet.loadedAt>10*60*1000||$("settings_dlg").open)loadFleet();else renderFleet();
   renderComputers(data,network);
@@ -13428,7 +13558,10 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden){loadInbox
 // Last: everything above is declared. What this browser showed before is on screen before the first answer.
 applyTheme();showRemembered();showRememberedDecks();renderTabs();show();renderInteg();
 if(boardStored("on",false)===true)setBoard(true);
-ctlRestoreDrafts();ctl.back=String(boardStored("controller",null)??"");loadControllers();  // 3.1 kept a number.
+ctlRestoreDrafts();
+const restoredProject=String(boardStored("controller",null)??"");
+if(!board.on&&/^(?:[a-f0-9]{24}\/)?[1-9]\d*$/.test(restoredProject))openController(restoredProject,"",true);
+loadControllers();  // 3.1 kept a number.
 setInterval(()=>{if(!document.hidden)loadControllers()},15000);
 addEventListener("pagehide",keepScreens);watchRichPaste();watchScreenCopy();watchQuotes();watchVoice();
 // A row that appears above or below the screen (summary, context, a question) makes it shorter: text that

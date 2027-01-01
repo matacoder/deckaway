@@ -9,7 +9,7 @@ const CTL_DOING={place:"выбирает репозиторий",card:"откр�
 const CTL_PREPARE={clone:"Скачать",setup:"Подготовить",trial:"Проверить"};
 const CTL_RUN={running:"идёт",ok:"принято",changes:"вернул на доработку",failed:"не справился",stopped:"остановлено",skipped:"пропущено"};
 const CTL_ENDED={done:"готово, в ветке",cancelled:"отменено",failed:"не вышло"};
-const ctl={on:false,back:"",deck:"",id:null,key:null,projects:[],asked:new Map(),data:null,answered:0,error:"",timer:null,tab:"work",form:"",open:new Set(),logs:new Map(),signs:new Map(),busy:"",read:false};
+const ctl={on:false,back:"",deck:"",id:null,key:null,projects:[],asked:new Map(),data:null,answered:0,error:"",timer:null,tab:"work",form:"",open:new Set(),logs:new Map(),signs:new Map(),opening:0,busy:null,slow:false,delay:null,read:false};
 
 /* ---------- pure: tests require these ---------- */
 // Stages of a task as steps: the latest run of each decides its look; a stage the task skips is not shown.
@@ -117,8 +117,9 @@ function ctlKey(deck,id){return deck?deck+"/"+id:String(id)}
 function ctlApi(path,body=null,options={}){
   return api(instancePath(ctl.deck,path),body,true,options.timeout||!ctl.deck?options:{timeout:API_READ_TIMEOUT*2});
 }
-async function loadControllers(){
+async function loadControllers(confirmed=false){
   const decks=["",...deckDirectory.decks.map(d=>d.id)];
+  if(confirmed&&ctl.back&&!decks.includes(ctl.deck))closeController();
   ctl.projects=ctl.projects.filter(p=>decks.includes(p.deck));
   // Each computer answers for itself: one that is off keeps what it last said and holds nobody up.
   await Promise.all(decks.map(async deck=>{
@@ -126,23 +127,31 @@ async function loadControllers(){
     if(asked&&(asked.pending||Date.now()<asked.retry))return;
     const request={pending:true,retry:0};ctl.asked.set(deck,request);
     let found=[];
-    try{found=(await api(instancePath(deck,"/api/controllers"),null,true)).projects||[]}
-    catch(e){if(deck)request.retry=Date.now()+30000;if(e.offline)return}
+    try{found=(await api(instancePath(deck,"/api/controllers"),null,true)).projects;if(!Array.isArray(found))return}
+    catch(e){if(deck)request.retry=Date.now()+30000;return}
     finally{request.pending=false}
     ctl.projects=[...ctl.projects.filter(p=>p.deck!==deck),...found.map(p=>({...p,deck,key:ctlKey(deck,p.id)}))];
-    // The project open before a reload, once its computer has answered and nothing else was chosen meanwhile.
-    const back=ctl.back;
-    if(back&&!board.on&&ctl.projects.some(p=>p.key===back))openController(back);else{renderTabs();renderBoard()}
+    if(ctl.back&&ctl.deck===deck){
+      if(!ctl.projects.some(p=>p.key===ctl.back))closeController();
+      else ctlTitle();
+    }
+    renderTabs();renderBoard();
   }));
 }
 async function loadController(){
   if(!ctl.on||!ctl.id)return;
   // Three polls without an answer (a hidden tab, a lost connection): the model's last speed is no longer its speed.
   if(ctl.data?.local&&Date.now()-ctl.answered>CTL_POLL*3){ctl.data.local=null;renderController()}
-  if(document.hidden||ctl.busy===ctl.key)return;
-  const key=ctl.key,accepted=ctlAccepted(key);ctl.busy=key;
-  try{const data=await ctlApi("/api/controller?id="+ctl.id);if(ctl.key!==key)return;for(const id of accepted)ctlStarting.delete(id);const first=!ctl.data;ctl.data=data;ctl.answered=Date.now();ctl.error="";for(const task of data.tasks)for(const run of task.runs)if(run.state==="running"&&run.agent==="code"&&ctl.open.has("r"+run.id))ctlLog(run);if(first&&ctl.form)ctlForm()}
-  catch(e){if(ctl.key===key){ctl.error=e.message;if(ctl.data)ctl.data.local=null}}finally{if(ctl.busy===key)ctl.busy=""}
+  if(document.hidden||ctl.busy===ctl.opening)return;
+  const opening=ctl.opening,accepted=ctlAccepted(ctl.key);ctl.busy=opening;
+  if(!ctl.data&&!ctl.error)ctl.delay=setTimeout(()=>{
+    if(ctl.opening===opening&&!ctl.data&&!ctl.error){ctl.slow=true;renderController()}
+  },10000);
+  try{const data=await ctlApi("/api/controller?id="+ctl.id);if(opening!==ctl.opening)return;
+    if(!Array.isArray(data.tasks))throw new Error(tr("Панель вернула неожиданный ответ"));
+    for(const id of accepted)ctlStarting.delete(id);const first=!ctl.data;ctl.data=data;ctl.answered=Date.now();ctl.error="";for(const task of data.tasks)for(const run of task.runs)if(run.state==="running"&&run.agent==="code"&&ctl.open.has("r"+run.id))ctlLog(run);if(first&&ctl.form)ctlForm()}
+  catch(e){if(opening!==ctl.opening)return;ctl.error=e.message;if(ctl.data)ctl.data.local=null}
+  finally{if(ctl.busy===opening){ctl.busy=null;clearTimeout(ctl.delay)}}
   renderController();
 }
 async function ctlSend(action,body,failed){
@@ -178,20 +187,28 @@ function ctlBoard(multi){
   return [ctl.board.node];
 }
 function ctlAsking(){return ctl.projects.filter(p=>p.counts.asks).length}
+function ctlTitle(){
+  const {key,deck}=ctl;
+  $("board_title").replaceChildren(ctl.projects.find(p=>p.key===key)?.name||tr("Проект"),el("span","ctl-dim"," "+[tr("Контроллер"),deckDirectory.decks.length?deckName(deck):""].filter(Boolean).join(" · ")));
+}
 // `key` names the computer and the project; `form` opens its settings or the choice of repositories.
-function openController(key,form=""){
+function openController(key,form="",restore=false){
   if(board.on)setBoard(false);
   const [deck,id]=key.includes("/")?key.split("/"):["",key];
   if(!ctl.on||ctl.key!==key||form)leaveVoice();
+  if(!ctl.on||ctl.key!==key){
+    ++ctl.opening;
+    clearTimeout(ctl.delay);ctl.slow=false;ctl.error="";ctl.back=restore?key:"";
+  }
   // Tasks of two computers have the same numbers: nothing opened or read for one is kept for the other.
   if(ctl.key!==key){
-    closeViewer();ctl.data=null;ctl.signs.clear();for(const part of ["ctl_watch","ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
+    closeViewer();ctl.read=false;ctl.data=null;ctl.signs.clear();for(const part of ["ctl_watch","ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
     ctl.open.clear();ctl.logs.clear();quotaOpen.delete($("ctl_limits"));
   }
-  ctl.deck=deck;ctl.id=Number(id);ctl.key=key;ctl.back="";ctl.on=true;ctl.form=form;ctl.error="";
+  ctl.deck=deck;ctl.id=Number(id);ctl.key=key;ctl.on=true;ctl.form=form;
   if(!ctlNode(ctlSayField()))$("ctl_reply").replaceChildren(ctlComposer(ctlSayField(),tr("Что изменить?"),ctlSay));
   document.body.classList.add("ctl-on");boardStore("controller",key);drawer(false);
-  $("board_title").replaceChildren(ctl.projects.find(p=>p.key===key)?.name||tr("Проект"),el("span","ctl-dim"," "+[tr("Контроллер"),deckDirectory.decks.length?deckName(deck):""].filter(Boolean).join(" · ")));
+  ctlTitle();
   clearInterval(ctl.timer);ctl.timer=setInterval(loadController,CTL_POLL);
   if(ctl.form)ctlForm();
   renderTabs();renderController();loadController();
@@ -200,6 +217,7 @@ function closeController(){
   ctl.back="";boardStore("controller",null);
   if(!ctl.on)return;
   leaveVoice();
+  ++ctl.opening;clearTimeout(ctl.delay);
   ctl.on=ctl.read=false;clearInterval(ctl.timer);document.body.classList.remove("ctl-on");
   $("board_title").textContent=tr("Пульт");renderTabs();
 }
@@ -220,14 +238,59 @@ function ctlDraw(id,shown,build){
   if(ctl.signs.get(id)===sign||box.contains(document.activeElement)&&document.activeElement.matches("textarea,input"))return;
   ctl.signs.set(id,sign);box.replaceChildren(...build());
 }
+function ctlSkeleton(part){
+  const line=(width,height,cls="")=>{
+    const bar=el("span","sk-line "+cls);
+    if(width)bar.style.width=width+"%";
+    if(height)bar.style.height=height+"px";
+    return bar;
+  };
+  const button=()=>line(0,0,"ctl-sk-btn"),row=(name,...kids)=>el("div","ctl-sk-"+name,...kids);
+  const card=width=>el("div","ctl-sk-card",row("top",line(width),button()),row("doing",line(),line()),
+    row("steps",...Array.from({length:5},()=>el("span","",el("i","sk-line"),el("b","sk-line")))),row("links",line(),line()));
+  const say=(width,height)=>line(width,height,"ctl-sk-say"),answer=(...sizes)=>row("answer",...sizes.map(w=>line(w)),line());
+  const box=el("div",part==="limits"?"ctl-sk-limits":"ctl-sk "+part);
+  box.setAttribute("aria-hidden","true");
+  switch(part){
+    case "work":box.append(row("seats",line(),line()),card(58),card(44));break;
+    case "queue":box.append(line(),...[46,38,52].map(w=>row("row",el("span","",line(w),line(w===38?24:18)),button(),button())));break;
+    case "talk":box.append(say(78,52),answer(96,70),say(56,36),answer(88),say(84,70),answer(94,82));break;
+    case "watch":box.append(row("watch-top",line(38),button()),...[[64,42],[78,36],[52,44]].map(([a,b])=>
+      row("watcher",el("i","sk-line"),el("span","",line(a),line(b)))));break;
+    case "limits":box.append(line(),line(),line());break;
+  }
+  return box;
+}
+function ctlLoading(){
+  $("ctl_watch").hidden=ctl.tab!=="watch";
+  $("ctl_tabs").querySelector(".ctl-tab-dot").hidden=true;
+  const state=JSON.stringify([ctl.opening,ctl.error,ctl.slow]);
+  if(ctl.loading===state)return;
+  ctl.loading=state;
+  const title=ctl.error?tr("Проект не загрузился"):tr("Компьютер проекта долго не отвечает");
+  const hint=ctl.error?tr("Пробуем снова каждые 3 секунды"):tr("Ждём ответа, проект откроется сам");
+  $("ctl_status").textContent=ctl.error||ctl.slow?[title,ctl.error,hint].filter(Boolean).join(". "):tr("Загрузка…");
+  for(const [id,part] of Object.entries({now:"work",queue:"queue",talk:"talk",watch:"watch",limits:"limits"})){
+    const box=$("ctl_"+id);
+    box.replaceChildren();
+    if((ctl.error||ctl.slow)&&part!=="queue"&&part!=="limits"){
+      const note=ctl.error?el("div","ctl-blocked ctl-failed",el("span","ctl-dot","!"),
+        el("div","",el("b","",title),el("span","",ctl.error),el("span","again",el("i","spinner"),hint))):
+        el("p","ctl-slow",svgIcon("clock"),el("span","",el("b","",title),hint));
+      note.setAttribute("aria-hidden","true");box.append(note);
+    }
+    if(!ctl.error)box.append(ctlSkeleton(part));
+  }
+}
 function renderController(){
   if(!ctl.on)return;
   const data=ctl.data,view=$("controller");
   ctlHoldSay();view.dataset.tab=ctl.tab;$("ctl_form").hidden=!ctl.form;$("ctl_body").hidden=Boolean(ctl.form);
   $("ctl_gear").setAttribute("aria-pressed",String(Boolean(ctl.form)));
   for(const button of $("ctl_tabs").children)button.setAttribute("aria-pressed",String(button.dataset.tab===ctl.tab||ctl.tab==="work"&&button.dataset.tab==="talk"&&!$("ctl_tabs").firstElementChild.offsetWidth));
-  $("ctl_error").hidden=!ctl.error;$("ctl_error").textContent=ctl.error;
-  if(!data)return;
+  $("ctl_error").hidden=!data||!ctl.error;$("ctl_error").textContent=data?ctl.error:"";
+  if(!data){ctlLoading();return}
+  if(ctl.loading){ctl.loading=null;$("ctl_status").textContent="";$("ctl_watch").replaceChildren()}
   ctlWatch(data);
   const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open],repos=data.repos.map(repo=>[repo.id,repo.name,repo.note]);
   ctlDraw("ctl_now",[parts.now,data.settings.paused,data.occupied,data.settings.together,repos,minute,opened,[...ctl.logs.keys()]],()=>{

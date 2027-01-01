@@ -966,7 +966,7 @@ async function loadDeckSettings(){
   findHere(network,data.decks).then(found=>{if(found!==null&&deckDirectory.decks===data.decks){names();renderSessionContainers();renderTitle();if(projectTab==="files"&&files.listing)renderFiles()}});
   // Most installs have a single machine; the switcher appears once another DeckAway is connected.
   $("deck_switch").hidden=!data.decks.length&&!selectedDeck;$("deck_direct").hidden=!selectedDeck;
-  deckDirectory={decks:data.decks,name:network.name,network};loadOtherDecks();loadControllers();
+  deckDirectory={decks:data.decks,name:network.name,network};loadOtherDecks();loadControllers(true);
   keepShown(localStore,"","decks",decksToKeep(data,network));
   if(Date.now()-fleet.loadedAt>10*60*1000||$("settings_dlg").open)loadFleet();else renderFleet();
   renderComputers(data,network);
@@ -1447,7 +1447,10 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden){loadInbox
 // Last: everything above is declared. What this browser showed before is on screen before the first answer.
 applyTheme();showRemembered();showRememberedDecks();renderTabs();show();renderInteg();
 if(boardStored("on",false)===true)setBoard(true);
-ctlRestoreDrafts();ctl.back=String(boardStored("controller",null)??"");loadControllers();  // 3.1 kept a number.
+ctlRestoreDrafts();
+const restoredProject=String(boardStored("controller",null)??"");
+if(!board.on&&/^(?:[a-f0-9]{24}\/)?[1-9]\d*$/.test(restoredProject))openController(restoredProject,"",true);
+loadControllers();  // 3.1 kept a number.
 setInterval(()=>{if(!document.hidden)loadControllers()},15000);
 addEventListener("pagehide",keepScreens);watchRichPaste();watchScreenCopy();watchQuotes();watchVoice();
 // A row that appears above or below the screen (summary, context, a question) makes it shorter: text that
