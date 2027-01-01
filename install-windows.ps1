@@ -137,8 +137,12 @@ function Set-DeckAwaySettingsOwner([string]$Path, $Identity) {
 function Set-DeckAwayConfigOwner([string]$Config, $Identity) {
     # What an elevated installer creates belongs to Administrators, and the panel's limited task cannot read it.
     # The folder itself was checked and closed to others before, so only our own files are in it.
-    & (Join-Path $env:SystemRoot 'System32\icacls.exe') $Config /setowner "*$($Identity.User.Value)" /T /L /C /Q | Out-Null
+    # Windows voids the rights given to OWNER RIGHTS when the owner changes, so they are inherited from the folder anew.
+    $icacls = Join-Path $env:SystemRoot 'System32\icacls.exe'
+    & $icacls $Config /setowner "*$($Identity.User.Value)" /T /L /C /Q | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "DeckAway could not give $Config to your account." }
+    & $icacls (Join-Path $Config '*') /reset /T /L /C /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "DeckAway could not open $Config to your account." }
 }
 
 function Assert-DeckAwaySource([string]$Path, [Security.Principal.SecurityIdentifier]$Sid) {
