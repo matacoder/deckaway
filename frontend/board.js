@@ -141,8 +141,7 @@ function cycleSize(key){
 }
 // Leaving the board for the session itself; another computer's session switches the computer as the list does.
 function openTile(t){
-  setBoard(false);
-  if(t.deck===selectedDeck)select(t.session.name);else openDeckSession(t.deck,t.session.name);
+  openDeckSession(t.deck,t.session.name);
 }
 // moved: the owner asked for a new order (grouping, a drag), so it applies even while a field has focus.
 function renderBoard(moved=false){

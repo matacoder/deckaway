@@ -1688,3 +1688,91 @@ test('a session row shows the tokens it spent today, with the parts in its toolt
   expect(tags[0].title).toMatch(/500/);
   }finally{window.close()}
 });
+
+test('only an accepted session switch leaves the project or board',async()=>{
+  const w=boot({...routesFor({local:()=>({sessions:[session('alpha')]})}),'/api/controller':()=>new Promise(()=>{})});
+  try{
+    await settle();await settle();
+    const body=w.document.body;
+    w.openController('1');
+    w.eval('uploading=true');
+    w.openDeckSession(DECK,'beta');
+    expect(body.classList.contains('ctl-on')).toBe(true);
+    expect(w.eval('selectedDeck')).toBe('');
+    expect(w.document.querySelector('#toast.on').textContent).toContain('Дождитесь окончания отправки или загрузки');
+    w.hideToast();
+    w.eval('uploading=false');
+    w.openDeckSession(DECK,'beta');
+    await settle();
+    expect(body.classList.contains('ctl-on')).toBe(false);
+    expect(w.document.querySelector('#title b').textContent).toBe('beta');
+    w.openController('1');
+    w.switchDeck('');
+    await settle();
+    expect(body.classList.contains('ctl-on')).toBe(true);
+    w.openDeckSession('','alpha');
+    expect(body.classList.contains('ctl-on')).toBe(false);
+    w.setBoard(true);
+    w.eval('uploading=true');
+    w.openTile({deck:DECK,session:session('beta')});
+    expect(body.classList.contains('board-on')).toBe(true);
+    expect(w.eval('selectedDeck')).toBe('');
+    expect(w.document.querySelector('#toast.on').textContent).toContain('Дождитесь окончания отправки или загрузки');
+    w.hideToast();
+    w.eval('uploading=false');
+    w.select('alpha');
+    expect(body.classList.contains('board-on')).toBe(false);
+    await settle();
+  }finally{w.close()}
+});
+
+test.each(['',DECK])('an early session notification cancels project restore on %s',async deck=>{
+  let reply;
+  const pending=new Promise(resolve=>{reply=resolve});
+  const w=boot({...routesFor({local:()=>({sessions:[session('alpha')]})}),'/api/controllers':()=>pending},null,
+    win=>win.localStorage.setItem('cc.board.controller','1'));
+  try{
+    w.openNotificationTarget({deck,session:deck?'beta':'alpha'});
+    reply({projects:[{id:1,name:'Club',counts:{}}]});
+    await settle();await settle();
+    expect(w.document.body.classList.contains('ctl-on')).toBe(false);
+    expect(JSON.parse(w.localStorage.getItem('cc.board.controller'))).toBeNull();
+    expect(w.document.querySelector('#title b').textContent).toBe(deck?'beta':'alpha');
+  }finally{w.close()}
+});
+
+test.each(['pointerup','pointercancel'])('session refresh waits for %s',async end=>{
+  let title='Before';
+  const w=boot(routesFor({local:()=>({sessions:[session('alpha',{title})]})}));
+  try{
+    await settle();await settle();
+    const row=w.document.querySelector('[data-session="alpha"].tab');
+    row.dispatchEvent(Object.assign(new w.Event('pointerdown',{bubbles:true}),{isPrimary:true,pointerId:1}));
+    title='After';
+    await w.load();
+    expect(row.isConnected).toBe(true);
+    row.dispatchEvent(Object.assign(new w.Event(end,{bubbles:true}),{pointerId:1}));
+    await new Promise(resolve=>w.setTimeout(resolve,10));
+    expect(w.document.querySelector('[data-session="alpha"].tab').textContent).toContain('After');
+  }finally{w.close()}
+});
+
+test('a restored board opens a remembered session immediately while the computer is offline',async()=>{
+  const beta=session('beta',{title:'Booking'});
+  const w=boot(routesFor({local:()=>new Promise(()=>{})}),null,win=>{
+    win.localStorage.setItem('cc.active','alpha');
+    win.localStorage.setItem('cc.shown.sessions',JSON.stringify([session('alpha'),beta]));
+    win.localStorage.setItem('cc.board.on','true');
+    win.localStorage.setItem('cc.board.controller','1');
+  });
+  try{
+    await settle();
+    expect(w.document.body.classList.contains('board-on')).toBe(true);
+    expect(w.eval('ctl.back')).toBe('');
+    expect(w.load.done).toBeFalsy();
+    w.openTile({deck:'',session:beta});
+    expect(w.document.querySelector('#title b').textContent).toBe('Booking');
+    expect(w.eval('active')).toBe('beta');
+    await settle();await settle();
+  }finally{w.close()}
+});

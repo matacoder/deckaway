@@ -362,7 +362,25 @@ function renderCurrentSessions(box,list){
   }
 }
 function finishTabs(view,box,focused){
-  if(box.innerHTML!==view.innerHTML){
+  if(!view.watching){
+    view.watching=true;
+    view.addEventListener("pointerdown",event=>{
+      if(!event.isPrimary)return;
+      view.pressed=true;
+      const release=e=>{
+        if(e.pointerId!==event.pointerId)return;
+        window.removeEventListener("pointerup",release,true);
+        window.removeEventListener("pointercancel",release,true);
+        view.pressed=false;
+        // Let the click reach the original row before replacing it.
+        if(view.pending)setTimeout(renderTabs,0);
+      };
+      window.addEventListener("pointerup",release,true);
+      window.addEventListener("pointercancel",release,true);
+    });
+  }
+  view.pending=Boolean(view.pressed);
+  if(!view.pressed&&box.innerHTML!==view.innerHTML){
     view.replaceChildren(...box.childNodes);
     if(focused)view.querySelector(focused)?.focus({preventScroll:true});
   }
@@ -484,8 +502,12 @@ function activate(name){
   const p=$("pre");p.dataset.raw="\u0000";
   if(!previewCache.has(name))p.replaceChildren(screenSkeleton());
 }
-function select(name){
+function showSessionView(){
+  if(board.on)setBoard(false);
   closeController();
+}
+function select(name){
+  showSessionView();
   if(!sessions.some(s=>s.name===name))return;
   if(name===active){drawer(false);return}
   activate(name);
@@ -1047,19 +1069,26 @@ function renderDeckSection(box,deck,q){
   }
 }
 function openDeckSession(identity,name){
-  otherAttention.delete(identity+"/"+name);
-  try{instanceStorage(localStore,identity).setItem("cc.active",name)}catch(e){}
-  switchDeck(identity);
+  if(identity!==selectedDeck)return switchDeck(identity,name);
+  if(!name)return;
+  drawer(false);
+  if(load.done||sessions.some(s=>s.name===name))select(name);
+  else{showSessionView();activate(name);renderTabs();show()}
 }
 setInterval(loadOtherDecks,10000);
 setInterval(pollChanges,15000);
-function switchDeck(identity){
+function switchDeck(identity,session=""){
   if(identity===selectedDeck)return;
   if(uploading||choosingImages||question.busy!==null){$("deck_select").value=selectedDeck;toast(tr("Дождитесь окончания отправки или загрузки"));return}
   // An unsaved file would otherwise be saved under the same path on the computer chosen now.
   if(filesDirty()){$("deck_select").value=selectedDeck;toast(tr("Сохраните или закройте файл: он открыт на этом компьютере"));return}
   keepScreens();
   try{stashDrafts();localStore.setItem("cc.deck",identity)}catch(e){$("deck_select").value=selectedDeck;toast(tr("Не удалось сохранить черновик. Очистите поле перед обновлением."));return}
+  if(session){
+    showSessionView();
+    otherAttention.delete(identity+"/"+session);
+    try{instanceStorage(localStore,identity).setItem("cc.active",session)}catch(e){}
+  }
   for(const dialog of document.querySelectorAll("dialog[open]"))dialog.close();
   drawer(false);sheet(false);hideToast();closeViewer();
   // The computer we leave stays in the sidebar right away; the one we enter shows its known list.

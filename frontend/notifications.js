@@ -110,12 +110,7 @@ async function takeNotificationTarget(storage){
   }catch(e){return null}
 }
 function openNotificationTarget(target){
-  const deck=target.deck||"",session=target.session;
-  if(!session&&deck===selectedDeck)return;
-  if(deck!==selectedDeck){openDeckSession(deck,session);return}
-  drawer(false);
-  if(load.done)select(session);
-  else activate(session);  // Before the first list: the load keeps this session when it exists.
+  openDeckSession(target.deck||"",target.session);
 }
 // The page can become visible before the worker has stored the tapped target: look a few times.
 let notificationWatch=null;

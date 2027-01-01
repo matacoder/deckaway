@@ -1302,3 +1302,27 @@ for (const width of [360,1280]) test('watchers share the conversation column and
   await tab('talk').click();await expect(input).toHaveValue('draft');
   await tab('watch').click();await expect(page.locator('.ctl-watch-form textarea')).toHaveValue('alerts');
 });
+
+for (const action of ['click', 'Enter']) test(`a remote session replaces the project on the first ${action} and survives reload`, async ({ app, page }) => {
+  const deck = 'a'.repeat(24);
+  app.controllers = [project()];
+  await page.route('**/api/decks', route => route.fulfill({ json: { decks: [{ id: deck, name: 'Mac' }] } }));
+  await page.route(`**/deck/${deck}/**`, route => {
+    const path = new URL(route.request().url()).pathname;
+    const sessions = [app.sessions[0], { ...app.sessions[1], name: 'booking', preview: 'Booking output' }];
+    return route.fulfill({ json: path.endsWith('/sessions') ? { sessions } : { projects: [] } });
+  });
+  await app.open();
+  await showProjects(page);
+  await page.locator('.ctl-row').click();
+  await expect(page.locator('#controller')).toBeVisible();
+  await showProjects(page);
+  const row = page.locator('.tab.remote').filter({ hasText: 'booking' });
+  if (action === 'click') await row.click();
+  else await row.press('Enter');
+  await expect(page.locator('#controller')).toBeHidden();
+  await expect(page.locator('#title b')).toHaveText('booking');
+  await page.reload();
+  await expect(page.locator('#title b')).toHaveText('booking');
+  await expect(page.locator('#controller')).toBeHidden();
+});

@@ -197,10 +197,10 @@ function openController(key,form=""){
   renderTabs();renderController();loadController();
 }
 function closeController(){
-  ctl.back="";
+  ctl.back="";boardStore("controller",null);
   if(!ctl.on)return;
   leaveVoice();
-  ctl.on=ctl.read=false;clearInterval(ctl.timer);document.body.classList.remove("ctl-on");boardStore("controller",null);
+  ctl.on=ctl.read=false;clearInterval(ctl.timer);document.body.classList.remove("ctl-on");
   $("board_title").textContent=tr("Пульт");renderTabs();
 }
 // The conversation's field stands under both tabs, so what is spoken to it goes on, unless a question has its place
