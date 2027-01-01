@@ -10,7 +10,7 @@ import re
 
 from . import controller_briefs as briefs, controller_places as places
 from .controller_additions import titled
-from .controller_files import asked, folders, kept, numbered
+from .controller_files import asked, folders, kept, numbered, request_messages
 from .controller_rules import OPEN, branch, takes
 
 # What belongs to the work done in one repository: a task sent to another begins without it.
@@ -33,8 +33,7 @@ class Routing:
 
     # New tasks.
     def begin_tasks(self, project, repos, messages, items, unsure=(), heard=0):
-        """Tasks out of a conversation. What the owner attached and no task has yet goes to every new one: an extra
-        file is safer than a lost one. It is written with the task, before anything can start."""
+        """Tasks out of a conversation. A clarification continues the same request. It is written with the task, before anything can start."""
         with self.lock:
             wishes = [(item, None) for item in items] + [(item, self.named(project, item)) for item in unsure]
             wishes = [(item, goal) for item, goal in wishes if isinstance(item, dict) and str(item.get('title') or item.get('body') or '').strip()][:10]
@@ -42,7 +41,8 @@ class Routing:
             named = [asked(item, files) for item, _ in wishes]
             rows = self.store.rows('SELECT data FROM tasks WHERE project=?', project['id'])
             taken = {file['file'] for given in (*named, *(kept(row['data']) for row in rows)) for file in given}
-            rest = [file for file in files.values() if file['file'] not in taken]
+            fresh = request_messages(messages, heard)
+            rest = [file for file in files.values() if file['file'].split('/')[0] in fresh and file['file'] not in taken]
             words = [message['text'] for message in messages if message['who'] == 'owner' and message['task'] is None and message['id'] > heard and message['text']]
             for (item, goal), own in zip(wishes, named):
                 self.take_wish(project, repos, item, [*own, *rest], words, goal if goal and takes(goal) else None)

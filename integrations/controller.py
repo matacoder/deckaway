@@ -6,6 +6,7 @@ This is a program: clocks, limits, order, permissions and retries are here, and 
 (`controller_briefs.py`), so any vendor can take the next stage. Only the repository's own `ship` command publishes: on the owner's word, or by itself where they set `auto`. `features/controller.md`.
 """
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -684,46 +685,96 @@ class Controller(Quality, Queue, View, Prepare, Files, Judge, Additions, Routing
         def ask(agent, folder, plain=False):
             section, files = seen.section(agent, folder, plain)
             return briefs.talk(project, repos, tasks, messages, memory, self.language, states, section), files, bool(seen.files)
-        report, author = self.quick(project['id'], ask, states, seen.readers())
+        report, author = self.quick(project['id'], ask, states, seen)
+        missed = seen.remember(self.store, seen.opened)
+        if missed:
+            note = self.tr('Не удалось открыть: {0}. Файлы сохранены и будут доступны исполнителям задачи.').replace('{0}', ', '.join(missed))
+            if any(file.get('kind') == 'pdf' and file['number'] in seen.required and file['number'] not in seen.opened
+                   for file in seen.files):
+                note += ' ' + self.tr('Чтобы показать содержимое PDF, пришлите снимки нужных страниц.')
+            reply = report.get('reply')
+            report['reply'] = ((reply[:max(0, 3998 - len(note))] + '\n\n') if isinstance(reply, str) and reply else '') + note
         # Before anything is done: a stop in the middle may lose a wish, which the owner sees, but never does one twice.
         self.store.update('projects', project['id'], heard=messages[-1]['id'])
         if isinstance(report.get('reply'), str) and report['reply'].strip():
             self.store.say(project['id'], 'controller', report['reply'].strip()[:4000], **author, asks=str(messages[-1]['id']) if report.get('waits') is True else '')
         self.carry_out(project, repos, messages, report, project['heard'])
 
-    def quick(self, project, ask, states, readers):
+    def quick(self, project, ask, states, seen):
         """A light model that can only look at the files of the conversation; the next vendor when one does not answer.
         `ask(agent, folder, plain)` -> its brief, copies and whether the conversation has attachments.
         -> its report and who gave it; the page is told whom it asks before every attempt."""
+        report, author, seen.opened = self.attempts(project, ask, states, seen)
+        return report, author
+
+    def attempts(self, project, ask, states, seen):
+        start, readers, best = time.monotonic(), seen.readers(), None
         available = [agent for agent in agents.PROGRAMS if agents.program(agent)]
         spent = {agent for agent in available if states.get(agent) == 'blocked'}
         # Try every reader before accepting an answer without the pictures.
         retry = set(available) - readers
         for plain, candidates in ((False, readers), (True, retry)):
+            if plain and best and best[2]:
+                return best
+            deadline = start + (300 if plain else 240)
             tried = []
             while agent := agents.pick('talk', states, candidates.intersection(available), tried=tried):
                 tried.append(agent)
                 author = {'agent': agent, 'model': agents.model(agent, 'talk')}
                 with self.lock:
                     self.thinking[project] = author
+                if time.monotonic() >= deadline:
+                    break
                 try:
-                    result, files = self.put(author, ask, plain=plain)
-                except (OSError, subprocess.SubprocessError):
+                    result, files = self.put(author, ask, deadline, plain=plain)
+                except (OSError, subprocess.SubprocessError) as error:
+                    if not plain:
+                        retry.add(agent)
+                        reason = 'timeout' if isinstance(error, subprocess.TimeoutExpired) else 'launch error'
+                        print(f'Controller files: {agent} {len(seen.required)} {reason}', flush=True)
                     continue
-                if report := agents.report(agents.answer(agent, result.stdout)):
-                    return report, author
+                report = agents.report(agents.answer(agent, result.stdout))
+                if report:
+                    if plain:
+                        return report, author, set()
+                    opened, errors = agents.opened_copies(agent, result.stdout, files)
+                    opened.intersection_update(seen.required)
+                    missing = seen.required.keys() - opened
+                    if not missing:
+                        return report, author, opened
+                    reason = 'read error' if errors & missing else 'no read'
+                    print(f'Controller files: {agent} {len(missing)} {reason}', flush=True)
+                    # A usable interpretation of the request matters more than a count of pictures.
+                    if best is None or self.answer_rank(report, opened) > self.answer_rank(best[0], best[2]):
+                        best = report, author, opened
                 if agents.spent(result.stdout, result.stderr):
                     spent.add(agent)
                 elif files:
                     retry.add(agent)
+        if best:
+            report, author, opened = best
+            # A reader that never looked may have mistaken a missed Read for a failed upload.
+            if not opened and re.search(r'upload (?:has )?failed|failed to upload|не загрузил(?:ся|ась|ось|ись)|не удалось загрузить',
+                                        str(report.get('reply', '')), re.I):
+                report['waits'] = not self.answer_rank(report, opened)[1]
+                report['reply'] = self.tr('Что изменить?') if report['waits'] else ''
+            return report, author, opened
         raise agents.Spent if available and spent == set(available) else RuntimeError('no agent answered')
 
     @staticmethod
-    def put(author, ask, plain=False):
+    def answer_rank(report, opened):
+        return bool(opened), any(report.get(k) for k in ('tasks', 'answers', 'additions', 'unsure')), len(opened)
+
+    @staticmethod
+    def put(author, ask, deadline, plain=False):
         """One question to one program, in a folder with nothing but the files it may look at."""
         agent = author['agent']
         with tempfile.TemporaryDirectory(prefix='deckaway-talk-') as folder:
+            folder = str(Path(folder).resolve())
             prompt, files, attached = ask(agent, folder, plain)
+            timeout = min(WAIT_LOOKING if files else WAIT, deadline - time.monotonic())
+            if timeout <= 0:
+                raise subprocess.TimeoutExpired(agent, 0)
             result = subprocess.run(agents.command(agent, 'talk', author['model'], folder, files=files, attached=attached), input=agents.stdin_text(agent, prompt),
-                                    capture_output=True, text=True, errors='replace', timeout=WAIT_LOOKING if files else WAIT, cwd=folder)
+                                    capture_output=True, text=True, errors='replace', timeout=timeout, cwd=folder)
         return result, files

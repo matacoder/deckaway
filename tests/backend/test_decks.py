@@ -266,6 +266,14 @@ class RemoteDeckTests(PanelCase):
                 self.assertRaisesRegex(ValueError, 'damaged'):
             self.decks.request(ID, 'GET', '/t/', compressed=True)
 
+    def test_controller_files_have_separate_slots(self):
+        self.transport.side_effect = lambda *a, **k: (200, {}, b'ok')
+        with patch.object(self.decks, 'authentication', return_value=(dict(PROFILE), 'cc_auth=signed.cookie')), \
+                patch.object(self.decks, 'slot', wraps=self.decks.slot) as slot:
+            self.decks.request(ID, 'GET', '/api/controller_file?id=1&n=0')
+            self.decks.request(ID, 'GET', '/api/controller?id=1')
+            self.assertNotEqual(slot.call_args_list[0], slot.call_args_list[1])
+
     def test_requests_queued_for_a_silent_computer_give_up_by_their_own_deadline(self):
         hold = threading.Event()
         self.addCleanup(hold.set)
@@ -501,6 +509,30 @@ class RemoteDeckTests(PanelCase):
         handler.send_json.assert_not_called()
         self.assertEqual(handler.connection.sendall.call_count,1)
         backend.close.assert_called_once()
+
+    def test_controller_files_require_login_and_use_only_the_saved_name(self):
+        service = self.enterContext(patch.object(self.panel, 'controller_service')).return_value
+        service.attachment.return_value = ('real.png', b'<html>', None)
+        url = '/api/controller_file?id=3&n=0&name=fake.html'
+        for signed in (False, True):
+            handler = self.handler(authorized=signed)
+            handler.path, handler.send_download = url, Mock()
+            handler.get_request()
+            if signed:
+                handler.send_download.assert_called_once_with('real.png', b'<html>')
+            else:
+                service.attachment.assert_not_called()
+        remote = self.enterContext(patch.object(self.panel, 'remote_decks'))
+        for kind, body in [('image/png', b'<html>'), ('application/octet-stream', b'<html>'), ('image/png', b'\x89PNG\r\n\x1a\n')]:
+            remote.request.return_value = (200, {'Content-Type': kind, 'Content-Disposition': "attachment; filename*=UTF-8''real.png"}, body)
+            handler = self.handler()
+            handler.path, handler.send_download, handler.send_image = '/deck/' + ID + url, Mock(), Mock()
+            handler.get_request()
+            if body.startswith(b'<'):
+                handler.send_download.assert_called_once_with('real.png', body)
+                handler.send_image.assert_not_called()
+            else:
+                handler.send_image.assert_called_once_with(body, kind)
 
     def test_gateway_relays_downloads_as_attachments_named_by_the_request(self):
         service=self.enterContext(patch.object(self.panel,'remote_decks'))

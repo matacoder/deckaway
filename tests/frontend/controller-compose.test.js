@@ -198,3 +198,40 @@ test('the focused card follows its own stage and retains the unsent answer',asyn
     }
   }finally{payload.tasks[0]=original;w.close()}
 });
+
+test('failed uploads can retry, survive reload and require consent before omission',async()=>{
+  const window=await project();
+  try{
+    const upload=window.uploadRequest;
+    window.uploadRequest=async()=>{throw new Error('offline')};
+    await window.eval('ctlAttach(ctlSayField(),[new File(["x"],"a.txt")])');
+    window.uploadRequest=upload;
+    window.document.querySelector('#ctl_reply .ctl-again').click();await settle();
+    expect(window.sent).toHaveLength(1);
+    expect(window.document.querySelector('#ctl_reply .ctl-again')).toBeNull();
+    window.uploadRequest=async()=>{throw new Error('offline')};
+    await window.eval('ctlAttach(ctlSayField(),[new File(["x"],"b.txt")])');
+    window.eval('ctlDrafts.all.clear();ctlRestoreDrafts();ctlRenderField(ctlSayField())');
+    expect(window.document.querySelector('#ctl_reply .ctl-again').textContent).toBe('Выбрать');
+    window.confirmAction=jest.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    window.api=jest.fn().mockResolvedValue({});
+    window.loadController=window.loadControllers=()=>{};
+    await window.ctlSay();
+    expect(files(window,'1:say')).toBe('a.txt,b.txt');
+    expect(window.api).not.toHaveBeenCalled();
+    await window.ctlSay();
+    expect(window.api.mock.calls[0][1].attachments.map(item=>item.name)).toEqual(['a.txt']);
+  }finally{window.close()}
+});
+
+test('remote pictures and downloads use the project computer without a filename in the URL',async()=>{
+  const window=await project({key:DECK+'/1'});
+  try{
+    const [pictures,files]=window.ctlKept({id:9,kept:[{name:'a.png',image:true,there:true},{name:'b.pdf',size:50,there:true}]});
+    expect(files.querySelector('a').getAttribute('href')).toBe('/deck/'+DECK+'/api/controller_file?id=9&n=1&download=1');
+    window.showViewer=jest.fn();pictures.querySelector('button').click();
+    expect(window.showViewer.mock.calls[0][0][0].name).toBe('a.png');
+    pictures.querySelector('img').onerror();
+    expect(files.querySelectorAll('a')).toHaveLength(2);
+  }finally{window.close()}
+});

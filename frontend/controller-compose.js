@@ -27,14 +27,14 @@ function ctlDraft(field){
 }
 // Written at every change: a phone may drop the page at any moment.
 function ctlKeep(){
-  const kept=[...ctlDrafts.all].map(([field,draft])=>[field,{text:draft.text,files:draft.files.filter(entry=>entry.attachment).map(({attachment,name,size,image})=>({attachment,name,size,image}))}]);
+  const kept=[...ctlDrafts.all].map(([field,draft])=>[field,{text:draft.text,files:draft.files.map(({attachment,name,size,image})=>({attachment,name,size,image}))}]);
   try{sessionStore.setItem("cc.ctl-drafts",JSON.stringify(kept.filter(([,draft])=>draft.text||draft.files.length)))}catch(e){}
 }
 function ctlRestoreDrafts(){
   try{
     for(const [field,kept] of JSON.parse(sessionStore.getItem("cc.ctl-drafts")||"[]"))
       if(typeof field==="string"&&typeof kept.text==="string"&&Array.isArray(kept.files))
-        Object.assign(ctlDraft(field),{text:kept.text,files:kept.files.slice(0,MAX_ATTACHMENTS).map(entry=>({...entry,id:++ctlDrafts.serial}))});
+        Object.assign(ctlDraft(field),{text:kept.text,files:kept.files.map(entry=>({...entry,error:entry.attachment?"":tr("Не приложен: {0}",[ctlInvalid(entry)||tr("выберите файл заново")]),id:++ctlDrafts.serial}))});
   }catch(e){}
 }
 function ctlBusy(){return [...ctlDrafts.all.values()].some(draft=>draft.sending||draft.loading)}
@@ -132,16 +132,55 @@ function ctlMarkFile(row,entry,sending){
   const note=row.querySelector("small"),loading=!entry.attachment&&!entry.error;
   const text=entry.error||(loading?tr("Загружается: {0}% из {1}",[entry.percent,ctlSize(entry.size)]):ctlSize(entry.size));
   row.classList.toggle("error",Boolean(entry.error));
-  if(entry.error)note.setAttribute("role","alert");
+  if(entry.error)note.setAttribute("role","alert");else note.removeAttribute("role");
   if(note.textContent!==text)note.textContent=text;
   let bar=row.querySelector("progress");
   if(loading&&!bar){bar=el("progress");bar.max=100;bar.setAttribute("aria-label",entry.name);row.append(bar)}
   if(loading)bar.value=entry.percent;else bar?.remove();
-  row.querySelector("button").disabled=sending;
+  const remove=row.querySelector("button:not(.ctl-again)");
+  let again=row.querySelector(".ctl-again");
+  if(entry.error&&entry.size&&entry.size<=CTL_FILE_MAX){
+    if(!again){
+      again=el("button","ctl-again",entry.retry?tr("Повторить"):tr("Выбрать"));again.type="button";
+      again.onclick=()=>{
+        const field=row.closest(".ctl-compose").dataset.field;
+        if(ctlDraft(field).files.filter(item=>!item.error).length>=MAX_ATTACHMENTS)return toast(tr("Можно приложить до 10 файлов"));
+        if(entry.retry){
+          entry.file=entry.retry;entry.error="";entry.percent=0;entry.stop=null;
+          ctlUpload(field);
+        }else ctlChoose(field,entry);
+      };
+      row.insertBefore(again,remove);
+    }
+    again.disabled=sending;
+  }else again?.remove();
+  remove.disabled=sending;
 }
 // Under a message of the owner: what went with it, by the owner's own names.
 function ctlSent(names){
   return el("ul","ctl-sent",...names.map(name=>el("li","",svgIcon("paperclip"),ctlFileName(name))));
+}
+
+function ctlKept(message){
+  if(!message.kept?.length)return [ctlSent(message.files)];
+  const pictures=el("ul","ctl-pics"),others=el("ul","ctl-sent ctl-kept"),items=[];
+  others.hidden=true;
+  message.kept.forEach(({name,image,size,there},n)=>{
+    const url=instancePath(ctl.deck,"/api/controller_file?id="+message.id+"&n="+n);
+    function download(){
+      const note=there?ctlSize(size):tr("Файла уже нет на компьютере");
+      const row=el(there?"a":"span",there?"ctl-got":"ctl-got gone",svgIcon("file"),el("span","ctl-got-text",ctlFileName(name),el("small","",note)));
+      if(there){row.href=url+"&download=1";row.download=name;row.append(svgIcon("download"))}
+      others.append(el("li","",row));others.hidden=false;
+    }
+    if(!image||!there)return download();
+    const img=el("img"),button=el("button","ctl-pic",img),li=el("li","",button);
+    const index=items.push({url,title:name,name})-1;
+    button.type="button";button.title=name;button.onclick=()=>showViewer(items,index);
+    img.alt=name;img.loading="lazy";img.onerror=()=>{li.remove();pictures.hidden=!pictures.children.length;download()};
+    pictures.append(li);img.src=url;
+  });
+  return items.length?[pictures,others]:[others];
 }
 
 /* ---------- files ---------- */
@@ -151,26 +190,28 @@ function ctlRefusal(field){
   if(panelUpdating||ctlDraft(field).sending)return "Дождитесь окончания отправки или загрузки";
   return ctl.data&&!ctl.data.attaches?"Обновите DeckAway на компьютере проекта, чтобы прикладывать файлы":"";
 }
-function ctlChoose(field){
+function ctlChoose(field,replace=null){
   const refusal=ctlRefusal(field);
   if(refusal)return toast(tr(refusal));
-  ctlDrafts.choosing=field;choosingImages=true;$("ctl_files").click();
+  ctlDrafts.replace=replace;ctlDrafts.choosing=field;choosingImages=true;$("ctl_files").click();
 }
 function ctlChosen(input){
   choosingImages=false;
   const files=Array.from(input.files||[]);input.value="";
+  if(files.length&&ctlDrafts.replace)ctlDetach(ctlDrafts.choosing,ctlDrafts.replace);
   ctlAttach(ctlDrafts.choosing,files);
 }
+function ctlInvalid(file){return file.size>CTL_FILE_MAX?tr("больше 200 МБ"):!file.size?tr("файл пустой"):""}
 function ctlFail(entry,reason){entry.error=tr("Не приложен: {0}",[reason]);entry.file=null}
 function ctlAttach(field,files){
   const draft=ctlDraft(field),room=pictureRoom(draft.files.filter(entry=>!entry.error).length,files.length);
   if(room<files.length)toast(tr("Можно приложить до 10 файлов"));
   for(const file of files.slice(0,room)){
     const image=file.type.startsWith("image/"),entry={id:++ctlDrafts.serial,name:file.name||tr("Файл"),size:file.size,image,file,percent:0,preview:image?URL.createObjectURL(file):null};
-    if(file.size>CTL_FILE_MAX)ctlFail(entry,tr("больше 200 МБ"));else if(!file.size)ctlFail(entry,tr("файл пустой"));
+    const invalid=ctlInvalid(file);if(invalid)ctlFail(entry,invalid);
     draft.files.push(entry);
   }
-  ctlRenderField(field);
+  ctlKeep();ctlRenderField(field);
   return ctlUpload(field);
 }
 // One by one, to the project's own computer, wherever the owner goes meanwhile.
@@ -186,8 +227,8 @@ async function ctlUpload(field){
       if(!draft.files.includes(entry))continue;
       const path=instancePath(deck,"/api/upload_raw?project="+id+"&filename="+encodeURIComponent(name));
       const stored=await uploadRequest(path,"application/octet-stream",body,percent=>{entry.percent=percent;ctlRenderField(field)},stop=>{entry.stop=stop});
-      entry.attachment=stored.attachment;entry.image=stored.kind==="image";
-    }catch(e){ctlFail(entry,e.message)}
+      entry.retry=null;entry.attachment=stored.attachment;entry.image=stored.kind==="image";
+    }catch(e){entry.retry=entry.file;ctlFail(entry,e.message===tr("Не удалось загрузить файл: нет соединения")?tr("нет соединения"):e.message)}
     entry.file=null;
     if(!draft.files.includes(entry))ctlForget(field,entry);  // Taken away just as it arrived.
     ctlKeep();
@@ -242,6 +283,8 @@ async function ctlSubmit(field,action,body,failed){
   if(!typed.trim()&&!files.length)return ctlNode(field)?.querySelector("textarea").focus();
   draft.sending=true;ctlRenderField(field);
   try{
+    const missing=shown.filter(entry=>entry.error);
+    if(missing.length&&!await confirmAction(tr("Отправить без файла?"),{text:missing.map(entry=>entry.name).join("\n"),confirm:tr("Отправить без файла")}))return;
     const attachments=files.map(({attachment,name})=>({attachment,name}));
     await api(instancePath(ctlPlace(field).deck,"/api/"+action),{...body,text:typed.trim(),...(files.length?{attachments}:{})},true);
     draft.text=ctlRest(draft.text,typed);draft.files=draft.files.filter(entry=>!shown.includes(entry));

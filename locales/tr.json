@@ -1,6 +1,13 @@
 {
   "name": "Türkçe",
   "messages": {
+    "Файла уже нет на компьютере": "Dosya artık bilgisayarda yok",
+    "выберите файл заново": "dosyayı yeniden seçin",
+    "нет соединения": "bağlantı yok",
+    "Отправить без файла?": "Dosyasız gönderilsin mi?",
+    "Отправить без файла": "Dosyasız gönder",
+    "Чтобы показать содержимое PDF, пришлите снимки нужных страниц.": "PDF içeriğini göstermek için ilgili sayfaların ekran görüntülerini gönderin.",
+    "Не удалось открыть: {0}. Файлы сохранены и будут доступны исполнителям задачи.": "Açılamadı: {0}. Dosyalar kaydedildi ve görevi yapanlar bunlara erişebilir.",
     "Есть несохранённые изменения": "There are uncommitted changes",
     "Сохраните их в коммит или уберите": "Commit or remove the changes",
     "Есть неотправленные коммиты": "There are unpushed commits",

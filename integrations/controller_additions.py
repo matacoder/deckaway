@@ -9,7 +9,7 @@ import re
 import subprocess
 
 from . import controller_briefs as briefs, controller_places as places, controller_shots as shots
-from .controller_files import asked, kept, numbered
+from .controller_files import asked, kept, numbered, request_messages
 from .controller_rules import branch, takes
 
 PLANNING = ('journey', 'architecture')  # Begun again where they are; from any later stage a task returns to its plan.
@@ -39,7 +39,7 @@ class Additions:
                  for name in ('separate', 'additions', 'answers', 'tasks', 'unsure')}
         wishes, additions, answers, unsure = steps['tasks'], steps['additions'], steps['answers'], steps['unsure']
         # With a new task among them the usual rule holds: `begin_tasks` gives it what nobody named.
-        loose = [] if wishes or unsure else self.loose(project, files, heard, [*additions, *answers])
+        loose = [] if wishes or unsure else self.loose(project, files, request_messages(messages, heard), [*additions, *answers])
         for item in steps['separate']:
             self.tried(project, self.separate, item)
         unknown = [self.tried(project, self.addition, item, files, loose) for item in additions]
@@ -56,11 +56,11 @@ class Additions:
             self.store.say(project['id'], 'controller', self.tr('Не получилось изменить задачу. Напишите ещё раз.'))
             return None
 
-    def loose(self, project, files, heard, items):
+    def loose(self, project, files, fresh, items):
         """Files of the new messages that nobody named and no task has."""
         rows = self.store.rows('SELECT data FROM tasks WHERE project=?', project['id'])
         taken = {file['file'] for given in (*(asked(item, files) for item in items), *(kept(row['data']) for row in rows)) for file in given}
-        return [file for file in files.values() if number(file['file']) > heard and file['file'] not in taken]
+        return [file for file in files.values() if file['file'].split('/')[0] in fresh and file['file'] not in taken]
 
     def named(self, project, item):
         found = self.store.rows('SELECT * FROM tasks WHERE id=? AND project=?', number(item.get('task')), project['id'])

@@ -504,7 +504,7 @@ for (const [width, tall] of [[390, 44], [1280, 40]]) test(`an empty field is as 
   await page.route('**/api/upload_raw*', route => route.abort());
   await attach(page, page.locator('#ctl_reply .ctl-compose'), [file('журнал.txt')]);
   const row = page.locator('#ctl_reply .ctl-file.error'), reason = row.locator('small');
-  await expect(reason).toHaveText('Не приложен: Не удалось загрузить файл: нет соединения');
+  await expect(reason).toHaveText('Не приложен: нет соединения');
   expect(await reason.evaluate(node => node.scrollWidth <= node.clientWidth && node.scrollHeight <= node.clientHeight)).toBe(true);
   expect(await height(row)).toBeGreaterThanOrEqual(48);
   if (width === 390) expect(await height(reason)).toBeGreaterThan(20);
@@ -1435,4 +1435,19 @@ test('both project composers fit the simulated keyboard viewport', async ({ app,
     await page.evaluate(() => { window.visualViewport.height = 844;fitViewport(); });
     await expect(page.locator('#ctl_limits')).toBeVisible();
   }
+});
+
+for (const width of [390, 1280]) test(`sent controller pictures open and files download (${width})`, async ({ app, page }) => {
+  app.controllers = [project()];
+  const files = ['Снимок экрана.png', 'договор.pdf', 'old.zip'];
+  app.controllers[0].messages.push({ id: 8, who: 'owner', text: 'Вот', at, files,
+    kept: files.map((name, n) => ({ name, size: 2048, image: n === 0, there: n !== 2 })) });
+  await app.open({ width, height: 844 });
+  await page.evaluate(() => openController('1'));
+  if (width === 390) await page.locator('#ctl_tabs [data-tab=talk]').click();
+  await page.locator('.ctl-pic').click();
+  await expect(page.locator('#viewer_caption')).toHaveText(files[0]);
+  await page.locator('#viewer_close').click();
+  await expect(page.locator('a.ctl-got')).toHaveAttribute('href', '/api/controller_file?id=8&n=1&download=1');
+  await expect(page.locator('.ctl-got.gone')).toContainText('Файла уже нет');
 });

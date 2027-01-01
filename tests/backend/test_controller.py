@@ -1254,7 +1254,7 @@ class FilesTest(ControllerCase):
         return [file['name'] for file in task['data'].get('files', [])]
 
     def test_a_file_without_words_waits_for_the_task_that_follows_a_question(self):
-        brief = self.talk('', [self.attach('Список.xlsx')], {'reply': 'What is it for?', 'tasks': []})
+        brief = self.talk('', [self.attach('Список.xlsx')], {'reply': 'What is it for?', 'waits': True, 'tasks': []})
         self.assertIn('[new] owner: [file 1: Список.xlsx]', brief)
         self.assertIn('- [new] file 1: Список.xlsx = its text is below', brief)
         self.assertEqual(self.tasks(), [])
@@ -1262,6 +1262,40 @@ class FilesTest(ControllerCase):
         self.assertEqual(self.names_of(self.tasks()[0]), ['Список.xlsx'])
         self.talk('And a filter', [], {'reply': 'On it', 'tasks': [{'title': 'Filter', 'repo': 'repo'}]})
         self.assertEqual(self.names_of(self.tasks()[1]), [])  # It already has its task.
+
+    def test_unrelated_request_does_not_inherit_an_earlier_attachment(self):
+        self.talk('Look at this', [self.attach('private.png')], {'reply': 'Seen'})
+        self.talk('Change the invoice footer', [], {'tasks': [{'title': 'Invoice'}]})
+        self.assertEqual(self.names_of(self.tasks()[0]), [])
+
+    def test_invalid_stored_name_and_linked_root_are_missing(self):
+        self.talk('Look', [self.attach()], {'reply': 'Seen'})
+        message = self.control.store.rows("SELECT * FROM messages WHERE who='owner'")[0]
+        root = self.control.runs.directory / 'files'
+        root.rename(root.with_name('saved'))
+        root.symlink_to(root.with_name('saved'), target_is_directory=True)
+        for stored in (message['files'][0]['file'], '../bad'):
+            message['files'][0]['file'] = stored
+            self.control.store.update('messages', message['id'], files=message['files'])
+            self.assertFalse(self.control.payload(self.project)['messages'][0]['kept'][0]['there'])
+            with self.assertRaises(ValueError):
+                self.control.attachment(message, 0, True)
+            if root.is_symlink():
+                root.unlink()
+
+    def test_message_files_are_indexed_and_links_are_not_served(self):
+        self.talk('Look', [self.attach('fake.png', content=b'<html>')], {'reply': 'Seen'})
+        message = self.control.store.rows("SELECT * FROM messages WHERE who='owner'")[0]
+        self.assertEqual(self.control.attachment(message, 0, True), ('fake.png', b'<html>', None))
+        for index in (-1, 1):
+            with self.assertRaises(ValueError):
+                self.control.attachment(message, index, True)
+        path = self.control.runs.directory / 'files' / str(message['id']) / message['files'][0]['file']
+        path.unlink()
+        path.symlink_to(Path(__file__).resolve())
+        self.assertFalse(self.control.payload(self.project)['messages'][0]['kept'][0]['there'])
+        with self.assertRaises(ValueError):
+            self.control.attachment(message, 0, True)
 
     def test_two_tasks_get_the_files_named_for_them_and_nothing_is_lost(self):
         self.talk('Two things', [self.attach('a.png'), self.attach('b.pdf'), self.attach('c.mov')],

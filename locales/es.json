@@ -1,6 +1,13 @@
 {
   "name": "Español",
   "messages": {
+    "Файла уже нет на компьютере": "El archivo ya no está en el equipo",
+    "выберите файл заново": "vuelve a elegir el archivo",
+    "нет соединения": "sin conexión",
+    "Отправить без файла?": "¿Enviar sin el archivo?",
+    "Отправить без файла": "Enviar sin archivo",
+    "Чтобы показать содержимое PDF, пришлите снимки нужных страниц.": "Para mostrar el contenido del PDF, envía capturas de las páginas pertinentes.",
+    "Не удалось открыть: {0}. Файлы сохранены и будут доступны исполнителям задачи.": "No se pudo abrir: {0}. Los archivos están guardados y disponibles para quienes hagan la tarea.",
     "Есть несохранённые изменения": "There are uncommitted changes",
     "Сохраните их в коммит или уберите": "Commit or remove the changes",
     "Есть неотправленные коммиты": "There are unpushed commits",

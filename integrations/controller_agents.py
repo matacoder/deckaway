@@ -229,3 +229,28 @@ def steps(agent, output, limit=60):
             if step.get('state') == 'DONE' and step.get('step_type') not in ('user_input', 'agent_response'):
                 lines.append(str(step.get('step_type')))
     return [' '.join(str(line).split())[:300] for line in lines if line and not str(line).lstrip().startswith(('{', '```'))][-limit:]
+
+
+def opened_copies(agent, output, files):
+    """Codex accepts inline images. For Claude match each Read to its own successful result."""
+    paths = {path: int(path.stem) for path in files}
+    if agent == 'codex':
+        return set(paths.values()), set()
+    calls, opened, errors = {}, set(), set()
+    for event in events(output):
+        message = event.get('message')
+        if not isinstance(message, dict) or not isinstance(message.get('content'), list):
+            continue
+        for part in message['content']:
+            if not isinstance(part, dict):
+                continue
+            if event.get('type') == 'assistant' and part.get('type') == 'tool_use' and part.get('name') == 'Read' and isinstance(part.get('id'), str) and part['id']:
+                inputs = part.get('input')
+                name = inputs.get('file_path') if isinstance(inputs, dict) else None
+                if isinstance(name, str) and files:
+                    path = files[0].parent / name
+                    if path in paths:
+                        calls[part['id']] = paths[path]
+            if event.get('type') == 'user' and part.get('type') == 'tool_result' and isinstance(part.get('tool_use_id'), str) and part['tool_use_id'] in calls:
+                (errors if part.get('is_error') else opened).add(calls[part['tool_use_id']])
+    return opened, errors - opened

@@ -557,7 +557,7 @@ function ctlBy(message){
   line.title=message.model||"";return line;
 }
 function ctlTalk(data){
-  const rows=data.messages.map(m=>el("div","ctl-msg "+m.who,...(m.text?[el("p","",m.text)]:[]),...(m.files?.length?[ctlSent(m.files)]:[]),ctlBy(m)));
+  const rows=data.messages.map(m=>el("div","ctl-msg "+m.who,...(m.text?[el("p","",m.text)]:[]),...(m.files?.length?ctlKept(m):[]),ctlBy(m)));
   // A computer on an earlier version does not say who thinks.
   if(data.thinking)rows.push(data.thinker?.agent?el("div","ctl-msg controller",ctlThinks(data.thinker)):el("div","ctl-msg controller ctl-dim",tr("Думает…")));
   return rows.length?rows:[el("p","ctl-dim",tr("Здесь ваш разговор с контроллером и его уведомления."))];

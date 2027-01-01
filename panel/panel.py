@@ -33,7 +33,7 @@ import time
 import traceback
 import uuid
 from html import escape as escape_html
-from urllib.parse import parse_qs, quote, urlencode
+from urllib.parse import parse_qs, quote, unquote, urlencode
 from urllib.parse import urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
@@ -5012,7 +5012,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"names": vault_service().names()})
             except (ValueError, OSError):
                 return self.send_json(400, {"error": "Не удалось прочитать секреты"})
-        if parsed.path in ("/api/controllers", "/api/controller", "/api/controller_offer", "/api/controller_repos", "/api/controller_log", "/api/controller_shot",
+        if parsed.path in ("/api/controllers", "/api/controller", "/api/controller_offer", "/api/controller_repos", "/api/controller_log", "/api/controller_shot", "/api/controller_file",
                            "/api/controller_waiting", "/api/controller_news_picture"):
             return self.controller_request(parsed.path, parse_qs(parsed.query))
         if parsed.path == "/api/decisions":
@@ -5325,6 +5325,8 @@ class Handler(BaseHTTPRequestHandler):
                 slow = {'timeout': 120} if urlsplit(path).path == '/api/transcribe' else {}
                 # The Questions tab asks every few seconds; a computer that went quiet answers "no" soon.
                 slow = {'timeout': 8} if urlsplit(path).path == '/api/decisions' else slow
+                if urlsplit(path).path == '/api/controller_file':
+                    slow = {'limit': 200 * 1024 * 1024, 'timeout': 120}
                 status, headers, payload = remote_decks.request(identity,self.command,path,body,self.language(),
                     content_type='application/json', compressed=path.startswith('/t'), **slow)
             ctype = next((v for k,v in headers.items() if k.lower()=='content-type'), 'application/octet-stream')
@@ -5333,6 +5335,15 @@ class Handler(BaseHTTPRequestHandler):
             base = ctype.split(';',1)[0].strip().lower()
             if urlsplit(path).path in ('/api/image', '/api/gallery_image', '/api/controller_shot') and status == 200 and base in IMAGE_TYPES:
                 return self.send_image(payload, base)
+            if urlsplit(path).path == '/api/controller_file' and status == 200:
+                from integrations.images import image_type
+                if base in IMAGE_TYPES and image_type(payload) == base and parse_qs(urlsplit(path).query).get('download') != ['1']:
+                    return self.send_image(payload, base)
+                disposition = next((v for k, v in headers.items() if k.lower() == 'content-disposition'), '')
+                name = unquote(disposition.partition("filename*=UTF-8''")[2])
+                if not name or len(name) > 255 or any(ord(c) < 32 or c in '/\\' for c in name):
+                    name = 'download'
+                return self.send_download(name, payload)
             if urlsplit(path).path == '/api/download' and status == 200 and base == 'application/octet-stream':
                 # The name comes from the request, not from the remote's headers.
                 wanted = parse_qs(urlsplit(path).query).get('path', [''])[0]
@@ -5408,6 +5419,11 @@ class Handler(BaseHTTPRequestHandler):
             identity = int(query.get("id", [""])[0])
             if route == "/api/controller":
                 return self.send_json(200, service.payload(identity))
+            if route == "/api/controller_file":
+                name, data, kind = service.attachment(service.store.one('messages', identity), int(query.get('n', ['-1'])[0]), full=True)
+                if kind and query.get('download') != ['1']:
+                    return self.send_image(data, kind)
+                return self.send_download(name, data)
             if route == "/api/controller_log":
                 return self.send_json(200, service.log(identity))
             data = (service.news_picture if route == "/api/controller_news_picture" else service.shot)(identity, int(query.get("n", ["0"])[0]))

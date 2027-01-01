@@ -271,6 +271,16 @@ class StageTest(AdditionCase):
         self.until('build', 2)
         self.assertEqual(self.state(task)['data']['shots'], {})
 
+    def test_clarification_passes_the_original_file_to_the_waiting_task(self):
+        self.answers['architecture'] = [{**PLAN, 'question': 'Which bank?'}]
+        task = self.wish()
+        for _ in range(6):
+            self.control.tick()
+        self.assertEqual(self.state(task)['state'], 'asks')
+        self.talk('Here', {'reply': 'Which task?', 'waits': True}, [self.attach()])
+        self.talk('The bank', {'answers': [{'task': task, 'text': 'Any'}]})
+        self.assertEqual([path.read_bytes() for _, path in self.control.paths(self.state(task)['data'])], [b'picture'])
+
     def test_a_task_that_waits_keeps_its_question_and_is_planned_again_after_the_answer(self):
         self.answers['architecture'] = [{**PLAN, 'question': 'Which bank?'}, PLAN]
         task = self.wish()

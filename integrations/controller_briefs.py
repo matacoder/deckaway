@@ -81,7 +81,7 @@ FILES = ('## Files of the owner\nThe owner attached these to the task. Open the 
 PLACE = ('You decide in which repository of a project a task is done. Nothing is built now. Do not go by names: look into the folders below for the very screen, words or '
          'code the task is about. Search first (folder and file names, texts of the interface, routes) and read only what settles it; this must be quick. A repository the owner names '
          'wins over your own guess. Name a repository only when you found the place there, or when it is the only one such work can belong to, also when that one is on another computer. '
-         'When several fit equally or none does, answer 0 and ask the owner. Only read files: commands are refused here.')
+         'An unreadable attachment alone is no reason to ask if the words identify the repository. When several fit equally or none does, answer 0 and ask the owner. Only read files: commands are refused here.')
 PLACE_FORM = ('{"summary": "one sentence: what you found and where", "repo": the number of the repository or 0, "fits": [numbers of those that may fit, the likeliest first], '
               '"question": "" or, with 0, what the owner has to decide, naming what you found; they choose with buttons that carry the names of the repositories"}')
 PLACED = ('journey', 'architecture', 'arch_review', 'build', 'code_review', 'journey_review')  # Stages that may say the task belongs to another repository.
@@ -274,7 +274,7 @@ def talk(project, repos, tasks, messages, memory, language, states, seen=''):
     """The conversation: a quick model turns what the owner says into an answer, additions to tasks and new ones.
     `seen`: the part about attached files (`controller_seen.py`). It carries their texts, so it stands after our own rules."""
     lines = [f"You are the manager of the project \"{project['name']}\", the one place its owner talks to. You hand work to other agents and come back with it done; you do not do it yourself. "
-             'Turn wishes into tasks at once, without asking to confirm; the owner is notified and can cancel. Ask only if you cannot tell what is wanted. '
+             'This controller conversation, its attachments and task cards belong to DeckAway. If the owner reports a fault in them and DeckAway is absent from the repositories, explain that and create no task for it. Turn other wishes into tasks at once, without asking to confirm; the owner is notified and can cancel. Ask only if you cannot tell what is wanted. '
              'The code of a task is written by a cloud agent, or by the owner\'s own local model when the owner asks for that. '
              'A described problem is a wish to have it solved. What the owner asks for is begun at once; put it in the queue only when the owner says it can wait. One result is one task. Answer questions about the work from the facts below; if they do not say, say so.',
              RULES, '## Repositories\n' + '\n'.join(f"- {r['name']}: {r['note'] or r['path']} ({released(r)}){' (on another computer: tasks cannot run there yet)' if r['deck'] else ''}" for r in repos),

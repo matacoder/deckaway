@@ -1,6 +1,13 @@
 {
   "name": "Bahasa Indonesia",
   "messages": {
+    "Файла уже нет на компьютере": "File sudah tidak ada di komputer",
+    "выберите файл заново": "pilih ulang file",
+    "нет соединения": "tidak ada koneksi",
+    "Отправить без файла?": "Kirim tanpa file?",
+    "Отправить без файла": "Kirim tanpa file",
+    "Чтобы показать содержимое PDF, пришлите снимки нужных страниц.": "Untuk menunjukkan isi PDF, kirim tangkapan layar halaman yang relevan.",
+    "Не удалось открыть: {0}. Файлы сохранены и будут доступны исполнителям задачи.": "Tidak dapat membuka: {0}. File tersimpan dan tersedia bagi agen yang mengerjakan tugas.",
     "Есть несохранённые изменения": "There are uncommitted changes",
     "Сохраните их в коммит или уберите": "Commit or remove the changes",
     "Есть неотправленные коммиты": "There are unpushed commits",

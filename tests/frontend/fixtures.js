@@ -254,6 +254,7 @@ const test = base.extend({
         case '/api/controller_repos': return json({ repos: app.controllerRepos });
         case '/api/controller_offer': return json(app.controllerOffer);
         case '/api/controller_log': return json({ id: 1, steps: ['Read: app.js', 'node test.js'], brief: 'You are the engineer.', errors: '' });
+        case '/api/controller_file':
         case '/api/controller_shot': return route.fulfill({ contentType: 'image/png', body: PNG });
         case '/api/upload_raw': {
           // Only a project's files: a session's go on through the JSON upload, as with a DeckAway before 1.9.

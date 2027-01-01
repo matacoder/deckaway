@@ -1985,3 +1985,28 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
   .ctl-sk-row .ctl-sk-btn{display:none}
 }
 @media (prefers-reduced-motion:reduce){#controller .sk-line{animation:none}}
+
+/* Attachments in controller messages */
+.ctl-pics{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--s-4);max-width:100%;margin:0;padding:0;list-style:none}
+.ctl-pic{display:block;width:216px;max-width:100%;height:136px;overflow:hidden;border:1px solid var(--bd);border-radius:var(--r-md);background:var(--side2);cursor:zoom-in}
+.ctl-pic img,.ctl-pic svg{display:block;width:100%;height:100%;object-fit:cover;object-position:left top}
+/* Two and more pictures of one message: squares in a row. */
+.ctl-pics>li:not(:only-child) .ctl-pic{width:96px;height:96px}
+.ctl-kept{gap:0;padding:0;overflow:hidden}
+.ctl-kept li{display:block}
+.ctl-kept li+li{border-top:1px solid var(--bd-soft)}
+.ctl-got{display:flex;align-items:center;gap:var(--s-8);width:100%;min-height:48px;padding:var(--s-8) var(--s-12);text-align:left}
+.ctl-got-text{display:flex;flex-direction:column;flex:1;min-width:0;font-size:var(--t-12);line-height:16px}
+.ctl-got-text small{font-size:var(--t-12);color:var(--mut);font-variant-numeric:tabular-nums}
+.ctl-kept .ctl-got .ui-icon{width:var(--icon-md);height:var(--icon-md)}
+.ctl-kept .ctl-got>.ui-icon:last-child:not(:first-child){margin-left:var(--s-4);color:var(--mut)}
+.ctl-got.gone .ctl-name{color:var(--mut)}.ctl-kept .ctl-got.gone .ui-icon{color:var(--mut)}
+.ctl-file .ctl-again{display:block;width:auto;height:36px;padding:0 var(--s-8);color:var(--acc-text);font-size:var(--t-12)}
+@media (hover:hover){.ctl-pic:hover{border-color:var(--bd-hover)}a.ctl-got:hover{background:var(--hover-tint)}}
+@media (max-width:760px),(pointer:coarse) and (max-height:500px){
+  .ctl-pic{width:240px;height:152px}
+  .ctl-got-text,.ctl-got-text small,.ctl-file .ctl-again{font-size:var(--t-13)}
+  .ctl-got-text{line-height:18px}.ctl-got{min-height:52px}
+  .ctl-file .ctl-again{width:auto;height:var(--tap)}
+}
+.ctl-got{color:inherit;text-decoration:none}.ctl-kept[hidden],.ctl-pics[hidden]{display:none}

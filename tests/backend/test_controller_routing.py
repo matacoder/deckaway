@@ -155,6 +155,21 @@ class PlaceTest(RoutingCase):
         with self.assertRaises(ValueError):
             self.press(task, 'place', repo=far)
 
+    def test_files_from_request_addition_and_card_survive_placement(self):
+        self.answers['place'] = [found(0, question='Where?'), found(self.beta)]
+        self.talk('fix', {'tasks': [{'title': 'Fix'}]}, [self.attach('first.png')])
+        self.talk('and this', {'additions': [{'task': 1, 'text': 'also'}]}, [self.attach('second.png')])
+        self.turn(3)
+        self.press(1, 'answer', text='shop', attachments=[self.attach('third.png')])
+        self.turn()
+        self.assertEqual(self.state(1)['repo'], self.beta)
+        paths = self.control.paths(self.state(1)['data'])
+        self.assertEqual({name for name, _ in paths}, {'first.png', 'second.png', 'third.png'})
+        for _, path in paths:
+            self.assertTrue(path.is_file())
+            for stage in ('place', 'journey'):
+                self.assertIn(str(path), self.briefs(stage, 1)[-1])
+
     def test_words_instead_of_a_button_are_looked_at_and_then_final(self):
         self.answers['place'] = [found(0, question='Where?'), found(self.beta)]
         task = self.wish()
@@ -288,6 +303,13 @@ class AddTest(RoutingCase):
 
     def add(self, task, *attachments):
         self.talk('also a red one', {'additions': [{'task': f'#{task}', 'text': 'also a red one'}]}, attachments)
+
+    def test_clarification_carries_an_unassigned_picture_into_an_addition(self):
+        task = self.wish()
+        self.talk('Another one', {'reply': 'Which colour?', 'waits': True}, [self.attach('example.png')])
+        self.add(task)
+        files = self.state(task)['data']['added'][0]['files']
+        self.assertEqual([file['name'] for file in files], ['example.png'])
 
     def test_words_during_the_search_begin_it_again_and_reach_it(self):
         self.answers['place'] = [found(self.beta)]

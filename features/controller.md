@@ -150,7 +150,13 @@ Files of the owner (3.3.0):
 - New files come first, then the latest of the earlier messages the model is shown. What was sent in a task's card is never new here.
 - Claude may only read, and only in that folder (`--restricted`); Codex has its commands switched off; Antigravity receives only
   inline text and the names and reasons for unavailable attachments. Its plan mode does not guarantee confined reads.
-  The controller tries the other available readers before asking for an answer without pictures.
+  Claude must return a successful Read matching the temporary copy. Codex receives inline images with the request.
+  The controller tries other available readers for up to 240 seconds and allows 300 seconds overall including a text fallback.
+  It retries missed pictures on later messages for up to three conversation turns. Earlier files go to a new task,
+  addition or answer when identified by number or when the owner answers a clarification question
+  about a request with unassigned files. Remote downloads use separate request slots from project updates.
+- The signed-in page opens pictures and downloads files by message and index. The project computer supplies their names.
+  An upload failure stays in the draft. Retry before reloading, choose the file again after reloading or confirm sending without it.
 
 Several messages, one task (3.7.0):
 - The model of the conversation sees every open task with its request and additions and only names the task; the program decides, at

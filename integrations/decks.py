@@ -452,7 +452,8 @@ class RemoteDecks(Discovery):
         stale, rejected, retried = None, 0, False
         for _ in range(3 + MAX_ADDRESSES):
             profile, cookie = self.authentication(identity, language, stale, deadline)
-            slot = self.slot(identity)
+            # Attachment transfers can outlive several polls of the project.
+            slot = self.slot((identity, 'controller_files') if urlsplit(path).path == '/api/controller_file' else identity)
             if not slot.acquire(timeout=max(0, deadline - time.monotonic())):
                 raise ValueError(SLOW)
             try:

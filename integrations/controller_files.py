@@ -30,6 +30,24 @@ def worded(value, limit, name, files):
     return '' if files and empty else clean(value, limit, name)
 
 
+def request_messages(messages, heard):
+    """Include the preceding owner turn only across an explicit clarification question."""
+    ids = set()
+    through = None
+    for message in reversed(messages):
+        if message['task'] is not None:
+            continue
+        if message['who'] == 'controller':
+            if not str(message.get('asks', '')).isdigit():
+                break
+            through = int(message['asks'])
+        elif message['who'] == 'owner':
+            if message['id'] <= heard and (through is None or message['id'] > through):
+                break
+            ids.add(str(message['id']))
+    return ids
+
+
 def numbered(messages):
     """The files of a conversation by the numbers its model knows them by."""
     kept = [{'name': file['name'], 'file': f"{message['id']}/{file['file']}"} for message in messages for file in message['files']]
@@ -51,6 +69,31 @@ def kept(data):
 
 
 class Files:
+    def attachment(self, message, index, full=False):
+        from .controller_seen import opened
+        from .images import image_type
+        if message['who'] != 'owner' or not 0 <= index < len(message['files']):
+            raise ValueError('Запись не найдена')
+        item = message['files'][index]
+        root = self.runs.directory / 'files'
+        stored = item.get('file')
+        valid = isinstance(stored, str) and STORED.fullmatch(stored) and not root.is_symlink()
+        stream = opened(root / str(message['id']) / stored) if valid else None
+        if stream is not None:
+            try:
+                with stream:
+                    size = os.fstat(stream.fileno()).st_size
+                    data = stream.read() if full else stream.read(16)
+                kind = image_type(data)
+                if full:
+                    return item['name'], data, kind
+                return dict(name=item['name'], image=bool(kind), size=size, there=True)
+            except OSError:
+                pass
+        if full:
+            raise ValueError('Запись не найдена')
+        return dict(name=item['name'], image=False, size=0, there=False)
+
     def drafts(self, project):
         """Where files not yet sent lie. A session's name has no dot, so this is never a session's folder."""
         if not re.fullmatch(r'\d{1,12}', str(project)):

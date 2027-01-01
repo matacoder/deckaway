@@ -36,6 +36,7 @@ function answer(route) {
   if (url.pathname === '/') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html });
   if (!url.pathname.startsWith('/api/')) return route.fulfill({ status: 404, body: '' });
   if (url.pathname.endsWith('/api/controller_shot')) return route.fulfill({ contentType: 'image/png', body: taskPicture(url) });
+  if (url.pathname === '/api/controller_file') return route.fulfill({ contentType: 'image/png', body: drawn.desktop });
   if (url.pathname === '/api/image') return route.fulfill({ contentType: 'image/png', body: PNG });
   const body = known[url.pathname + url.search] ?? known[url.pathname];
   if (body === undefined) missing.add(url.pathname);
