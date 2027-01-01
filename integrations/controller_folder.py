@@ -170,6 +170,7 @@ def save(path, mark):
 
 
 if __name__ == '__main__':
+    windows.speak_utf8()
     try:
         sys.exit(save(Path(sys.argv[1]), sys.argv[2]))
     except DirtyFolder as error:

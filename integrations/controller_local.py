@@ -243,6 +243,7 @@ def main(argv):
 
 
 if __name__ == '__main__':
+    windows.speak_utf8()
     signal.signal(signal.SIGTERM, stopped)
     if not windows.native():
         signal.signal(signal.SIGHUP, stopped)

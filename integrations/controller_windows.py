@@ -30,6 +30,13 @@ def python():
     return str(path.with_name('python.exe')) if path.name.lower() == 'pythonw.exe' else str(path)
 
 
+def speak_utf8():
+    """For our own programs started with `-I`, which ignores PYTHONUTF8: a Cyrillic path must not end them."""
+    if native():
+        for stream in (sys.stdout, sys.stderr):
+            stream.reconfigure(encoding='utf-8', errors='replace')
+
+
 def text_options():
     return {'encoding': 'utf-8'} if native() else {}
 

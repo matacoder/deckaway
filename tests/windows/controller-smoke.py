@@ -50,7 +50,9 @@ def agent(stage, vendor, root):
         event = {'type': 'result', 'result': json.dumps(report, ensure_ascii=False)}
     else:
         event = {'type': 'item.completed', 'item': {'type': 'agent_message', 'text': json.dumps(report, ensure_ascii=False)}}
-    print(json.dumps(event, ensure_ascii=False), flush=True)
+    # As the real agents do: UTF-8 whatever the console's code page (`-I` ignores PYTHONUTF8).
+    sys.stdout.buffer.write((json.dumps(event, ensure_ascii=False) + '\n').encode('utf-8'))
+    sys.stdout.buffer.flush()
 
 
 def drive(root):
@@ -76,7 +78,9 @@ def drive(root):
             control.tick()
             row = control.store.one('tasks', task)
             if row['state'] == 'asks':
-                raise AssertionError(row['data'])
+                runs = control.store.rows('SELECT id,stage,state FROM runs WHERE task=?', task)
+                raise AssertionError((row['data']['question'], [(tuple(r.values()), control.runs.text(r['id'], 'out')[-700:],
+                                                                  control.runs.text(r['id'], 'err')[-900:]) for r in runs[-2:]]))
             if row['state'] == 'done' and row['data'].get('shipped'):
                 (root / 'done').touch()
                 return
