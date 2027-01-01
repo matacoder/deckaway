@@ -22,7 +22,7 @@ test('only the final opening of A owns the request and its timer',async()=>{
   expect(w.document.querySelector(".ctl-card, .ctl-task, .ctl-past")).toBeNull();
   await w.loadController();expect(pending).toHaveLength(3);
   pending[2]({__status:500,error:'offline'});await settle();
-  expect(w.document.querySelector('#controller .sk-line')).toBeNull();
+  expect(w.document.querySelector(':is(#controller,.ctl-side) .sk-line')).toBeNull();
   expect(w.document.querySelector('#ctl_now').textContent).toMatch(/offline.*3/);
   const retry=w.loadController();pending[3](empty);await retry;
   expect(w.document.querySelector('#ctl_talk').textContent).toContain('разговор');

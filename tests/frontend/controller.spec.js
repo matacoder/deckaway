@@ -1452,6 +1452,19 @@ for (const width of [390, 1280]) test(`sent controller pictures open and files d
   await expect(page.locator('.ctl-got.gone')).toContainText('Файла уже нет');
 });
 
+for (const [width,height] of [[761,844],[900,844],[844,390]]) {
+  test('compact project keeps three tabs at ' + width, async ({ app, page }) => {
+    app.controllers = [project()];
+    await app.open({ width, height });
+    await page.locator('.ctl-row').click();
+    await expect(page.locator('#ctl_body #ctl_tabs button:visible')).toHaveCount(3);
+    await expect(page.locator('#project_resizer')).toBeHidden();
+    await page.locator('#ctl_tabs [data-tab=watch]').click();
+    await expect(page.locator('#ctl_watch')).toBeVisible();
+    await expect(page.locator('.ctl-work')).toBeHidden();
+  });
+}
+
 for (const width of [1001, 1280, 1440, 1920]) {
   for (const expanded of [false, true]) test('desktop watcher tab stays in view at ' + width + (expanded ? ' with wide dock' : ''), async ({ app, page }) => {
     const p = project();
@@ -1470,7 +1483,8 @@ for (const width of [1001, 1280, 1440, 1920]) {
     await app.open({ width });
     const dock = page.locator('#project_dlg.docked[open]');
     await expect(dock).toBeVisible();
-    const savedWidth = (await dock.boundingBox()).width;
+    const pane = page.locator('#right_pane');
+    let savedWidth = (await pane.boundingBox()).width;
     await dock.locator('.files-row').filter({ hasText: 'note.txt' }).click();
     await dock.getByRole('button', { name: 'Изменить', exact: true }).click();
     await dock.locator('.files-text').fill('Unsaved');
@@ -1483,6 +1497,30 @@ for (const width of [1001, 1280, 1440, 1920]) {
         button.scrollWidth <= button.clientWidth && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     });
     expect(await inView()).toBe(true);
+    const rect = await pane.boundingBox();
+    expect(rect.y).toBe(0);
+    expect(rect.x + rect.width).toBeCloseTo(width);
+    expect((await pane.locator('#ctl_tabs').boundingBox()).height).toBe(44);
+    const work = await page.locator('.ctl-work').boundingBox();
+    expect(work.width).toBeGreaterThanOrEqual(300);
+    expect(work.x + work.width).toBeLessThanOrEqual(rect.x);
+    if (!expanded && width >= 1280) expect(rect.width).toBe(savedWidth);
+    const edge = pane.locator('#project_resizer');
+    if (expanded && width < 1920) {
+      await edge.click();
+      const { x, y } = await edge.boundingBox();
+      await page.mouse.move(x + 3, y + 100);
+      await page.mouse.down();
+      await page.mouse.move(x + 40, y + 100);
+      await page.mouse.move(x - 40, y + 100);
+      await page.mouse.up();
+      await edge.press('ArrowLeft');
+      expect(await page.evaluate(() => localStorage.getItem('cc.project-w'))).toBe('1100');
+    } else if (width === 1920) {
+      await edge.press('ArrowRight');
+      savedWidth = Math.round(rect.width - 16);
+      expect((await pane.boundingBox()).width).toBe(savedWidth);
+    }
     await expect(dock).toBeHidden();
     await expect(page.locator('.ctl-work')).toBeVisible();
     await watch.click();
@@ -1490,7 +1528,7 @@ for (const width of [1001, 1280, 1440, 1920]) {
     expect(await inView()).toBe(true);
     await page.locator('#tabs [data-session="tmux"]').click();
     await expect(dock).toBeVisible();
-    expect((await dock.boundingBox()).width).toBe(savedWidth);
+    expect((await pane.boundingBox()).width).toBe(savedWidth);
     await expect(dock.locator('.files-text')).toHaveValue('Unsaved');
   });
 }

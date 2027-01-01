@@ -477,6 +477,10 @@ closed meanwhile, or its computer is off, the bot says so. News of tasks (queued
 come with their pictures, and "Wait, don't take it" under them cancels the task. Connected computers need DeckAway 3.8
 or later; the Telegram card names those that must be updated first.
 
+On wide screens, opening a project replaces the session tabs in the right sidebar with Conversation and Watchers.
+Drag its left edge to change the width for both views. Double-click the edge to restore the default.
+On smaller screens, Work, Conversation and Watchers stay together above the project.
+
 When a controller detects that Claude or Codex has signed out, it tells you once in the project's conversation
 and through the usual project notification, naming the computer. Open **Settings → Agents → Sign in** on that
 computer. Settings offers the sign-in button even if an old credentials file is still present. If Codex cannot

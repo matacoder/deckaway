@@ -21,16 +21,26 @@ function restorePaneWidths(){
   }
 }
 function attachResizer(handle,name,target){
-  const edge=PANE_SIZES[name].edge;
+  const {edge,prop}=PANE_SIZES[name],style=document.documentElement.style;
+  function gesture(){
+    const previous=style.getPropertyValue(prop),measure=()=>target().getBoundingClientRect().width;
+    const start=measure();
+    function finish(cancel){
+      const width=measure();
+      if(cancel||!width||width===start)style.setProperty(prop,previous);
+      else savePaneWidth(name,setPaneWidth(name,width));
+    }
+    return {start,finish};
+  }
   handle.addEventListener("pointerdown",e=>{
     if(e.button!==0)return;
     e.preventDefault();handle.setPointerCapture(e.pointerId);
-    const startX=e.clientX,start=target().getBoundingClientRect().width;let width=start;
+    const startX=e.clientX,{start,finish}=gesture();
     // The terminal is an iframe: without this it would swallow the drag once the pointer crosses it.
     document.body.classList.add("resizing");
-    const move=ev=>{width=setPaneWidth(name,start+(ev.clientX-startX)*edge)};
-    const stop=()=>{
-      document.body.classList.remove("resizing");savePaneWidth(name,width);
+    const move=ev=>{setPaneWidth(name,start+(ev.clientX-startX)*edge)};
+    const stop=ev=>{
+      document.body.classList.remove("resizing");finish(ev.type==="pointercancel");
       handle.removeEventListener("pointermove",move);handle.removeEventListener("pointerup",stop);handle.removeEventListener("pointercancel",stop);
     };
     handle.addEventListener("pointermove",move);handle.addEventListener("pointerup",stop);handle.addEventListener("pointercancel",stop);
@@ -39,6 +49,8 @@ function attachResizer(handle,name,target){
   handle.addEventListener("keydown",e=>{
     const step=e.key==="ArrowRight"?16:e.key==="ArrowLeft"?-16:0;
     if(!step)return;
-    e.preventDefault();savePaneWidth(name,setPaneWidth(name,target().getBoundingClientRect().width+step*edge));
+    e.preventDefault();
+    const {start,finish}=gesture();
+    setPaneWidth(name,start+step*edge);finish(false);
   });
 }

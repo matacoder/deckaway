@@ -187,6 +187,7 @@ main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;backgrou
 .bar-tools{display:flex;flex:none;gap:var(--s-4)}
 .bar-tools[hidden]{display:none}
 .bar .act.stale{color:var(--acc-text);border:1px solid var(--acc);flex:none}.bar .act.stale[hidden]{display:none}.bar .act.stale .ui-icon{width:14px;height:14px}
+@media (min-width:1001px) and (max-width:1100px){body.ctl-on .bar .act.stale span{display:none}}
 @media (max-width:760px){.bar .act.stale span{display:none}}
 .bar .act{height:var(--h-sm);padding:0 var(--s-12);border-radius:var(--r-sm);color:var(--mut);font-size:var(--t-13);white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
 @media (hover:hover){.bar .act:hover{background:var(--side2);color:var(--fg)}}
@@ -749,15 +750,31 @@ dialog:focus,dialog:focus-visible{outline:none}
 .how-title{margin:18px 0 6px;color:var(--fg2);font-size:var(--t-14)}
 .how-list{margin:0;padding-left:18px;color:var(--fg);font-size:var(--t-13);line-height:1.55}
 /* Docked: a right sidebar beside the session instead of a window over it. */
-#project_dlg.docked[open]{position:relative;display:flex;overflow:hidden;flex:none;width:var(--project-w,clamp(400px,36vw,760px));max-width:60vw;height:auto;max-height:none;margin:0;border:0;border-left:1px solid var(--bd);border-radius:0;box-shadow:none}
+#right_pane{display:contents}
+#right_pane>:is(.ctl-tabs,.ctl-side,.resizer){display:none}
+body:not(.ctl-on) #right_pane:has(>#project_dlg.docked[open]),
+body.ctl-on:has(#ctl_body:not([hidden])) #right_pane:has(>.ctl-tabs){
+  position:relative;display:flex;flex-direction:column;overflow:hidden;flex:none;
+  width:var(--project-w,clamp(400px,36vw,760px));max-width:min(60vw,var(--dock-cap,60vw));
+  background:var(--side);border-left:1px solid var(--bd)
+}
+/* Reserve room for the task list even when both widths came from a larger display. */
+body.ctl-on{--dock-cap:max(320px,100vw - min(var(--side-w,248px),40vw) - 360px)}
+@media (min-width:1001px){
+  body.ctl-on:has(#right_pane>.ctl-tabs):has(#ctl_body:not([hidden])) aside{max-width:calc(100vw - 680px)}
+}
+body.ctl-on.side-collapsed{--dock-cap:calc(100vw - 360px)}
+body:not(.ctl-on) #right_pane:has(>#project_dlg.docked[open])>.resizer,
+body.ctl-on:has(#ctl_body:not([hidden])) #right_pane:has(>.ctl-tabs)>.resizer{display:block}
+body.ctl-on:has(#ctl_body:not([hidden])) #right_pane>:is(.ctl-tabs,.ctl-side){display:flex}
+#project_dlg.docked[open]{position:relative;display:flex;overflow:hidden;flex:1;width:100%;max-width:none;height:auto;max-height:none;margin:0;border:0;border-radius:0;box-shadow:none}
 #project_dlg.docked .dlg{flex:1;min-width:0;max-height:none}
 #project_dlg.docked .git-tabs{flex:none;height:44px;padding:0 var(--s-8)}
 #project_dlg.docked .dlg-body{flex:1;padding:var(--s-12)}
 #project_dlg .dlg-body[hidden]{display:none}
 /* A thin grab strip on the inner edge of each sidebar; it shows on hover and while dragged. */
 .resizer{display:none;position:absolute;top:0;bottom:0;z-index:5;width:7px;cursor:col-resize;touch-action:none}
-aside>.resizer{right:-4px}#project_dlg>.resizer{left:0}
-#project_dlg.docked>.resizer{display:block}
+aside>.resizer{right:-4px}#right_pane>.resizer{left:0}
 .resizer:focus-visible,body.resizing .resizer{background:var(--acc-soft);outline:none}
 @media (hover:hover){.resizer:hover{background:var(--acc-soft)}}
 body.resizing{cursor:col-resize;-webkit-user-select:none;user-select:none}
@@ -1458,9 +1475,8 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 body:not(.ctl-on) #ctl_questions{display:none}
 #ctl_gear{display:none}body.ctl-on #ctl_gear{display:inline-grid}
 .ctl-error{margin:0;color:var(--bad-text)}
-.ctl-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);gap:16px;flex:1;min-height:0}
-.ctl-tabs{display:none}
-.ctl-work{display:flex;flex-direction:column;gap:var(--s-16);min-height:0;overflow:auto;padding-bottom:calc(16px + var(--sab))}
+.ctl-body{display:flex;flex-direction:column;flex:1;min-height:0}
+.ctl-work{flex:1;display:flex;flex-direction:column;gap:var(--s-16);min-height:0;overflow:auto;padding-bottom:calc(16px + var(--sab))}
 .ctl-work>div:empty{display:none}
 #ctl_now{display:flex;flex-direction:column;gap:12px}
 .ctl-card,.ctl-sk-card{display:flex;flex-direction:column;gap:var(--s-12);padding:16px;border:1px solid var(--bd);border-radius:var(--r-md);background:var(--side)}
@@ -1707,7 +1723,6 @@ body:not(.ctl-on) #ctl_questions{display:none}
 .ctl-repo[open] .ctl-repo-about{display:none}
 @media (hover:hover){.ctl-file button:not(:disabled):hover{color:var(--fg2);background:var(--sel)}.ctl-btn:not(.pri):hover{background:var(--sel)}.ctl-past-head:hover b,.ctl-run-head:hover b{color:var(--acc-text)}}
 @media (max-width:1000px),(pointer:coarse) and (max-height:500px){
-  .ctl-body{display:flex;flex-direction:column}
   body.ctl-on .ctl-page:has(>#ctl_error[hidden]~#ctl_body:not([hidden])>.ctl-tabs){padding-top:0}
   .ctl-tabs{display:flex;flex:none}
   .ctl-tabs button{flex:1;min-height:var(--tap);color:var(--mut);border-bottom:2px solid transparent}
@@ -1803,26 +1818,21 @@ body:not(.ctl-on) #ctl_questions{display:none}
 .ctl-grade .ctl-verdict.notes{color:var(--fg)}
 .ctl-run-head>.ctl-grade{min-width:0}
 .ctl-compare .ctl-past-head{text-align:left}
-/* Wide window: the same #ctl_tabs node stands over the right column; "work" is always in sight there, so its button is hidden. */
-.ctl-body{grid-template-rows:auto minmax(0,1fr);gap:0 var(--s-16)}
-.ctl-work{grid-area:1/1/3/2}
-.ctl-tabs{display:flex;grid-area:1/2/2/3}
+.ctl-tabs{display:flex}
 .ctl-tabs button{display:flex;align-items:center;justify-content:center;gap:var(--s-8);flex:1 1 auto;padding:0 var(--s-4);white-space:nowrap;color:var(--mut);border-bottom:2px solid var(--bd)}
 .ctl-tabs button[aria-pressed=true]{color:var(--fg2);font-weight:600;border-color:var(--acc)}
 @media (min-width:1001px) and (pointer:fine),(min-width:1001px) and (min-height:501px){
-  .ctl-tabs{position:relative;gap:var(--s-4);margin-left:17px;padding:3px;border:1px solid var(--bd);border-radius:var(--r-md);background:var(--side)}
-  /* Continue the column divider alongside the inset switch. */
-  .ctl-tabs::before{content:"";position:absolute;top:-1px;bottom:-1px;left:-18px;width:1px;background:var(--bd)}
-  .ctl-tabs button{min-height:var(--h-sm);padding:0 var(--s-8);border:0;border-radius:var(--r-sm);color:var(--fg)}
+  .ctl-tabs{flex:none;height:44px;align-items:center;gap:var(--s-4);padding:0 var(--s-8);border-bottom:1px solid var(--bd)}
+  .ctl-tabs button{flex:none;min-height:var(--h-sm);padding:0 var(--s-12);border:0;border-radius:var(--r-sm);color:var(--fg)}
+  .ctl-side{flex:1;border:0;padding-inline:var(--s-12)}
   .ctl-tabs button[aria-pressed=true]{background:var(--sel)}
   @media (hover:hover){.ctl-tabs button[aria-pressed=false]:hover{background:var(--hover-tint)}}
 }
 .ctl-tabs button[data-tab=work]{display:none}
-.ctl-side{grid-area:2/2/3/3}
 .ctl-tab-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--bad)}
-.ctl-page[data-tab=watch] :is(.ctl-talk,.ctl-reply){display:none}
+:is(.ctl-page,#right_pane)[data-tab=watch] :is(.ctl-talk,.ctl-reply){display:none}
 
-.ctl-page[data-tab=watch] #ctl_limits:not(:empty){margin:0;padding-top:var(--s-12);border-top:1px solid var(--bd)}
+:is(.ctl-page,#right_pane)[data-tab=watch] #ctl_limits:not(:empty){margin:0;padding-top:var(--s-12);border-top:1px solid var(--bd)}
 
 /* The list */
 .ctl-watchers.blank{padding-top:var(--s-12);line-height:1.5;gap:var(--s-12)}
@@ -1895,7 +1905,6 @@ body:not(.ctl-on) #ctl_questions{display:none}
 .ctl-watch-save .ctl-btn{min-height:var(--h)}.ctl-watch-save .pri{flex:1;font-weight:600}
 
 @media (max-width:1000px),(pointer:coarse) and (max-height:500px){
-  .ctl-body{gap:0}
   .ctl-tabs button,.ctl-tabs button[data-tab=work]{display:flex;min-height:var(--tap)}
   .ctl-page[data-tab=watch] .ctl-work{display:none}
 }
@@ -2007,7 +2016,7 @@ body:not(.ctl-on) #ctl_questions{display:none}
   .ctl-sk-links .sk-line+.sk-line{width:160px}
   .ctl-sk-row .ctl-sk-btn{display:none}
 }
-@media (prefers-reduced-motion:reduce){#controller .sk-line{animation:none}}
+@media (prefers-reduced-motion:reduce){:is(#controller,.ctl-side) .sk-line{animation:none}}
 
 /* Attachments in controller messages */
 .ctl-pics{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:var(--s-4);max-width:100%;margin:0;padding:0;list-style:none}
@@ -2318,7 +2327,7 @@ body:not(.ctl-on) #ctl_questions{display:none}
         <span id="ctl_status" role="status"></span>
         <div id="ctl_tabs" class="ctl-tabs"><button type="button" data-tab="work" onclick="ctlTab('work')">Работа<span class="ctl-find-dot" hidden></span></button><button type="button" data-tab="talk" onclick="ctlTab('talk')">Разговор</button><button type="button" data-tab="watch" onclick="ctlTab('watch')">Наблюдатели<span class="ctl-tab-dot" hidden></span></button></div>
         <div class="ctl-work"><div id="ctl_finds"></div><div id="ctl_now"></div><div id="ctl_queue"></div><div id="ctl_past"></div></div>
-        <div class="ctl-side"><div id="ctl_watch" hidden></div><div id="ctl_talk" class="ctl-talk" tabindex="0" role="log" aria-label="Разговор"></div>
+        <div class="ctl-side" role="region" aria-label="Проект"><div id="ctl_watch" hidden></div><div id="ctl_talk" class="ctl-talk" tabindex="0" role="log" aria-label="Разговор"></div>
           <div id="ctl_reply" class="ctl-reply"></div>
           <div id="ctl_limits" class="composer-status"></div></div>
       </div>
@@ -2382,7 +2391,10 @@ body:not(.ctl-on) #ctl_questions{display:none}
     <h4 class="how-title">Как проверить результат удалённо</h4>
     <ul class="how-list"><li>Агенты присылают скриншоты: картинки открываются прямо в выводе.</li><li>Сайт, который запустил агент, открывается по адресу компьютера в Tailscale.</li><li>Изменения, коммиты, файлы и галерея — в панели справа (на телефоне она выезжает свайпом от правого края или кнопкой справа сверху).</li></ul>
   </div></div></dialog>
-  <dialog id="project_dlg" aria-label="Проект"><div class="resizer" id="project_resizer" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Ширина боковой панели" title="Потяните, чтобы изменить ширину; двойной клик — ширина по умолчанию"></div><div class="dlg"><div class="git-tabs" id="project_tabs" role="tablist" tabindex="-1" autofocus><button type="button" role="tab" data-tab="changes" onclick="projectTab('changes')" aria-label="Изменения" title="Изменения"><svg class="ui-icon"><use href="#i-diff"/></svg></button><button type="button" role="tab" data-tab="commits" onclick="projectTab('commits')" aria-label="Коммиты" title="Коммиты"><svg class="ui-icon"><use href="#i-commit"/></svg></button><button type="button" role="tab" data-tab="groups" onclick="projectTab('groups')" aria-label="Группы фич" title="Группы фич"><svg class="ui-icon"><use href="#i-layers"/></svg></button><button type="button" role="tab" data-tab="files" onclick="projectTab('files')" aria-label="Файлы" title="Файлы"><svg class="ui-icon"><use href="#i-folder"/></svg></button><button type="button" role="tab" data-tab="decisions" onclick="projectTab('decisions')" aria-label="Вопросы от агентов" title="Вопросы от агентов"><svg class="ui-icon"><use href="#i-help"/></svg></button><span class="git-font"><button type="button" onclick="codeFont(-1)" aria-label="Уменьшить шрифт">A−</button><button type="button" onclick="codeFont(1)" aria-label="Увеличить шрифт">A+</button></span><button type="button" class="project-close" onclick="closeProject()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div><div class="dlg-body" id="git_body"></div><div class="dlg-body" id="files_body" hidden></div><div class="dlg-body" id="decisions_body" hidden><div id="decisions_live"></div><div id="decisions_list"></div></div></div></dialog>
+  <div id="right_pane">
+    <div class="resizer" id="project_resizer" role="separator" aria-orientation="vertical" tabindex="0" aria-label="Ширина боковой панели" title="Потяните, чтобы изменить ширину; двойной клик — ширина по умолчанию"></div>
+    <dialog id="project_dlg" aria-label="Проект"><div class="dlg"><div class="git-tabs" id="project_tabs" role="tablist" tabindex="-1" autofocus><button type="button" role="tab" data-tab="changes" onclick="projectTab('changes')" aria-label="Изменения" title="Изменения"><svg class="ui-icon"><use href="#i-diff"/></svg></button><button type="button" role="tab" data-tab="commits" onclick="projectTab('commits')" aria-label="Коммиты" title="Коммиты"><svg class="ui-icon"><use href="#i-commit"/></svg></button><button type="button" role="tab" data-tab="groups" onclick="projectTab('groups')" aria-label="Группы фич" title="Группы фич"><svg class="ui-icon"><use href="#i-layers"/></svg></button><button type="button" role="tab" data-tab="files" onclick="projectTab('files')" aria-label="Файлы" title="Файлы"><svg class="ui-icon"><use href="#i-folder"/></svg></button><button type="button" role="tab" data-tab="decisions" onclick="projectTab('decisions')" aria-label="Вопросы от агентов" title="Вопросы от агентов"><svg class="ui-icon"><use href="#i-help"/></svg></button><span class="git-font"><button type="button" onclick="codeFont(-1)" aria-label="Уменьшить шрифт">A−</button><button type="button" onclick="codeFont(1)" aria-label="Увеличить шрифт">A+</button></span><button type="button" class="project-close" onclick="closeProject()" aria-label="Закрыть"><svg class="ui-icon"><use href="#i-x"/></svg></button></div><div class="dlg-body" id="git_body"></div><div class="dlg-body" id="files_body" hidden></div><div class="dlg-body" id="decisions_body" hidden><div id="decisions_live"></div><div id="decisions_list"></div></div></div></dialog>
+  </div>
 </div>
 
 <div id="sheet"><div class="scrim" onclick="sheet(false)"></div><div class="panel" role="menu" aria-labelledby="sheetCap">
@@ -7171,16 +7183,26 @@ function restorePaneWidths(){
   }
 }
 function attachResizer(handle,name,target){
-  const edge=PANE_SIZES[name].edge;
+  const {edge,prop}=PANE_SIZES[name],style=document.documentElement.style;
+  function gesture(){
+    const previous=style.getPropertyValue(prop),measure=()=>target().getBoundingClientRect().width;
+    const start=measure();
+    function finish(cancel){
+      const width=measure();
+      if(cancel||!width||width===start)style.setProperty(prop,previous);
+      else savePaneWidth(name,setPaneWidth(name,width));
+    }
+    return {start,finish};
+  }
   handle.addEventListener("pointerdown",e=>{
     if(e.button!==0)return;
     e.preventDefault();handle.setPointerCapture(e.pointerId);
-    const startX=e.clientX,start=target().getBoundingClientRect().width;let width=start;
+    const startX=e.clientX,{start,finish}=gesture();
     // The terminal is an iframe: without this it would swallow the drag once the pointer crosses it.
     document.body.classList.add("resizing");
-    const move=ev=>{width=setPaneWidth(name,start+(ev.clientX-startX)*edge)};
-    const stop=()=>{
-      document.body.classList.remove("resizing");savePaneWidth(name,width);
+    const move=ev=>{setPaneWidth(name,start+(ev.clientX-startX)*edge)};
+    const stop=ev=>{
+      document.body.classList.remove("resizing");finish(ev.type==="pointercancel");
       handle.removeEventListener("pointermove",move);handle.removeEventListener("pointerup",stop);handle.removeEventListener("pointercancel",stop);
     };
     handle.addEventListener("pointermove",move);handle.addEventListener("pointerup",stop);handle.addEventListener("pointercancel",stop);
@@ -7189,7 +7211,9 @@ function attachResizer(handle,name,target){
   handle.addEventListener("keydown",e=>{
     const step=e.key==="ArrowRight"?16:e.key==="ArrowLeft"?-16:0;
     if(!step)return;
-    e.preventDefault();savePaneWidth(name,setPaneWidth(name,target().getBoundingClientRect().width+step*edge));
+    e.preventDefault();
+    const {start,finish}=gesture();
+    setPaneWidth(name,start+step*edge);finish(false);
   });
 }
 // Small Markdown reader for project files (plans, READMEs): headings, lists, quotes, code, tables, links.
@@ -8011,7 +8035,7 @@ function ctlLoading(){
 function renderController(){
   if(!ctl.on)return;
   const data=ctl.data,view=$("controller");
-  ctlHoldSay();view.dataset.tab=ctl.tab;$("ctl_form").hidden=!ctl.form;$("ctl_body").hidden=Boolean(ctl.form);
+  ctlHoldSay();view.dataset.tab=$("right_pane").dataset.tab=ctl.tab;$("ctl_form").hidden=!ctl.form;$("ctl_body").hidden=Boolean(ctl.form);
   $("ctl_gear").setAttribute("aria-pressed",String(Boolean(ctl.form)));
   for(const button of $("ctl_tabs").children)button.setAttribute("aria-pressed",String(button.dataset.tab===ctl.tab||ctl.tab==="work"&&button.dataset.tab==="talk"&&!$("ctl_tabs").firstElementChild.offsetWidth));
   $("ctl_error").hidden=!data||!ctl.error;$("ctl_error").textContent=data?ctl.error:"";
@@ -8032,6 +8056,7 @@ function renderController(){
   // Just opened (the other tab, the settings or another page stood here), the conversation begins at its last message.
   ctlStayLow(()=>{ctlDrawLimits(data);ctlDraw("ctl_talk",[data.messages,data.thinking,data.thinker,data.finding],()=>ctlTalk(data));ctlSettle()},!ctl.read);
   ctl.read=$("ctl_talk").clientHeight>0;
+  if(!ctl.read)controllerScroll.delete($("ctl_talk"));
 }
 // The limits and the local model of the computer the project lives on, not of the one chosen for the terminals.
 function ctlDrawLimits({usage,local}){
@@ -13889,7 +13914,41 @@ function toggleSidebar(){
 }
 try{if(localStore.getItem("cc.side-collapsed"))document.body.classList.add("side-collapsed")}catch(e){}
 attachResizer($("side_resizer"),"side",()=>document.querySelector("aside"));
-attachResizer($("project_resizer"),"project",()=>$("project_dlg"));
+attachResizer($("project_resizer"),"project",()=>$("right_pane"));
+// Only a change of layout moves the live fields. Switching projects or tabs leaves them in place.
+const compactController=matchMedia("(max-width:1000px),(pointer:coarse) and (max-height:500px)");
+// Media queries have already changed the geometry when the change event arrives.
+const controllerScroll=new WeakMap();
+document.querySelector(".ctl-side").addEventListener("scroll",({target})=>{
+  if(compactController.matches!==($("ctl_tabs").parentNode===$("ctl_body")))return;
+  if(target===$("ctl_talk")){
+    if(target.clientHeight)controllerScroll.set(target,target.scrollHeight-target.scrollTop-target.clientHeight<=1?null:target.scrollTop);
+  }else if(target.matches(".ctl-watchers,.ctl-watch-form"))controllerScroll.set(target,target.scrollTop);
+},true);
+function placeControllerPane(){
+  const compact=compactController.matches,host=$(compact?"ctl_body":"right_pane");
+  const tabs=$("ctl_tabs"),side=document.querySelector(".ctl-side");
+  if(tabs.parentNode===host)return;
+  // insertBefore detaches the live fields. Capture their state before either move changes layout.
+  const active=document.activeElement,field=side.contains(active)||tabs.contains(active)?active:null;
+  const selection=field?.selectionStart!=null?[field.selectionStart,field.selectionEnd,field.selectionDirection]:null;
+  const talk=$("ctl_talk"),top=ctl.read?controllerScroll.get(talk):null;
+  const watch=side.querySelector(".ctl-watchers,.ctl-watch-form"),watchTop=controllerScroll.get(watch);
+  const move=(node,before)=>host.moveBefore?host.moveBefore(node,before):host.insertBefore(node,before);
+  // Keep the composer visible beside an open question until insertBefore returns focus.
+  if(compact&&$("ctl_reply").contains(field))$("ctl_reply").classList.add("held");
+  move(tabs,compact?document.querySelector(".ctl-work"):null);
+  move(side,null);
+  if(field&&field.isConnected&&document.activeElement!==field){
+    field.focus({preventScroll:true});
+    if(selection)field.setSelectionRange(...selection);
+  }
+  if(ctl.on)renderController();
+  if(ctl.read)talk.scrollTop=top??talk.scrollHeight;
+  if(watchTop!=null)watch.scrollTop=watchTop;
+}
+compactController.addEventListener("change",placeControllerPane);
+placeControllerPane();
 restorePaneWidths();
 // A notification fallback (or a pasted link) can change only the #session part of the address.
 addEventListener("hashchange",()=>{

@@ -306,7 +306,7 @@ function ctlLoading(){
 function renderController(){
   if(!ctl.on)return;
   const data=ctl.data,view=$("controller");
-  ctlHoldSay();view.dataset.tab=ctl.tab;$("ctl_form").hidden=!ctl.form;$("ctl_body").hidden=Boolean(ctl.form);
+  ctlHoldSay();view.dataset.tab=$("right_pane").dataset.tab=ctl.tab;$("ctl_form").hidden=!ctl.form;$("ctl_body").hidden=Boolean(ctl.form);
   $("ctl_gear").setAttribute("aria-pressed",String(Boolean(ctl.form)));
   for(const button of $("ctl_tabs").children)button.setAttribute("aria-pressed",String(button.dataset.tab===ctl.tab||ctl.tab==="work"&&button.dataset.tab==="talk"&&!$("ctl_tabs").firstElementChild.offsetWidth));
   $("ctl_error").hidden=!data||!ctl.error;$("ctl_error").textContent=data?ctl.error:"";
@@ -327,6 +327,7 @@ function renderController(){
   // Just opened (the other tab, the settings or another page stood here), the conversation begins at its last message.
   ctlStayLow(()=>{ctlDrawLimits(data);ctlDraw("ctl_talk",[data.messages,data.thinking,data.thinker,data.finding],()=>ctlTalk(data));ctlSettle()},!ctl.read);
   ctl.read=$("ctl_talk").clientHeight>0;
+  if(!ctl.read)controllerScroll.delete($("ctl_talk"));
 }
 // The limits and the local model of the computer the project lives on, not of the one chosen for the terminals.
 function ctlDrawLimits({usage,local}){

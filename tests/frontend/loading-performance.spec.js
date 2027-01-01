@@ -135,7 +135,7 @@ test('project shows feedback before a slow response @performance',async({app,pag
  await testInfo.attach('Project opening (ms)',{body:JSON.stringify(times),contentType:'application/json'});
  expect(times.placeholder).toBeLessThanOrEqual(300);
  expect(times.data).toBeGreaterThanOrEqual(1500);
- await expect(page.locator('#controller .sk-line')).toHaveCount(0);
+ await expect(page.locator(':is(#controller,.ctl-side) .sk-line')).toHaveCount(0);
 });
 
 test('project placeholders follow the phone tabs and leave the draft intact',async({app,page})=>{
@@ -152,7 +152,7 @@ test('project placeholders follow the phone tabs and leave the draft intact',asy
   await expect(page.locator('.ctl-sk.'+tab)).toBeVisible();
  }
  release();
- await expect(page.locator('#controller .sk-line')).toHaveCount(0);
+ await expect(page.locator(':is(#controller,.ctl-side) .sk-line')).toHaveCount(0);
  await page.locator('#ctl_tabs [data-tab=talk]').click();
  await expect(page.locator('#ctl_reply textarea')).toHaveValue('draft');
 });

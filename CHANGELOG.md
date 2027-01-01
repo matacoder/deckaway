@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.17.3
+
+- On wide screens, Conversation and Watchers now share the session sidebar and its saved width. A drag that leaves the sidebar at its original width keeps your preference for larger screens.
+
 ## 3.17.2
 
 - Telegram now carries controller replies from each updated computer. Reply to any part or to project news to continue in that project's conversation. The bot keeps replies for an offline computer for up to a day.

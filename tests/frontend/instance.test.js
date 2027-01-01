@@ -424,14 +424,29 @@ test('sidebar widths change from their edge, are remembered and reset with a dou
   try{
   await settle();
   const doc=window.document,root=doc.documentElement.style,handle=doc.getElementById('side_resizer');
-  doc.querySelector('aside').getBoundingClientRect=()=>({width:300});
+  doc.querySelector('aside').getBoundingClientRect=()=>({width:parseInt(root.getPropertyValue("--side-w"))||300});
   handle.dispatchEvent(new window.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
   expect(root.getPropertyValue('--side-w')).toBe('316px');
   expect(window.localStorage.getItem('cc.side-w')).toBe('316');
   // The right sidebar grows when its edge moves left, and never below its minimum.
-  doc.getElementById('project_dlg').getBoundingClientRect=()=>({width:330});
+  doc.getElementById('right_pane').getBoundingClientRect=()=>({width:Math.min(500,parseInt(root.getPropertyValue('--project-w'))||330)});
   doc.getElementById('project_resizer').dispatchEvent(new window.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
   expect(root.getPropertyValue('--project-w')).toBe('320px');
+  const right=doc.getElementById('project_resizer');
+  right.setPointerCapture=()=>{};
+  root.setProperty('--project-w','1100px');
+  window.localStorage.setItem('cc.project-w','1100');
+  function drag(points,end='pointerup'){
+    for(const [type,clientX] of [['pointerdown',100],...points.map(x=>['pointermove',x]),[end,100]])
+      right.dispatchEvent(new window.MouseEvent(type,{clientX}));
+    expect(root.getPropertyValue('--project-w')).toBe('1100px');
+    expect(window.localStorage.getItem('cc.project-w')).toBe('1100');
+  }
+  drag([]);drag([50]);drag([150,50]);drag([150],'pointercancel');
+  right.dispatchEvent(new window.KeyboardEvent('keydown',{key:'ArrowLeft'}));
+  drag([]);
+  right.dispatchEvent(new window.KeyboardEvent('keydown',{key:'ArrowRight'}));
+  expect(window.localStorage.getItem('cc.project-w')).toBe('484');
   handle.dispatchEvent(new window.MouseEvent('dblclick',{bubbles:true}));
   expect(root.getPropertyValue('--side-w')).toBe('');
   expect(window.localStorage.getItem('cc.side-w')).toBeNull();

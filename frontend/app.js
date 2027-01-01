@@ -1307,7 +1307,41 @@ function toggleSidebar(){
 }
 try{if(localStore.getItem("cc.side-collapsed"))document.body.classList.add("side-collapsed")}catch(e){}
 attachResizer($("side_resizer"),"side",()=>document.querySelector("aside"));
-attachResizer($("project_resizer"),"project",()=>$("project_dlg"));
+attachResizer($("project_resizer"),"project",()=>$("right_pane"));
+// Only a change of layout moves the live fields. Switching projects or tabs leaves them in place.
+const compactController=matchMedia("(max-width:1000px),(pointer:coarse) and (max-height:500px)");
+// Media queries have already changed the geometry when the change event arrives.
+const controllerScroll=new WeakMap();
+document.querySelector(".ctl-side").addEventListener("scroll",({target})=>{
+  if(compactController.matches!==($("ctl_tabs").parentNode===$("ctl_body")))return;
+  if(target===$("ctl_talk")){
+    if(target.clientHeight)controllerScroll.set(target,target.scrollHeight-target.scrollTop-target.clientHeight<=1?null:target.scrollTop);
+  }else if(target.matches(".ctl-watchers,.ctl-watch-form"))controllerScroll.set(target,target.scrollTop);
+},true);
+function placeControllerPane(){
+  const compact=compactController.matches,host=$(compact?"ctl_body":"right_pane");
+  const tabs=$("ctl_tabs"),side=document.querySelector(".ctl-side");
+  if(tabs.parentNode===host)return;
+  // insertBefore detaches the live fields. Capture their state before either move changes layout.
+  const active=document.activeElement,field=side.contains(active)||tabs.contains(active)?active:null;
+  const selection=field?.selectionStart!=null?[field.selectionStart,field.selectionEnd,field.selectionDirection]:null;
+  const talk=$("ctl_talk"),top=ctl.read?controllerScroll.get(talk):null;
+  const watch=side.querySelector(".ctl-watchers,.ctl-watch-form"),watchTop=controllerScroll.get(watch);
+  const move=(node,before)=>host.moveBefore?host.moveBefore(node,before):host.insertBefore(node,before);
+  // Keep the composer visible beside an open question until insertBefore returns focus.
+  if(compact&&$("ctl_reply").contains(field))$("ctl_reply").classList.add("held");
+  move(tabs,compact?document.querySelector(".ctl-work"):null);
+  move(side,null);
+  if(field&&field.isConnected&&document.activeElement!==field){
+    field.focus({preventScroll:true});
+    if(selection)field.setSelectionRange(...selection);
+  }
+  if(ctl.on)renderController();
+  if(ctl.read)talk.scrollTop=top??talk.scrollHeight;
+  if(watchTop!=null)watch.scrollTop=watchTop;
+}
+compactController.addEventListener("change",placeControllerPane);
+placeControllerPane();
 restorePaneWidths();
 // A notification fallback (or a pasted link) can change only the #session part of the address.
 addEventListener("hashchange",()=>{

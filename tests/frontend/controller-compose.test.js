@@ -235,3 +235,75 @@ test('remote pictures and downloads use the project computer without a filename 
     expect(files.querySelectorAll('a')).toHaveLength(2);
   }finally{window.close()}
 });
+
+test('the session sidebar hosts the same conversation and watcher tabs across layout changes',async()=>{
+  let change;
+  const media={matches:false,addEventListener(_,fn){change=fn}};
+  const w=await project({setup:window=>{
+    const original=window.matchMedia;
+    window.matchMedia=query=>query.includes('1000px')?media:original(query);
+  }});
+  try{
+    const doc=w.document,pane=doc.getElementById('right_pane'),input=doc.getElementById('ctl_say');
+    expect(pane.querySelector('#project_dlg')).toBeTruthy();
+    expect(pane.querySelector('#ctl_tabs')).toBeTruthy();
+    expect(pane.querySelector('#ctl_say')).toBe(input);
+    const talk=doc.getElementById('ctl_talk'),body=doc.getElementById('ctl_body');
+    const reply=doc.getElementById('ctl_reply');
+    Object.defineProperty(reply,'offsetParent',{get:()=>body.contains(reply)&&!reply.classList.contains('held')?null:pane});
+    Object.defineProperties(talk,{
+      clientHeight:{get:()=>media.matches?(doc.getElementById('controller').dataset.tab==='work'?0:60):100},
+      scrollHeight:{get:()=>body.contains(talk)?700:500}
+    });
+    const scroll=(node,top)=>{node.scrollTop=top;node.dispatchEvent(new w.Event('scroll'))};
+    for(const host of [body,pane]){
+      host.moveBefore=undefined;
+      const insert=host.insertBefore.bind(host);
+      host.insertBefore=(node,before)=>{
+        if(node.contains(input)){
+          doc.activeElement.blur();
+          input.setSelectionRange(0,0);
+          talk.scrollTop=0;
+          const form=node.querySelector('.ctl-watch-form');
+          if(form)form.scrollTop=0;
+        }
+        return insert(node,before);
+      };
+    }
+    input.focus();
+    media.matches=true;change();
+    expect(reply.classList.contains('held')).toBe(true);
+    expect(doc.activeElement).toBe(input);
+    expect(talk.clientHeight).toBe(0);
+    talk.scrollTop=0;
+    media.matches=false;change();
+    expect(talk.scrollTop).toBe(500);
+    w.ctlTab('talk');
+    input.value='Draft';
+    input.dispatchEvent(new w.Event('input',{bubbles:true}));
+    input.focus();input.setSelectionRange(1,4,'backward');
+    scroll(talk,400);
+    media.matches=true;change();
+    expect(doc.activeElement).toBe(input);
+    expect([input.selectionStart,input.selectionEnd,input.selectionDirection]).toEqual([1,4,'backward']);
+    expect(talk.scrollTop).toBe(700);
+    scroll(talk,123);
+    media.matches=false;change();
+    expect(talk.scrollTop).toBe(123);
+    w.ctlTab('watch');
+    const form=doc.createElement('div');
+    form.className='ctl-watch-form';
+    pane.querySelector('#ctl_watch').replaceChildren(form);
+    scroll(form,85);
+    form.scrollTop=62; // Already clamped by the new styles.
+    expect(pane.querySelector('#ctl_watch').hidden).toBe(false);
+    media.matches=true;change();
+    expect(form.scrollTop).toBe(85);
+    expect(doc.querySelector('#ctl_body #ctl_say')).toBe(input);
+    expect(doc.querySelector('#ctl_body #ctl_tabs')).toBeTruthy();
+    media.matches=false;change();
+    w.ctlTab('talk');
+    expect(pane.querySelector('#ctl_say')).toBe(input);
+    expect(input.value).toBe('Draft');
+  }finally{w.close()}
+});
