@@ -81,6 +81,9 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
                     self.wait_for_writer(row, other)
         if any(0 < row['data'].get('model_wait', 0) <= self.clock() for row in waiting):
             self.catalog = self.borrow()
+        candidates = self.store.rows("SELECT * FROM tasks WHERE state='running' AND stage='build'")
+        if any(self.lends(row) and not row['data'].get('run') and not self.writer(row) for row in candidates):
+            self.automatic_catalog = self.borrow() or {}
         self.usage_read = self.look()  # Before the lock: it may be slow.
         try:
             with self.lock:
@@ -96,7 +99,7 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
                 for project in self.store.rows('SELECT * FROM projects'):
                     self.advance(project)
         finally:
-            self.usage_read = self.catalog = None
+            self.usage_read = self.catalog = self.automatic_catalog = None
 
     def guard(self, task, step, *arguments):
         try:
@@ -156,16 +159,9 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
                 return self.skip(project, task)
             agent, chosen, argv, text = 'code', '', ['sh', '-c', line], commit_message(task) if stage == 'commit' else ''
         else:
-            retry = data.pop('model_wait', None)
-            lent = None
-            if stage == 'build' and data.get('local'):
-                lent = self.catalog if retry else self.borrow()
-                if lent is None:
-                    return self.wait_model(task)
-            if lent and not lent.get('leases', True):
-                return self.nothing_lent(task, outdated=True)
-            if lent == {}:
-                return self.nothing_lent(task)
+            ready, lent = self.lent_model(task)
+            if not ready:
+                return None
             agent = 'local' if lent else self.choose(stage, data)
             if agent is None:
                 return self.nobody(task)
@@ -178,7 +174,13 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
         run = self.store.add('runs', task=task['id'], stage=stage, round=data.get('round', 1), agent=agent, model=chosen, state='running',
                              started=self.clock(), report={}, local=named(lent) if agent == 'local' else {})
         self.store.update('tasks', task['id'], data={**data, 'run': run})
-        self.runs.start(run, argv, tree, text, agents.FOLDERS, {**given(task), **({} if agent == 'code' else agents.NO_PUSH)})
+        try:
+            self.runs.start(run, argv, tree, text, agents.FOLDERS, {**given(task), **({} if agent == 'code' else agents.NO_PUSH)})
+        except Exception:
+            if agent != 'local' or data.get('local'):
+                raise
+            self.runs.stop(run)
+            return self.local_failed(project, self.store.one('tasks', task['id']), self.store.one('runs', run), launcher.BROKEN)
 
     def skip(self, project, task):
         """A step the project has no command for: the history says so where its absence matters."""

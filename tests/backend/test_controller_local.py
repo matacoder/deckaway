@@ -93,6 +93,7 @@ class LocalStageTest(LocalCase):
         self.lent = [dict(MODEL, busy=True)]
         task = self.local_task()
         self.assertIn('model_wait', self.state(task)['data'])
+        self.answers['architecture'] = [{**SMALL, 'size': 'M'}]  # Keep the other writer outside automatic lending.
         writer = self.control.add_task(self.project, self.place, 'Other change', now=True)
         for _ in range(40):
             self.control.tick()
@@ -157,7 +158,8 @@ class LocalStageTest(LocalCase):
         rows = self.control.comparison(self.project)['rows']
         self.assertEqual([row['unfinished'] for row in rows if row['agent'] == 'local'], [0])
 
-    def test_only_the_code_is_written_by_the_local_model_and_only_when_the_owner_asked(self):
+    def test_explicit_local_request_writes_only_code_even_for_a_medium_plan(self):
+        self.answers['architecture'] = [{**SMALL, 'size': 'M'}]
         task = self.local_task()
         self.assertEqual(self.state(task)['state'], 'done')
         self.assertEqual([stage for stage, agent in self.stages if agent == 'local'], ['build'])

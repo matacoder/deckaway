@@ -150,6 +150,8 @@ class Recovery:
         """The builder changed nothing: the plan was wrong, or the place, or it is there already. The architect looks at its
         reason once; then the owner decides, and sees the reason too."""
         data, report = task['data'], task['data'].get('reports', {}).get('build', {})
+        if not data.get('local') and data.get('author', {}).get('build') == 'local':
+            return self.automatic_failed(project, task)
         if data.get('local'):
             return self.ask(task, self.tr(EMPTY), 'local')
         why = '\n'.join([str(report.get('summary') or ''), *(str(one) for one in report.get('left') or [] if isinstance(report.get('left'), list))]).strip()[:1500]

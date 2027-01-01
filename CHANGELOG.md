@@ -2,7 +2,7 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
-## Unreleased
+## 3.17.0
 
 - **Controllers roll finished work out instead of leaving it in a branch.** Where a repository has no rollout command, the controller reads the project's instructions, skills, scripts and CI, saves the command it finds, tells you about it and rolls out by itself. Without a documented procedure it rebases onto the main branch and pushes there with the project's hooks on. You can change the command and switch automatic rollout off in the project's settings.
 - Finished tasks left in branches earlier now have the "Roll out" button too.

@@ -12,7 +12,8 @@ from . import controller_local as launcher
 from .controller_rules import FAILS, LONGEST
 
 # Exit code of the launcher -> how it ended, in the page's words and in the owner's.
-ENDS = {launcher.UNAVAILABLE: ('unavailable', 'Локальная модель недоступна или занята'),
+ENDS = {launcher.BUSY: ('unavailable', 'Локальная модель недоступна или занята'),
+        launcher.UNAVAILABLE: ('unavailable', 'Локальная модель недоступна или занята'),
         launcher.NO_AGENT: ('unavailable', 'На компьютере проекта нет Claude Code, а локальная модель работает через него'),
         launcher.LATE: ('late', 'Локальная модель не успела за отведённое время'),
         launcher.LOST: ('stopped', 'Связь с локальной моделью прервалась')}
@@ -27,6 +28,43 @@ def named(model):
 
 class Judge:
     catalog = None
+    automatic_catalog = None
+
+    def lends(self, task):
+        """Only a fresh small plan may experiment; repairs and preserved work need a cloud builder."""
+        data = task['data']
+        if task['stage'] != 'build' or 'local' in data or data.get('size') != 'S':
+            return False
+        if any(data.get(key) for key in ('sent', 'fitting', 'resolving', 'refitted', 'aside', 'fresh', 'redo', 'fails')):
+            return False
+        rows = self.store.rows("SELECT stage FROM runs WHERE task=? AND stage IN ('architecture','build') ORDER BY id DESC LIMIT 1", task['id'])
+        return not rows or rows[0]['stage'] == 'architecture'
+
+    def automatic_failed(self, project, task):
+        # As with failed cloud builds, keep partial work for the next builder and retain the writer turn.
+        data = {**task['data'], 'run': None}
+        self.store.update('tasks', task['id'], stage='build', data=data)
+        return self.launch(project, {**task, 'stage': 'build', 'data': data})
+
+    def lent_model(self, task):
+        data, lent = task['data'], None
+        retry = data.pop('model_wait', None)
+        if self.lends(task):
+            if self.automatic_catalog is None:
+                # Keep the writer turn until the next tick can read the network outside the lock.
+                self.store.update('tasks', task['id'], data=data)
+                return False, None
+            model = self.automatic_catalog
+            lent = model if model and model.get('leases', True) and not model.get('busy') else None
+        if task['stage'] == 'build' and data.get('local'):
+            lent = self.catalog if retry else self.borrow()
+            if lent is None:
+                self.wait_model(task)
+                return False, None
+            if not lent or not lent.get('leases', True):
+                self.nothing_lent(task, outdated=bool(lent))
+                return False, None
+        return True, lent
 
     def borrow(self):
         """The model for this start, {} when none answers. Chosen anew every time: the owner may have replaced it."""
@@ -60,8 +98,8 @@ class Judge:
         return 'local' if data.get('local') else ''
 
     def local_failed(self, project, task, run, code):
-        """Only a lost connection is tried again by itself; a cloud agent never takes over without the owner's word."""
-        if code == launcher.BUSY:
+        """Explicit requests retain their retry policy; automatic loans fall back without spending a cloud attempt."""
+        if code == launcher.BUSY and task['data'].get('local'):
             return self.wait_model(task, run['id'])
         if code is None:  # It was cut off, by the time limit or with the whole computer.
             code = launcher.LATE if self.clock() - run['started'] >= LONGEST else launcher.LOST
@@ -69,6 +107,8 @@ class Judge:
         why = self.tr(why)
         local = {**run['local'], 'end': end, 'mark': self.bad('program', 'answer') if end == 'done' else None}
         self.store.update('runs', run['id'], state='failed', finished=self.clock(), report={'summary': why}, local=local)
+        if not task['data'].get('local'):
+            return self.automatic_failed(project, task)
         data = {**task['data'], 'run': None, 'fails': task['data'].get('fails', 0) + 1}
         self.store.update('tasks', task['id'], data=data)
         if end == 'stopped' and data['fails'] < FAILS:

@@ -24,7 +24,7 @@ Set simultaneous tasks per project from 1 to 10 (default 2). The hourly limit is
 Each task with an assigned worktree holds a slot through questions, reviews, quota waits and waits to write.
 Lowering the setting leaves existing work alone. Repository selection uses no tree. Preparation and manual
 rollout check capacity before taking one. A blocked repository does not delay others in the same queue.
-An exhausted first agent pool leaves the task queued. A busy local model is retried in 30 seconds.
+An exhausted first agent pool leaves the task queued. An explicitly requested busy local model is retried in 30 seconds; automatic loans use cloud immediately.
 The computer serving the model reserves it across requests for one controller build at a time.
 Update older providers to enable reservations. Automatic rollout keeps one writer per repository.
 
@@ -192,13 +192,14 @@ Which model answers (3.5.0): the page names the one asked right now (`thinker`),
 there is no fixed brain to name before a message is sent. Every agent's limit used up is said in words of its own.
 
 Local models (3.6.0):
-- Only the code, and only when the owner asks. The plan and the reviews stay with cloud agents: a weak model must not
-  judge its own work.
+- Only the code. A fresh size-S plan lends its first build to a ready, free local model automatically. Repairs, refits
+  and plans over set-aside work use cloud agents. The plan and reviews stay with cloud agents.
 - "Bad result" is a judgment of the work, so it comes only from what looked at the work: checks, pictures, reviews, an
   answer in no usable form. A computer that is off, a lost connection or too little time says nothing about the model.
 - The mark belongs to a run, not to the task, and stays after the rework: the question it answers is whether the model
   should be replaced. Only the owner removes it.
-- Nothing moves to the cloud by itself: the owner chose the local model, perhaps for the limits or for privacy.
+- Automatic loans fall back to cloud immediately on trouble or an empty build, preserving partial work and the repository writer turn; returned work is fixed in cloud.
+- Explicit local requests still wait when busy and ask before cloud takeover, for limits or privacy.
 - Not marked: a local model's help inside an ordinary session (`deck-local`).
 
 Which repository (3.9.0, `controller_routing.py`):
