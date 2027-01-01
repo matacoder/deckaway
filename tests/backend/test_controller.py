@@ -343,9 +343,13 @@ class PrepareTest(ControllerCase):
         self.assertNotIn('tree', self.state(task)['data'])
         shown = next(row for row in self.control.payload(project)['tasks'] if row['id'] == task)
         self.assertEqual(shown['wait']['reason'], 'places')
+        self.assertFalse(any(run["state"] == "running" for run in shown["runs"]))
         self.control.act({'id': active, 'do': 'stop'})
         self.control.tick()
         self.assertIn('tree', self.state(task)['data'])
+        shown = next(row for row in self.control.payload(project)["tasks"] if row["id"] == task)
+        self.assertIsNone(shown.get("wait"))
+        self.assertEqual((shown["runs"][-1]["stage"], shown["runs"][-1]["state"]), ("setup", "running"))
 
     def test_a_repository_is_cloned_prepared_and_checked_on_a_clean_copy(self):
         (self.repo / '.gitignore').write_text('made\n')

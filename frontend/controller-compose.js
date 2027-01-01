@@ -88,7 +88,10 @@ function ctlHoldSay(){
   const reply=$("ctl_reply"),stays=$("controller").dataset.tab===ctl.tab&&Boolean(reply.offsetParent);
   reply.classList.toggle("held",stays&&reply.contains(document.activeElement));
 }
-function ctlLocked(field){const draft=ctlDraft(field);return draft.sending||draft.loading}
+function ctlLocked(field){
+  const draft=ctlDraft(field),{task,key}=ctlPlace(field);
+  return draft.sending||draft.loading||Boolean(task&&key===ctl.key&&ctl.data?.tasks.find(t=>t.id===task)?.state!=="asks");
+}
 // In place: neither the text being typed nor a button under the finger is replaced by an upload's progress.
 function ctlRenderField(field,root=ctlNode(field)){
   if(!root)return;

@@ -42,11 +42,16 @@ function ctlSteps(task){
 }
 // Told by the owner to wait for the limits: it asks nothing, and a computer that says no limit has no such tasks.
 function ctlQuiet(task){return task.state==="asks"&&task.choice==="limit"&&Boolean(task.limit?.quiet)}
+function ctlActiveRun(task){
+  const run=task.runs.at(-1);
+  return task.state==="running"&&!task.wait&&!task.behind&&!task.pause&&run?.state==="running"&&run.stage===task.stage?run:null;
+}
 // A review can run out of returns and pass work on with comments. The current stage
 // tells us which phases are over, including when work goes back to an earlier one.
 function ctlPhases(task){
+  const status=ctlQuiet(task)?"limit":task.state==="asks"?"asks":ctlActiveRun(task)?"running":"wait";
   const steps=ctlSteps(task),ended=task.state==="done"||task.state==="cancelled",current=ended?"":task.stage;
-  if(task.prepare)return steps.map(({stage,state})=>({phase:stage,title:CTL_PREPARE[stage],state:stage===current?task.state==="asks"?"asks":"running":state==="ok"||task.state==="done"?"ok":"ahead",any:true}));
+  if(task.prepare)return steps.map(({stage,state})=>({phase:stage,title:CTL_PREPARE[stage],state:stage===current?status:state==="ok"||task.state==="done"?"ok":"ahead",any:true}));
   const phases=Object.entries(CTL_PHASES);
   const rollout=ctlRolloutSetup(task);
   const belongs=(phase,stages,stage)=>rollout&&["setup","trial"].includes(stage)?phase==="ship":stages.includes(stage);
@@ -55,7 +60,7 @@ function ctlPhases(task){
     const inside=steps.filter(step=>belongs(phase,stages,step.stage));
     let state=index<at?"ok":"ahead";
     if(task.state==="done")state=phase!=="ship"||task.shipped||!task.ships?"ok":"ahead";
-    else if(index===at&&!ended&&task.state!=="queued")state=ctlQuiet(task)?"limit":task.state==="asks"?"asks":"running";
+    else if(index===at&&!ended&&task.state!=="queued")state=status;
     return {phase,title,state,any:inside.length>0};
   }).filter(phase=>phase.any);
 }
@@ -231,11 +236,26 @@ function toggleCtlForm(){leaveVoice();ctl.form=ctl.form?"":"settings";if(ctl.for
 
 /* ---------- view ---------- */
 // A part is drawn again only when what it shows changed, and never under a field someone types in.
+const ctlEditedSigns=new WeakMap();
 function ctlDraw(id,shown,build){
   // Under an open picture the page stands still: closing it returns to the same place and button.
   if(!$("viewer").hidden)return;
   const box=$(id),sign=JSON.stringify(shown);
-  if(ctl.signs.get(id)===sign||box.contains(document.activeElement)&&document.activeElement.matches("textarea,input"))return;
+  if(ctl.signs.get(id)===sign)return;
+  if(box.contains(document.activeElement)&&document.activeElement.matches("textarea,input")){
+    // Update siblings without detaching the editor, even for a single frame.
+    if(id!=="ctl_now")return;
+    const editing=document.activeElement.closest(".ctl-card");
+    if(!editing||ctlEditedSigns.get(editing)===sign)return;
+    const cards=build(editing);
+    if(!cards.includes(editing))return;
+    for(const child of [...box.children])if(child!==editing)child.remove();
+    const at=cards.indexOf(editing);
+    editing.before(...cards.slice(0,at));editing.after(...cards.slice(at+1));
+    ctlEditedSigns.set(editing,sign);
+    ctl.signs.delete(id);
+    return;
+  }
   ctl.signs.set(id,sign);box.replaceChildren(...build());
 }
 function ctlSkeleton(part){
@@ -293,8 +313,8 @@ function renderController(){
   if(ctl.loading){ctl.loading=null;$("ctl_status").textContent="";$("ctl_watch").replaceChildren()}
   ctlWatch(data);
   const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open],repos=data.repos.map(repo=>[repo.id,repo.name,repo.note]);
-  ctlDraw("ctl_now",[parts.now,data.settings.paused,data.occupied,data.settings.together,repos,minute,opened,[...ctl.logs.keys()]],()=>{
-    const cards=parts.now.map(ctlCurrent);
+  ctlDraw("ctl_now",[parts.now,data.settings.paused,data.occupied,data.settings.together,repos,minute,opened,[...ctl.logs.keys()]],editing=>{
+    const cards=parts.now.map(task=>ctlCurrent(task,editing?.id==="watch-task-"+task.id?editing:null));
     if(cards.length&&data.settings.together){
       const occupied=data.occupied??parts.now.filter(t=>t.stage!=="place"&&t.stage!=="clone").length;
       cards.unshift(el("div","ctl-seats",ctlHeading(tr("В работе")),ctlButton(tr("Занято мест: {0} из {1}",[occupied,data.settings.together]),toggleCtlForm,"ctl-link")));
@@ -359,15 +379,16 @@ function ctlButton(text,run,cls="ctl-btn"){const b=el("button",cls,text);b.type=
 function ctlPipeline(task){
   const list=el("ol","ctl-steps");
   for(const {title,state} of ctlPhases(task)){
-    const item=el("li","ctl-step "+state,el("span","ctl-dot",...(state==="ok"?[svgIcon("check")]:state==="limit"?[svgIcon("hands")]:[])),el("span","ctl-step-name",tr(title)));
-    item.title=tr(title)+" · "+tr({ok:"готово",running:"идёт",asks:"ждёт вас",limit:"ждёт лимитов",ahead:"впереди"}[state]);
-    if(["running","asks","limit"].includes(state))item.setAttribute("aria-current","step");
+    const item=el("li","ctl-step "+state,el("span","ctl-dot",...(state==="ok"?[svgIcon("check")]:["limit","wait"].includes(state)?[svgIcon("hands")]:[])),el("span","ctl-step-name",tr(title)));
+    item.title=tr(title)+" · "+tr({ok:"готово",running:"идёт",wait:"ждёт",asks:"ждёт вас",limit:"ждёт лимитов",ahead:"впереди"}[state]);
+    if(state==="running")item.style.setProperty("--phase-delay",-(Date.now()%1200)+"ms");
+    if(["running","wait","asks","limit"].includes(state))item.setAttribute("aria-current","step");
     list.append(item);
   }
   return list;
 }
-function ctlCurrent(task){
-  const run=task.runs.at(-1),asks=task.state==="asks",rounds=ctlRounds(task);
+function ctlCurrent(task,editing){
+  const run=ctlActiveRun(task),asks=task.state==="asks",rounds=ctlRounds(task);
   const card=el("article","ctl-card"+(asks&&!ctlQuiet(task)?" asks":""),el("div","ctl-card-top",el("div","ctl-card-title",el("h3","",task.title),...ctlWhere(task),task.watcher?el("span","ctl-dim",task.watcher.name):""),ctlButton(tr(task.for_ship?"Отменить выкат":task.stage==="place"?"Не брать":"Отменить"),()=>ctlStop(task))));
   const locals=ctlLocals(task),mine=run?.agent==="local"&&locals.find(found=>found.run===run);
   if(asks)card.append(ctlQuestion(task));
@@ -377,12 +398,30 @@ function ctlCurrent(task){
     const doing=ctlDoing(run,el("b","",mine?tr("Локальная модель"):ctlName(run)),el("span","",!task.prepare&&["setup","trial"].includes(run.stage)?tr(run.stage==="setup"?"готовит копию {0}":"проверяет копию {0}",[task.copy||""]).trim():tr(CTL_DOING[run.stage])),el("span","ctl-dim",[tr("{0} мин",[Math.max(0,Math.round((now()-run.started)/60))]),rounds>1?tr("круг {0}",[rounds]):""].filter(Boolean).join(" · ")));
     card.append(locals.length?el("div","ctl-doing-local",doing,...(mine?[ctlLocalLine(mine,task,true)]:[]),...locals.filter(found=>found!==mine).map(found=>ctlLocalLine(found,task))):doing);
   }
+  else card.append(el("p","ctl-doing ctl-later",svgIcon("clock"),tr("начинаю")));
+  if(!asks&&!run&&locals.length)card.append(el("div","ctl-doing-local",...locals.map(found=>ctlLocalLine(found,task))));
   card.append(ctlPipeline(task));
   if(!asks&&run?.stage==="trial")card.append(el("p","ctl-dim",tr("Проверки проекта идут на чистой копии, это может занять несколько минут.")));
   if(!asks&&run?.tail)card.append(el("p","ctl-live",run.tail));
   if(task.shots.length&&!ctl.open.has("t"+task.id))card.append(ctlShots(task));
   card.append(ctlDetails(task));
-  card.id="watch-task-"+task.id;return card;
+  card.id="watch-task-"+task.id;
+  if(!editing)return card;
+  // Keep the focused composer attached while refreshing the status and actions around it.
+  const question=editing.querySelector(".ctl-question"),composer=question.querySelector(".ctl-compose");
+  const fresh=card.querySelector(".ctl-question");
+  for(const node of [...editing.children])if(node!==question)node.remove();
+  for(const node of [...question.children])if(node!==composer)node.remove();
+  if(fresh){
+    fresh.querySelector(".ctl-compose")?.remove();
+    question.prepend(...fresh.children);
+    fresh.remove();
+  }
+  editing.className=card.className;
+  question.before(card.firstElementChild);
+  question.after(...card.children);
+  composer.querySelector(".sendbtn").disabled=ctlLocked(composer.dataset.field);
+  return editing;
 }
 function ctlRetry(task){return ctlButton(tr("Попробовать ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"answer",text:tr("Попробовать ещё раз")},"Ответ не отправлен"),"ctl-btn pri")}
 // The field for an answer in words, with its send button in the same row.
@@ -448,7 +487,7 @@ function ctlDetails(task){
     const more=ctlButton(open?tr("Скрыть ход работы"):tr("Исполнители и ход работы: шагов {0}",[task.runs.length]),()=>ctlToggle(key),"ctl-link");
     more.setAttribute("aria-expanded",String(open));links.push(more);
   }
-  return links.length?el("div","",el("div","ctl-links",...links),...(ctl.open.has("a"+task.id)?ctlAskedList(task):[]),...(open?[ctlWho(task),ctlResult(task),ctlJudge(task),ctlRuns(task)]:[])):"";
+  return links.length?el("div","ctl-details",el("div","ctl-links",...links),...(ctl.open.has("a"+task.id)?ctlAskedList(task):[]),...(open?[ctlWho(task),ctlResult(task),ctlJudge(task),ctlRuns(task)]:[])):"";
 }
 function ctlResult(task){
   const built=task.runs.filter(run=>run.stage==="build"&&run.state==="ok").at(-1)?.report||{},box=el("div","ctl-result");

@@ -488,7 +488,6 @@ body.is-codex .question-key{display:inline-flex!important;align-items:center;jus
 .server-metric{display:inline-flex;align-items:center;gap:3px}
 .server-metric svg{width:var(--icon-sm);height:var(--icon-sm);flex:none}
 
-
 /* ---------- toast ---------- */
 #toast{position:fixed;left:50%;top:calc(var(--app-top) + var(--sat) + 56px);transform:translateX(-50%);display:none;align-items:center;gap:12px;max-width:min(520px,calc(100vw - 32px));padding:10px 14px;border-radius:var(--r-md);border:1px solid var(--toast-bad-bd);background:var(--toast-bad-bg);color:var(--toast-bad-fg);box-shadow:var(--shadow-md);z-index:60;cursor:pointer}
 #toast.on{display:flex}
@@ -1133,7 +1132,6 @@ button.skill-chip{cursor:pointer}
   .composer-status{padding:0 var(--s-4)}.quota-more{min-width:40px;height:28px}.session-status{column-gap:var(--s-12)}
   .attachment button{width:var(--tap);height:var(--tap)}
 
-
   /* While typing, secondary indicators yield space to the conversation; send feedback stays beside the field. */
   body.keyboard-open #session_meta,body.keyboard-open #hint_more{display:none!important}
   .session-meta{padding:2px var(--s-12) max(2px,var(--sab)) 0;flex-wrap:wrap}
@@ -1443,7 +1441,7 @@ body.ctl-on .board-title{display:block;flex:1;min-width:0;overflow:hidden;text-o
 body.ctl-on #stage,body.ctl-on #session_hint,body.ctl-on #session_meta,body.ctl-on #terminal_keys,
 body.ctl-on #title,body.ctl-on #bar_tools,body.ctl-on #b_actions,body.ctl-on #b_project{display:none!important}
 body.ctl-on .tab.on{background:none}body.ctl-on .tab.on::before{display:none}
-button.ctl-row{width:calc(100% - 12px);text-align:left}.ctl-row .t,.ctl-row .n,.ctl-row .s{display:block}.ctl-row .ag{color:var(--mut)}.ctl-row .ui-icon{width:16px;height:16px}
+button.ctl-row{width:100%;text-align:left}.ctl-row .t,.ctl-row .n,.ctl-row .s{display:block}.ctl-row .ag{color:var(--mut)}.ctl-row .ui-icon{width:16px;height:16px}
 #n_lead{display:none}
 dialog.lead .dlg-body>:not(#n_kind):not(.two):not(#n_lead),dialog.lead #n_proj_box{display:none!important}
 dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-template-columns:1fr}
@@ -1453,16 +1451,19 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .kind button[aria-pressed=true]{border-color:var(--acc);background:var(--sel)}.kind button[aria-pressed=true] .ui-icon{color:var(--acc-text)}
 .ctl-label{color:var(--fg2)}.ctl-live{margin:0;font:var(--t-12)/1.5 var(--mono);color:var(--mut);overflow-wrap:anywhere}.ver-stale{color:var(--acc-text);min-height:28px}
 .ctl-row.lit{background:var(--sel)}.ctl-tile{text-align:left}.ctl-tile .state{flex:none;font-size:var(--t-12)}
+/* Project rows share the session list inset. */
+#tabs>.ctl-row:first-child{margin-top:var(--s-4)}
 .ctl-dim{color:var(--mut);font-size:var(--t-12)}
 #ctl_gear{display:none}body.ctl-on #ctl_gear{display:inline-grid}
 .ctl-error{margin:0;color:var(--bad-text)}
 .ctl-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);gap:16px;flex:1;min-height:0}
 .ctl-tabs{display:none}
-.ctl-work{display:flex;flex-direction:column;gap:20px;min-height:0;overflow:auto;padding-bottom:calc(16px + var(--sab))}
+.ctl-work{display:flex;flex-direction:column;gap:var(--s-16);min-height:0;overflow:auto;padding-bottom:calc(16px + var(--sab))}
 .ctl-work>div:empty{display:none}
 #ctl_now{display:flex;flex-direction:column;gap:12px}
-.ctl-card,.ctl-sk-card{display:flex;flex-direction:column;gap:16px;padding:16px;border:1px solid var(--bd);border-radius:var(--r-md);background:var(--side)}
+.ctl-card,.ctl-sk-card{display:flex;flex-direction:column;gap:var(--s-12);padding:16px;border:1px solid var(--bd);border-radius:var(--r-md);background:var(--side)}
 .ctl-card.asks{border-color:var(--warn)}
+.ctl-card>.ctl-details:has(>.ctl-links:only-child){margin:calc(-1*var(--s-8)) 0}
 .ctl-card-top{display:flex;align-items:flex-start;gap:12px}
 .ctl-card-title{display:flex;flex-direction:column;gap:var(--s-4);flex:1;min-width:0}
 .ctl-card-top h3{margin:0;padding-top:4px;font-size:var(--t-16);line-height:1.35;color:var(--fg2);overflow-wrap:anywhere}
@@ -1476,12 +1477,22 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-link{min-height:var(--h-sm);color:var(--acc-text)}
 .ctl-steps{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin:0;padding:0;list-style:none}
 .ctl-step{position:relative;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 4px;text-align:center;font-size:var(--t-12);line-height:1.3;color:var(--mut)}
-.ctl-step::before{content:"";position:absolute;top:11px;left:calc(-50% + 14px);right:calc(50% + 14px);height:2px;background:var(--bd-strong)}
-.ctl-step:first-child::before{display:none}
+.ctl-step::before,.ctl-step::after{content:"";position:absolute;top:11px;height:2px;background:var(--bd-strong)}
+.ctl-step::before{left:0;right:calc(50% + 14px)}
+.ctl-step::after{left:calc(50% + 14px);right:0}
+.ctl-step:first-child::before,.ctl-step:last-child::after{display:none}
+
 .ctl-dot{display:grid;place-items:center;flex:none;width:24px;height:24px;border:2px solid var(--bd-strong);border-radius:50%;color:var(--mut)}
 .ctl-dot .ui-icon{width:12px;height:12px;stroke-width:3}
 .ctl-step.ok .ctl-dot,.ctl-dot.ok{border-color:var(--ok);color:var(--ok)}
-.ctl-step.running{color:var(--fg2);font-weight:600}.ctl-step.running .ctl-dot{border-color:var(--acc);background:var(--acc);box-shadow:0 0 0 4px var(--acc-soft)}
+.ctl-step.running{color:var(--fg2);font-weight:600}.ctl-step.running .ctl-dot{position:relative;border-color:transparent;background:none;box-shadow:0 0 0 4px var(--acc-soft)}
+.ctl-step.running .ctl-dot::before{content:"";position:absolute;inset:-2px;border:3px solid var(--acc-line);border-top-color:var(--acc-text);border-right-color:var(--acc-text);border-radius:50%;animation:spin 1.2s linear infinite;animation-delay:var(--phase-delay)}
+.ctl-step.running .ctl-dot::after{content:"";width:8px;height:8px;border-radius:50%;background:var(--acc-text);animation:pulse 1.2s ease-in-out infinite;animation-delay:var(--phase-delay)}
+@media (prefers-reduced-motion:reduce){.ctl-step.running .ctl-dot::before,.ctl-step.running .ctl-dot::after{animation:none}}
+.ctl-step.wait{color:var(--fg2);font-weight:600}
+.ctl-step.wait .ctl-dot{border-color:var(--mut);color:var(--fg2)}
+.ctl-step.wait .ctl-dot .ui-icon{width:16px;height:16px;stroke-width:2}
+
 .ctl-step.asks{color:var(--fg2);font-weight:600}.ctl-step.asks .ctl-dot{border-color:var(--warn);background:var(--warn)}
 .ctl-step.changes .ctl-dot{border-color:var(--warn);color:var(--warn)}.ctl-step.failed .ctl-dot{border-color:var(--bad);color:var(--bad-text)}
 .ctl-heading{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:var(--t-13);font-weight:600;color:var(--fg2)}
@@ -1491,6 +1502,17 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-btn[aria-busy=true]{display:inline-flex;align-items:center;justify-content:center;gap:var(--s-8);color:var(--mut)}
 .ctl-btn[aria-busy=true]:disabled{opacity:1}
 .ctl-btn .spinner{flex:none;width:var(--icon-sm);height:var(--icon-sm)}
+@media (max-width:760px){
+  .ctl-steps{grid-auto-columns:auto}
+  .ctl-step{overflow-wrap:anywhere}
+  .ctl-card>.ctl-details:has(>.ctl-links:only-child){margin:calc(-1*var(--s-12)) 0}
+  /* Let the source use the whole row below the cancel button. */
+  .ctl-card-top{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s-4) var(--s-12)}
+  .ctl-card-title{display:contents}
+  .ctl-card-title>*{grid-column:1/-1}
+  .ctl-card-title>:is(h3,.ctl-where){grid-column:1}
+  .ctl-card-top>.ctl-btn{grid-area:1/2/span 2/3;align-self:start}
+}
 @media (max-width:760px),(pointer:coarse) and (max-height:500px){
   /* Alone in its row, "Не брать" stays in the right half: it never slides under the finger that pressed "Начать сейчас". */
   .ctl-task>.ctl-btn:only-of-type{flex:0 0 calc(50% - var(--s-4));margin-left:auto}
@@ -1499,6 +1521,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 }
 .ctl-task,.ctl-past{border-top:1px solid var(--bd)}
 .ctl-task{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 0}
+#ctl_queue>.ctl-task:last-child{padding-bottom:0}
 .ctl-task-text{display:flex;flex-direction:column;gap:4px;flex:1;min-width:0;text-align:left}
 .ctl-task-text b{font-weight:500;color:var(--fg2);overflow-wrap:anywhere}
 /* What was asked: the two links of a card stand in one line, what they open comes under it. */
@@ -1550,8 +1573,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-report summary{min-height:28px;color:var(--acc-text);cursor:pointer}
 .ctl-report pre{max-height:320px;margin:4px 0 0;padding:12px;overflow:auto;white-space:pre-wrap;font:var(--t-12)/1.5 var(--mono);background:var(--side);border-radius:var(--r-xs)}
 .ctl-side{display:flex;flex-direction:column;min-width:0;min-height:0;border-left:1px solid var(--bd);padding:0 0 max(var(--s-12),var(--sab)) var(--s-16)}
-.ctl-talk{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;overflow:auto;padding-bottom:12px}
-.ctl-talk>:first-child{margin-top:auto}
+.ctl-talk{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;overflow:auto;padding-block:var(--s-12)}
 .ctl-msg{display:flex;flex-direction:column;gap:4px;max-width:92%}
 .ctl-msg p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .ctl-msg.owner{align-self:flex-end;align-items:flex-end}.ctl-msg.owner p{padding:8px 12px;border-radius:var(--r-md);background:var(--acc-soft);color:var(--fg2)}
@@ -1589,6 +1611,8 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-compose textarea:focus,.ctl-form textarea:focus,.ctl-form input:focus{outline:none;border-color:var(--acc)}
 .ctl-form{display:flex;flex-direction:column;gap:16px;width:100%;max-width:560px;flex:1;min-height:0;overflow:auto;padding:4px 2px 16px}
 .ctl-field{display:flex;flex-direction:column;gap:var(--label-gap);min-width:0;color:var(--fg2)}
+.ctl-field.miss :is(input,select,textarea){border-color:var(--bad)}
+.ctl-field.miss :is(input,textarea,select):focus{box-shadow:0 0 0 3px var(--bad-wash)}
 .ctl-hint{color:var(--fg)}.ctl-pick-note:empty{display:none}
 /* A box to tick in every row says that several can be chosen; what a row brings opens under the list, never inside it. */
 .ctl-pick{flex:none;height:clamp(160px,20vh,240px);overflow-y:auto;border:1px solid var(--bd);border-radius:var(--r-sm);padding:4px}.ctl-pick p{margin:8px}
@@ -1660,7 +1684,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-bounds .ctl-where{font-weight:600;color:var(--fg2)}
 .ctl-fields.ctl-hours{grid-template-columns:repeat(2,minmax(0,1fr))}
 /* ---- new: seats over the work, who holds the trees in the queue ---- */
-.ctl-seats{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--s-12)}
+.ctl-seats{margin-bottom:calc(-1*var(--s-8));display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0 var(--s-12)}
 .ctl-seats .ctl-heading{margin:0}
 .ctl-seats .ctl-link{font-size:var(--t-13);font-variant-numeric:tabular-nums}
 .ctl-holders{display:flex;flex-direction:column;gap:var(--s-4);margin:0;padding:0 0 0 var(--s-12);border-left:2px solid var(--bd-strong);list-style:none;font-size:var(--t-12);line-height:18px;color:var(--mut)}
@@ -1682,13 +1706,14 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 @media (hover:hover){.ctl-file button:not(:disabled):hover{color:var(--fg2);background:var(--sel)}.ctl-btn:not(.pri):hover{background:var(--sel)}.ctl-past-head:hover b,.ctl-run-head:hover b{color:var(--acc-text)}}
 @media (max-width:1000px),(pointer:coarse) and (max-height:500px){
   .ctl-body{display:flex;flex-direction:column}
-  .ctl-tabs{display:flex;flex:none;border-bottom:1px solid var(--bd)}
+  body.ctl-on .ctl-page:has(>#ctl_error[hidden]~#ctl_body:not([hidden])>.ctl-tabs){padding-top:0}
+  .ctl-tabs{display:flex;flex:none}
   .ctl-tabs button{flex:1;min-height:var(--tap);color:var(--mut);border-bottom:2px solid transparent}
   .ctl-tabs button[aria-pressed=true]{color:var(--fg2);font-weight:600;border-color:var(--acc)}
   .ctl-page[data-tab=work] .ctl-talk,.ctl-page[data-tab=talk] .ctl-work{display:none}
   .ctl-work,.ctl-side{flex:1}.ctl-work{padding-bottom:var(--s-16)}.ctl-side{border:0;padding-left:0}
   /* Under the work only the field is left of the conversation: the list runs up to its line. */
-  .ctl-page[data-tab=work] .ctl-side{flex:none;margin-top:calc(-1*var(--s-16))}
+  .ctl-page[data-tab=work] .ctl-side{flex:none;background:var(--bg)}
   /* An open question has its own field there, and one is enough: only the limits stay under it, or nothing. */
   .ctl-page[data-tab=work]:has(.ctl-question .ctl-compose) .ctl-reply:not(.held){display:none}
   .ctl-page[data-tab=work]:has(.ctl-question .ctl-compose) .ctl-reply:not(.held)+#ctl_limits{margin:0;padding-top:var(--s-12);border-top:1px solid var(--bd)}
@@ -1753,7 +1778,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-grade{display:flex;flex-direction:column;align-items:flex-end;gap:2px;flex:none;max-width:45%;text-align:right;overflow-wrap:anywhere}
 .ctl-grade .ctl-verdict{line-height:18px}
 .ctl-foot{margin:var(--s-8) 0 0;color:var(--mut);font-size:var(--t-12);line-height:1.5}
-.ctl-compare{margin-bottom:var(--s-20);border-top:1px solid var(--bd)}
+.ctl-compare{margin-bottom:var(--s-8);border-top:1px solid var(--bd)}
 .ctl-compare .ctl-task-text b{font-weight:600}
 .ctl-compare-body>p{margin:0 0 var(--s-12)}
 .ctl-compare-body>.ctl-foot{margin:var(--s-12) 0 0}
@@ -1790,13 +1815,13 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-page[data-tab=watch] #ctl_limits:not(:empty){margin:0;padding-top:var(--s-12);border-top:1px solid var(--bd)}
 
 /* The list */
-.ctl-watchers.empty-list{padding-top:var(--s-16);gap:var(--s-12)}
-.ctl-watchers.empty-list p{margin:0}
+.ctl-watchers.blank{padding-top:var(--s-12);line-height:1.5;gap:var(--s-12)}
+.ctl-watchers.blank p{margin:0}
 .ctl-watchers{display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto;padding-bottom:var(--s-12)}
 .ctl-watch-top{display:flex;align-items:center;justify-content:space-between;gap:var(--s-12);padding:var(--s-12) 0}
 .ctl-watch-top .ctl-btn,.ctl-watch-ok{display:inline-flex;align-items:center;gap:var(--label-gap)}
 .ctl-watch-top .ui-icon{width:var(--icon-sm);height:var(--icon-sm)}
-.ctl-watch{border-top:1px solid var(--bd);padding-bottom:var(--s-16)}
+.ctl-watch{border-top:1px solid var(--bd);padding-bottom:var(--s-12)}
 .ctl-watch-head{display:flex;align-items:flex-start;gap:var(--s-12);width:100%;min-height:var(--tap);padding:var(--s-12) 0 var(--s-4);text-align:left}
 .ctl-watch-head>.ui-icon{flex:none;width:var(--icon-md);height:24px;color:var(--mut)}
 .ctl-watch-name{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;overflow-wrap:anywhere}
@@ -1810,10 +1835,11 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-watch-bang{font-size:var(--t-14);font-weight:700;line-height:1}
 .ctl-watch-body{display:flex;flex-direction:column;gap:var(--s-8);margin-left:36px}
 .ctl-watch-body p{margin:0;overflow-wrap:anywhere}
+.ctl-watch-body>.ctl-watch-facts,.ctl-watch-body>.ctl-watch-facts~*{margin-top:var(--s-4)}
 .ctl-watch-goal{color:var(--fg2)}.ctl-watch-goal small{display:block;margin-bottom:2px;font-size:var(--t-12);color:var(--mut)}
 .ctl-watch-facts{display:flex;flex-direction:column;gap:2px}
 .ctl-where .ui-icon,.ctl-where .ag{flex:none;width:var(--icon-sm);height:18px;font-size:var(--t-14);line-height:18px;text-align:center}
-.ctl-watch-tasks{display:flex;flex-direction:column;gap:var(--s-4);margin:0;padding:0;list-style:none}
+.ctl-watch-tasks{display:flex;flex-direction:column;gap:var(--s-8);margin:0;padding:0;list-style:none}
 .ctl-watch-task{display:flex;align-items:center;gap:var(--s-8);width:100%;min-height:var(--tap);padding:var(--s-8) var(--s-12);border:1px solid var(--bd);border-radius:var(--r-sm);background:var(--side2);text-align:left}
 .ctl-watch-task>span{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0;overflow-wrap:anywhere;color:var(--fg2)}
 .ctl-watch-task small{font-size:var(--t-12);color:var(--mut)}.ctl-watch-task small.wait{font-weight:600;color:var(--warn)}
@@ -1831,7 +1857,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-task .ctl-btn.pri{align-self:auto}
 
 /* The form, in the place of the list */
-.ctl-watch-form{display:flex;flex-direction:column;gap:var(--s-16);flex:1;min-height:0;overflow:auto;padding:var(--s-12) 0 var(--s-16)}
+.ctl-watch-form{display:flex;flex-direction:column;gap:var(--s-12);flex:1;min-height:0;overflow:auto;padding:var(--s-12) 0 var(--s-16)}
 .ctl-watch-form h3{margin:0;font-size:var(--t-14);font-weight:600;color:var(--fg2)}
 .ctl-watch-form fieldset{display:flex;flex-direction:column;gap:var(--label-gap);min-width:0;margin:0;padding:0;border:0}
 .ctl-watch-form legend{padding:0;margin-bottom:var(--label-gap);color:var(--fg2)}
@@ -1849,7 +1875,8 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-periods [aria-checked=true]{background:var(--acc-soft);color:var(--acc-text);font-weight:600}
 .ctl-radio{flex:none;width:18px;height:18px;border:1.5px solid var(--ctl-bd);border-radius:50%}
 [aria-checked=true]>.ctl-radio{border:5px solid var(--acc);background:var(--on-acc)}
-.ctl-watch-seen{display:flex;align-items:flex-start;gap:var(--label-gap);font-size:var(--t-12);line-height:18px;color:var(--ok)}
+.ctl-required,.ctl-watch-seen{font-size:var(--t-12);line-height:18px}
+.ctl-watch-seen{display:flex;align-items:flex-start;gap:var(--label-gap);color:var(--ok)}
 .ctl-watch-seen:empty{display:none}
 .ctl-watch-seen.warn{color:var(--warn)}
 .ctl-watch-seen .ui-icon{flex:none;width:var(--icon-sm);height:var(--icon-sm);margin-top:2px}
@@ -1864,7 +1891,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
   .ctl-page[data-tab=watch] .ctl-work{display:none}
 }
 @media (max-width:760px),(pointer:coarse) and (max-height:500px){
-  .ctl-watch-name span,.ctl-watch-goal small,.ctl-watch-task small,.ctl-watch-gap,.ctl-watch-seen,.ctl-offer-wait{font-size:var(--t-13)}
+  .ctl-watch-name span,.ctl-watch-goal small,.ctl-watch-task small,.ctl-watch-gap,.ctl-required,.ctl-watch-seen,.ctl-offer-wait{font-size:var(--t-13)}
 
   .ctl-watch-form h3{font-size:var(--t-16)}
   .ctl-task.offer .ctl-offer-body{margin-bottom:var(--s-4)}
@@ -1902,7 +1929,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
   .ctl-blocked>.ctl-btn{align-self:stretch}
   /* The current stage in bold ran into the next name at 390. */
   .ctl-steps{margin:0 calc(-1*var(--s-4))}
-  .ctl-step.running,.ctl-step.asks,.ctl-step.limit{font-weight:500}
+  .ctl-step.running,.ctl-step.asks,.ctl-step.limit,.ctl-step.wait{font-weight:500}
 }
 /* The card above already ends the heading. */
 .ctl-blocked+.ctl-task{border-top:0}
@@ -1934,7 +1961,7 @@ dialog.lead #n_lead{display:flex;margin-bottom:12px}dialog.lead .two{grid-templa
 .ctl-sk-row .ctl-sk-btn:last-child{width:87px}.ctl-sk-row .ctl-sk-btn{width:128px}
 .ctl-sk-row .ctl-sk-btn+.ctl-sk-btn{margin-left:-8px}
 /* The conversation: from the bottom up, like the real one. */
-.ctl-sk.talk{gap:16px;margin-top:auto}
+.ctl-sk.talk{gap:var(--s-12)}
 .ctl-sk-say{align-self:flex-end;border-radius:var(--r-md)}
 .ctl-sk-answer{display:grid;gap:8px;width:86%}
 .ctl-sk-answer .sk-line:last-child{width:42%;height:10px;margin-top:2px}
@@ -7600,11 +7627,16 @@ function ctlSteps(task){
 }
 // Told by the owner to wait for the limits: it asks nothing, and a computer that says no limit has no such tasks.
 function ctlQuiet(task){return task.state==="asks"&&task.choice==="limit"&&Boolean(task.limit?.quiet)}
+function ctlActiveRun(task){
+  const run=task.runs.at(-1);
+  return task.state==="running"&&!task.wait&&!task.behind&&!task.pause&&run?.state==="running"&&run.stage===task.stage?run:null;
+}
 // A review can run out of returns and pass work on with comments. The current stage
 // tells us which phases are over, including when work goes back to an earlier one.
 function ctlPhases(task){
+  const status=ctlQuiet(task)?"limit":task.state==="asks"?"asks":ctlActiveRun(task)?"running":"wait";
   const steps=ctlSteps(task),ended=task.state==="done"||task.state==="cancelled",current=ended?"":task.stage;
-  if(task.prepare)return steps.map(({stage,state})=>({phase:stage,title:CTL_PREPARE[stage],state:stage===current?task.state==="asks"?"asks":"running":state==="ok"||task.state==="done"?"ok":"ahead",any:true}));
+  if(task.prepare)return steps.map(({stage,state})=>({phase:stage,title:CTL_PREPARE[stage],state:stage===current?status:state==="ok"||task.state==="done"?"ok":"ahead",any:true}));
   const phases=Object.entries(CTL_PHASES);
   const rollout=ctlRolloutSetup(task);
   const belongs=(phase,stages,stage)=>rollout&&["setup","trial"].includes(stage)?phase==="ship":stages.includes(stage);
@@ -7613,7 +7645,7 @@ function ctlPhases(task){
     const inside=steps.filter(step=>belongs(phase,stages,step.stage));
     let state=index<at?"ok":"ahead";
     if(task.state==="done")state=phase!=="ship"||task.shipped||!task.ships?"ok":"ahead";
-    else if(index===at&&!ended&&task.state!=="queued")state=ctlQuiet(task)?"limit":task.state==="asks"?"asks":"running";
+    else if(index===at&&!ended&&task.state!=="queued")state=status;
     return {phase,title,state,any:inside.length>0};
   }).filter(phase=>phase.any);
 }
@@ -7789,11 +7821,26 @@ function toggleCtlForm(){leaveVoice();ctl.form=ctl.form?"":"settings";if(ctl.for
 
 /* ---------- view ---------- */
 // A part is drawn again only when what it shows changed, and never under a field someone types in.
+const ctlEditedSigns=new WeakMap();
 function ctlDraw(id,shown,build){
   // Under an open picture the page stands still: closing it returns to the same place and button.
   if(!$("viewer").hidden)return;
   const box=$(id),sign=JSON.stringify(shown);
-  if(ctl.signs.get(id)===sign||box.contains(document.activeElement)&&document.activeElement.matches("textarea,input"))return;
+  if(ctl.signs.get(id)===sign)return;
+  if(box.contains(document.activeElement)&&document.activeElement.matches("textarea,input")){
+    // Update siblings without detaching the editor, even for a single frame.
+    if(id!=="ctl_now")return;
+    const editing=document.activeElement.closest(".ctl-card");
+    if(!editing||ctlEditedSigns.get(editing)===sign)return;
+    const cards=build(editing);
+    if(!cards.includes(editing))return;
+    for(const child of [...box.children])if(child!==editing)child.remove();
+    const at=cards.indexOf(editing);
+    editing.before(...cards.slice(0,at));editing.after(...cards.slice(at+1));
+    ctlEditedSigns.set(editing,sign);
+    ctl.signs.delete(id);
+    return;
+  }
   ctl.signs.set(id,sign);box.replaceChildren(...build());
 }
 function ctlSkeleton(part){
@@ -7851,8 +7898,8 @@ function renderController(){
   if(ctl.loading){ctl.loading=null;$("ctl_status").textContent="";$("ctl_watch").replaceChildren()}
   ctlWatch(data);
   const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open],repos=data.repos.map(repo=>[repo.id,repo.name,repo.note]);
-  ctlDraw("ctl_now",[parts.now,data.settings.paused,data.occupied,data.settings.together,repos,minute,opened,[...ctl.logs.keys()]],()=>{
-    const cards=parts.now.map(ctlCurrent);
+  ctlDraw("ctl_now",[parts.now,data.settings.paused,data.occupied,data.settings.together,repos,minute,opened,[...ctl.logs.keys()]],editing=>{
+    const cards=parts.now.map(task=>ctlCurrent(task,editing?.id==="watch-task-"+task.id?editing:null));
     if(cards.length&&data.settings.together){
       const occupied=data.occupied??parts.now.filter(t=>t.stage!=="place"&&t.stage!=="clone").length;
       cards.unshift(el("div","ctl-seats",ctlHeading(tr("В работе")),ctlButton(tr("Занято мест: {0} из {1}",[occupied,data.settings.together]),toggleCtlForm,"ctl-link")));
@@ -7917,15 +7964,16 @@ function ctlButton(text,run,cls="ctl-btn"){const b=el("button",cls,text);b.type=
 function ctlPipeline(task){
   const list=el("ol","ctl-steps");
   for(const {title,state} of ctlPhases(task)){
-    const item=el("li","ctl-step "+state,el("span","ctl-dot",...(state==="ok"?[svgIcon("check")]:state==="limit"?[svgIcon("hands")]:[])),el("span","ctl-step-name",tr(title)));
-    item.title=tr(title)+" · "+tr({ok:"готово",running:"идёт",asks:"ждёт вас",limit:"ждёт лимитов",ahead:"впереди"}[state]);
-    if(["running","asks","limit"].includes(state))item.setAttribute("aria-current","step");
+    const item=el("li","ctl-step "+state,el("span","ctl-dot",...(state==="ok"?[svgIcon("check")]:["limit","wait"].includes(state)?[svgIcon("hands")]:[])),el("span","ctl-step-name",tr(title)));
+    item.title=tr(title)+" · "+tr({ok:"готово",running:"идёт",wait:"ждёт",asks:"ждёт вас",limit:"ждёт лимитов",ahead:"впереди"}[state]);
+    if(state==="running")item.style.setProperty("--phase-delay",-(Date.now()%1200)+"ms");
+    if(["running","wait","asks","limit"].includes(state))item.setAttribute("aria-current","step");
     list.append(item);
   }
   return list;
 }
-function ctlCurrent(task){
-  const run=task.runs.at(-1),asks=task.state==="asks",rounds=ctlRounds(task);
+function ctlCurrent(task,editing){
+  const run=ctlActiveRun(task),asks=task.state==="asks",rounds=ctlRounds(task);
   const card=el("article","ctl-card"+(asks&&!ctlQuiet(task)?" asks":""),el("div","ctl-card-top",el("div","ctl-card-title",el("h3","",task.title),...ctlWhere(task),task.watcher?el("span","ctl-dim",task.watcher.name):""),ctlButton(tr(task.for_ship?"Отменить выкат":task.stage==="place"?"Не брать":"Отменить"),()=>ctlStop(task))));
   const locals=ctlLocals(task),mine=run?.agent==="local"&&locals.find(found=>found.run===run);
   if(asks)card.append(ctlQuestion(task));
@@ -7935,12 +7983,30 @@ function ctlCurrent(task){
     const doing=ctlDoing(run,el("b","",mine?tr("Локальная модель"):ctlName(run)),el("span","",!task.prepare&&["setup","trial"].includes(run.stage)?tr(run.stage==="setup"?"готовит копию {0}":"проверяет копию {0}",[task.copy||""]).trim():tr(CTL_DOING[run.stage])),el("span","ctl-dim",[tr("{0} мин",[Math.max(0,Math.round((now()-run.started)/60))]),rounds>1?tr("круг {0}",[rounds]):""].filter(Boolean).join(" · ")));
     card.append(locals.length?el("div","ctl-doing-local",doing,...(mine?[ctlLocalLine(mine,task,true)]:[]),...locals.filter(found=>found!==mine).map(found=>ctlLocalLine(found,task))):doing);
   }
+  else card.append(el("p","ctl-doing ctl-later",svgIcon("clock"),tr("начинаю")));
+  if(!asks&&!run&&locals.length)card.append(el("div","ctl-doing-local",...locals.map(found=>ctlLocalLine(found,task))));
   card.append(ctlPipeline(task));
   if(!asks&&run?.stage==="trial")card.append(el("p","ctl-dim",tr("Проверки проекта идут на чистой копии, это может занять несколько минут.")));
   if(!asks&&run?.tail)card.append(el("p","ctl-live",run.tail));
   if(task.shots.length&&!ctl.open.has("t"+task.id))card.append(ctlShots(task));
   card.append(ctlDetails(task));
-  card.id="watch-task-"+task.id;return card;
+  card.id="watch-task-"+task.id;
+  if(!editing)return card;
+  // Keep the focused composer attached while refreshing the status and actions around it.
+  const question=editing.querySelector(".ctl-question"),composer=question.querySelector(".ctl-compose");
+  const fresh=card.querySelector(".ctl-question");
+  for(const node of [...editing.children])if(node!==question)node.remove();
+  for(const node of [...question.children])if(node!==composer)node.remove();
+  if(fresh){
+    fresh.querySelector(".ctl-compose")?.remove();
+    question.prepend(...fresh.children);
+    fresh.remove();
+  }
+  editing.className=card.className;
+  question.before(card.firstElementChild);
+  question.after(...card.children);
+  composer.querySelector(".sendbtn").disabled=ctlLocked(composer.dataset.field);
+  return editing;
 }
 function ctlRetry(task){return ctlButton(tr("Попробовать ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"answer",text:tr("Попробовать ещё раз")},"Ответ не отправлен"),"ctl-btn pri")}
 // The field for an answer in words, with its send button in the same row.
@@ -8006,7 +8072,7 @@ function ctlDetails(task){
     const more=ctlButton(open?tr("Скрыть ход работы"):tr("Исполнители и ход работы: шагов {0}",[task.runs.length]),()=>ctlToggle(key),"ctl-link");
     more.setAttribute("aria-expanded",String(open));links.push(more);
   }
-  return links.length?el("div","",el("div","ctl-links",...links),...(ctl.open.has("a"+task.id)?ctlAskedList(task):[]),...(open?[ctlWho(task),ctlResult(task),ctlJudge(task),ctlRuns(task)]:[])):"";
+  return links.length?el("div","ctl-details",el("div","ctl-links",...links),...(ctl.open.has("a"+task.id)?ctlAskedList(task):[]),...(open?[ctlWho(task),ctlResult(task),ctlJudge(task),ctlRuns(task)]:[])):"";
 }
 function ctlResult(task){
   const built=task.runs.filter(run=>run.stage==="build"&&run.state==="ok").at(-1)?.report||{},box=el("div","ctl-result");
@@ -8471,7 +8537,7 @@ function ctlWatch(data){
   if(draft){watchForm(draft);return}
   const rank=w=>w.paused?2:w.outcome==="failed"?0:1;
   ctlDraw("ctl_watch",[all,data.proposals,data.settings.paused,[...ctl.open]],()=>{
-    if(!all.length)return [el("div","ctl-watchers empty-list",
+    if(!all.length)return [el("div","ctl-watchers blank",
       el("p","ctl-dim",tr("Наблюдатель проверяет изменения по расписанию и предлагает задачи в очередь.")),watchKinds(kind=>watchForm({kind})))];
     const add=ctlButton(tr("Добавить"),()=>watchForm({kind:"telegram"}));
     add.prepend(svgIcon("plus"));
@@ -8490,7 +8556,11 @@ function watchForm(initial){
   const close=()=>{try{sessionStorage.removeItem(key)}catch{}if(key===watchKey()){box.replaceChildren();ctl.signs.delete("ctl_watch");renderController()}};
   const form=el("div","ctl-watch-form",el("h3","",tr(d.id?"Изменить":"Новый наблюдатель")));
   const fieldset=(label,content)=>{const group=el("fieldset","",el("legend","",tr(label)),content);group.setAttribute("role","radiogroup");return group};
-  const label=(title,...nodes)=>el("label","ctl-field",el("span","",tr(title)),...nodes);
+  const label=(title,id,...nodes)=>{
+    const caption=el("label","",tr(title)),row=el("div","ctl-field",caption,...nodes);
+    caption.htmlFor=row.querySelector("input,select,textarea").id="watch-"+id;
+    return row;
+  };
   const name=el("input"),goal=el("textarea"),select=kind==="telegram"||kind==="talk",source=el(select?"select":"input"),seen=el("span","ctl-watch-seen");
   name.value=d.name;name.maxLength=200;goal.rows=3;goal.value=d.goal;goal.maxLength=2000;
   name.oninput=()=>{d.name=name.value;keep()};goal.oninput=()=>{d.goal=goal.value;keep()};
@@ -8499,11 +8569,32 @@ function watchForm(initial){
     d.source=value;keep();
   };
   form.append(fieldset("За чем следить",watchKinds(k=>{if(k!==kind)watchForm({...d,kind:k,period:null,source:{},name:""})},kind)),
-    label(({telegram:"Группа",talk:"Разговор",site:"Публичный сайт HTTPS"})[kind]||"Полный путь",select?el("span","ctl-select",source,svgIcon("chevron-down")):source,seen),
-    label("Название",name),label("Что делать с найденным",goal));
+    label(({telegram:"Группа",talk:"Разговор",site:"Публичный сайт HTTPS"})[kind]||"Полный путь","source",select?el("span","ctl-select",source,svgIcon("chevron-down")):source,seen),
+    label("Название","name",name),label("Что делать с найденным","goal",goal));
+  function error(input,message){
+    const row=input.closest(".ctl-field");
+    row.classList.toggle("miss",!!message);
+    row.querySelector(".ctl-required")?.remove();
+    if(message){
+      const note=el("span","ctl-required bad",tr(message));
+      note.id=input===source?"watch-source-error":"watch-goal-error";
+      input.setAttribute("aria-invalid","true");
+      input.setAttribute("aria-describedby",note.id);
+      row.append(note);
+    }else{
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
+    }
+  }
+  for(const input of [source,goal])input.addEventListener(select&&input===source?"change":"input",()=>{
+    if(input.value.trim())error(input);
+  });
   const save=ctlButton(tr("Сохранить и проверить"),async()=>{
     if(key!==watchKey())return;
-    if(!goal.value.trim()||!d.source[field]){(d.source[field]?goal:source).focus();return}
+    const missing=!source.value.trim()||!d.source[field],empty=!goal.value.trim();
+    error(source,missing&&(kind==="talk"?"Выберите разговор":"Укажите источник"));
+    error(goal,empty&&"Напишите, что делать с найденным");
+    if(missing||empty){(missing?source:goal).focus();return}
     save.disabled=true;
     if(await ctlSend("controller_watch",{...d,project:ctl.id,do:"save"},"Не сохранено"))close();
     save.disabled=false;
@@ -8511,7 +8602,7 @@ function watchForm(initial){
   watchOptions(form,fieldset,d,keep);
   form.append(el("span","ctl-dim",tr("Первая проверка запомнит текущее состояние без создания задач.")));
   box.replaceChildren(form,el("div","ctl-watch-save",save,ctlButton(tr("Отмена"),close)));keep();
-  watchSource({select,kind,save,form,key,source,d,field,change,seen});
+  watchSource({select,kind,form,key,source,d,field,change,seen});
 }
 function watchOptions(form,fieldset,d,keep){
   function choices(title,cls,prop,items,make){
@@ -8529,7 +8620,7 @@ function watchOptions(form,fieldset,d,keep){
     el("b","",agent==="local"?ctl.data.local?.model?.name||tr("Локальная модель"):agent==="claude"?"Claude":"Codex"),
     el("span","",agent==="local"?tr("Бесплатно"):tr("Расходует лимиты · до 48 проверок в сутки"))));
 }
-function watchSource({select,kind,save,form,key,source,d,field,change,seen}){
+function watchSource({select,kind,form,key,source,d,field,change,seen}){
   function hint(state="",message=""){
     seen.className="ctl-watch-seen "+state;
     seen.replaceChildren();
@@ -8540,7 +8631,6 @@ function watchSource({select,kind,save,form,key,source,d,field,change,seen}){
   if(select){
     const telegram=kind==="telegram";
     const previous=d.id&&d.source[field]?d.source:null;
-    save.disabled=!previous;
     source.append(new Option("—",""));
     if(previous)source.append(new Option(previous.title||previous[field],previous[field],true,true));
     const load=telegram?gatewayApi("/api/watch_groups",{}):ctlApi("/api/sessions");
@@ -8559,7 +8649,6 @@ function watchSource({select,kind,save,form,key,source,d,field,change,seen}){
       source.onchange=()=>{
         const i=source.selectedIndex-1,r=options[i];
         change(r||{});
-        save.disabled=!r;
         if(previous&&r===previous)failed();
         else if(!telegram)hint();
         else if(rows[i]?.reads_all)hint("ok","Бот видит все сообщения этой группы");
@@ -8884,7 +8973,10 @@ function ctlHoldSay(){
   const reply=$("ctl_reply"),stays=$("controller").dataset.tab===ctl.tab&&Boolean(reply.offsetParent);
   reply.classList.toggle("held",stays&&reply.contains(document.activeElement));
 }
-function ctlLocked(field){const draft=ctlDraft(field);return draft.sending||draft.loading}
+function ctlLocked(field){
+  const draft=ctlDraft(field),{task,key}=ctlPlace(field);
+  return draft.sending||draft.loading||Boolean(task&&key===ctl.key&&ctl.data?.tasks.find(t=>t.id===task)?.state!=="asks");
+}
 // In place: neither the text being typed nor a button under the finger is replaced by an upload's progress.
 function ctlRenderField(field,root=ctlNode(field)){
   if(!root)return;

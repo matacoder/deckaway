@@ -146,7 +146,7 @@ test('the owner sees five phases, and work sent back is building again',()=>{
 test('a task planned again after an addition has its later phases ahead, and a step cut off leaves none unfinished',()=>{
   const phases=task=>Object.fromEntries(ctlPhases({size:'M',ui:true,...task}).map(phase=>[phase.phase,phase.state]));
   const runs=[run('journey','ok'),run('architecture','ok'),run('arch_review','stopped'),run('mockup','ok'),run('build','stopped'),run('architecture','ok')];
-  expect(phases({state:'running',stage:'architecture',runs})).toMatchObject({plan:'running',design:'ahead',build:'ahead'});
+  expect(phases({state:'running',stage:'architecture',runs})).toMatchObject({plan:'wait',design:'ahead',build:'ahead'});
   expect(phases({state:'asks',stage:'architecture',runs})).toMatchObject({plan:'asks',design:'ahead',build:'ahead'});
   // The new plan is a small one: the review that was cut off is not made again.
   expect(phases({state:'running',stage:'build',size:'S',runs:[...runs,run('mockup','ok'),run('build','running')]})).toMatchObject({plan:'ok',design:'ok',build:'running'});
@@ -235,21 +235,21 @@ describe('phase completion follows the current stage',()=>{
   const reviews=['design_review','journey_review'].flatMap(stage=>[1,2,3].map(round=>run(stage,'changes',round)));
   const phases=task=>Object.fromEntries(ctlPhases({size:'M',ui:true,ships:true,state:'running',runs:plan,...task}).map(p=>[p.phase,p.state]));
   test('the second review can leave comments and let the task proceed',()=>{
-    expect(phases({stage:'arch_review'}).plan).toBe('running');
-    expect(phases({stage:'mockup'})).toMatchObject({plan:'ok',design:'running'});
+    expect(phases({stage:'arch_review'}).plan).toBe('wait');
+    expect(phases({stage:'mockup'})).toMatchObject({plan:'ok',design:'wait'});
     for(const task of [{stage:'build'},{stage:'build',behind:7},{stage:'checks'}])
-      expect(phases(task)).toMatchObject({plan:'ok',build:'running'});
+      expect(phases(task)).toMatchObject({plan:'ok',build:'wait'});
     expect(states({state:'done',stage:'commit',runs:plan}).arch_review).toBe('changes');
   });
   test('exhausted reviews are complete through commit and release',()=>{
     const runs=[...plan,...reviews];
     for(const stage of ['commit','ship'])
-      expect(phases({stage,runs})).toMatchObject({review:'ok',ship:'running'});
+      expect(phases({stage,runs})).toMatchObject({review:'ok',ship:'wait'});
     expect(phases({state:'done',stage:'ship',shipped:true,runs})).toEqual({plan:'ok',design:'ok',build:'ok',review:'ok',ship:'ok'});
   });
   test('replanning hides past progress even in the queue or waiting for limits',()=>{
     const task={stage:'architecture',runs:[...plan,run('mockup','ok'),run('build','ok'),...reviews]};
-    for(const [extra,status] of [[{},'running'],[{state:'queued'},'ahead'],[{state:'asks'},'asks'],[{state:'asks',choice:'limit',limit:{quiet:true}},'limit']])
+    for(const [extra,status] of [[{},'wait'],[{state:'queued'},'ahead'],[{state:'asks'},'asks'],[{state:'asks',choice:'limit',limit:{quiet:true}},'limit']])
       expect(phases({...task,...extra})).toEqual({plan:status,design:'ahead',build:'ahead',review:'ahead',ship:'ahead'});
   });
   test('cancellation keeps only earlier phases complete',()=>{
@@ -281,4 +281,21 @@ test('completed rollout keeps its worktree checks after commit',()=>{
   const runs=['journey','commit','setup','trial','ship'].map(stage=>run(stage,'ok'));
   const steps=ctlSteps({runs,stage:'ship',state:'done',ships:true,shipped:true}).map(step=>step.stage);
   expect(steps.slice(-4)).toEqual(['commit','setup','trial','ship']);
+});
+
+test.each(['build','clone','setup','trial'])('%s only moves during a matching live attempt',stage=>{
+  const task={stage,prepare:stage!=='build',state:'running',size:'M',runs:[]};
+  const status=extra=>ctlPhases({...task,...extra}).find(p=>p.phase===stage).state;
+  expect(status({})).toBe('wait');
+  task.runs.push(run('journey','running'));
+  expect(status({})).toBe('wait');
+  task.runs.push(run(stage,'running'));
+  expect(status({})).toBe('running');
+  for(const extra of [{pause:true},{behind:{title:'A'}},{wait:{reason:'places'}}])expect(status(extra)).toBe('wait');
+  task.runs.at(-1).state='ok';
+  expect(status({})).toBe('wait');
+  expect(status({state:'asks'})).toBe('asks');
+  task.runs.push(run(stage,'running',2));
+  expect(status({})).toBe('running');
+  expect(status({state:'done'})).toBe('ok');
 });

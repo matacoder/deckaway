@@ -4,6 +4,9 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 
 ## Unreleased
 
+## 3.16.2
+
+- Project conversations start below the tabs. Compact task and watcher cards show live stage activity, distinguish waits and explain missing watcher fields.
 - Projects show task and conversation placeholders immediately, explain slow responses and retry failed loads without losing drafts.
 
 ## 3.16.1

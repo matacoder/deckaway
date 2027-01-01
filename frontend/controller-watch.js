@@ -79,7 +79,7 @@ function ctlWatch(data){
   if(draft){watchForm(draft);return}
   const rank=w=>w.paused?2:w.outcome==="failed"?0:1;
   ctlDraw("ctl_watch",[all,data.proposals,data.settings.paused,[...ctl.open]],()=>{
-    if(!all.length)return [el("div","ctl-watchers empty-list",
+    if(!all.length)return [el("div","ctl-watchers blank",
       el("p","ctl-dim",tr("Наблюдатель проверяет изменения по расписанию и предлагает задачи в очередь.")),watchKinds(kind=>watchForm({kind})))];
     const add=ctlButton(tr("Добавить"),()=>watchForm({kind:"telegram"}));
     add.prepend(svgIcon("plus"));
@@ -98,7 +98,11 @@ function watchForm(initial){
   const close=()=>{try{sessionStorage.removeItem(key)}catch{}if(key===watchKey()){box.replaceChildren();ctl.signs.delete("ctl_watch");renderController()}};
   const form=el("div","ctl-watch-form",el("h3","",tr(d.id?"Изменить":"Новый наблюдатель")));
   const fieldset=(label,content)=>{const group=el("fieldset","",el("legend","",tr(label)),content);group.setAttribute("role","radiogroup");return group};
-  const label=(title,...nodes)=>el("label","ctl-field",el("span","",tr(title)),...nodes);
+  const label=(title,id,...nodes)=>{
+    const caption=el("label","",tr(title)),row=el("div","ctl-field",caption,...nodes);
+    caption.htmlFor=row.querySelector("input,select,textarea").id="watch-"+id;
+    return row;
+  };
   const name=el("input"),goal=el("textarea"),select=kind==="telegram"||kind==="talk",source=el(select?"select":"input"),seen=el("span","ctl-watch-seen");
   name.value=d.name;name.maxLength=200;goal.rows=3;goal.value=d.goal;goal.maxLength=2000;
   name.oninput=()=>{d.name=name.value;keep()};goal.oninput=()=>{d.goal=goal.value;keep()};
@@ -107,11 +111,32 @@ function watchForm(initial){
     d.source=value;keep();
   };
   form.append(fieldset("За чем следить",watchKinds(k=>{if(k!==kind)watchForm({...d,kind:k,period:null,source:{},name:""})},kind)),
-    label(({telegram:"Группа",talk:"Разговор",site:"Публичный сайт HTTPS"})[kind]||"Полный путь",select?el("span","ctl-select",source,svgIcon("chevron-down")):source,seen),
-    label("Название",name),label("Что делать с найденным",goal));
+    label(({telegram:"Группа",talk:"Разговор",site:"Публичный сайт HTTPS"})[kind]||"Полный путь","source",select?el("span","ctl-select",source,svgIcon("chevron-down")):source,seen),
+    label("Название","name",name),label("Что делать с найденным","goal",goal));
+  function error(input,message){
+    const row=input.closest(".ctl-field");
+    row.classList.toggle("miss",!!message);
+    row.querySelector(".ctl-required")?.remove();
+    if(message){
+      const note=el("span","ctl-required bad",tr(message));
+      note.id=input===source?"watch-source-error":"watch-goal-error";
+      input.setAttribute("aria-invalid","true");
+      input.setAttribute("aria-describedby",note.id);
+      row.append(note);
+    }else{
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
+    }
+  }
+  for(const input of [source,goal])input.addEventListener(select&&input===source?"change":"input",()=>{
+    if(input.value.trim())error(input);
+  });
   const save=ctlButton(tr("Сохранить и проверить"),async()=>{
     if(key!==watchKey())return;
-    if(!goal.value.trim()||!d.source[field]){(d.source[field]?goal:source).focus();return}
+    const missing=!source.value.trim()||!d.source[field],empty=!goal.value.trim();
+    error(source,missing&&(kind==="talk"?"Выберите разговор":"Укажите источник"));
+    error(goal,empty&&"Напишите, что делать с найденным");
+    if(missing||empty){(missing?source:goal).focus();return}
     save.disabled=true;
     if(await ctlSend("controller_watch",{...d,project:ctl.id,do:"save"},"Не сохранено"))close();
     save.disabled=false;
@@ -119,7 +144,7 @@ function watchForm(initial){
   watchOptions(form,fieldset,d,keep);
   form.append(el("span","ctl-dim",tr("Первая проверка запомнит текущее состояние без создания задач.")));
   box.replaceChildren(form,el("div","ctl-watch-save",save,ctlButton(tr("Отмена"),close)));keep();
-  watchSource({select,kind,save,form,key,source,d,field,change,seen});
+  watchSource({select,kind,form,key,source,d,field,change,seen});
 }
 function watchOptions(form,fieldset,d,keep){
   function choices(title,cls,prop,items,make){
@@ -137,7 +162,7 @@ function watchOptions(form,fieldset,d,keep){
     el("b","",agent==="local"?ctl.data.local?.model?.name||tr("Локальная модель"):agent==="claude"?"Claude":"Codex"),
     el("span","",agent==="local"?tr("Бесплатно"):tr("Расходует лимиты · до 48 проверок в сутки"))));
 }
-function watchSource({select,kind,save,form,key,source,d,field,change,seen}){
+function watchSource({select,kind,form,key,source,d,field,change,seen}){
   function hint(state="",message=""){
     seen.className="ctl-watch-seen "+state;
     seen.replaceChildren();
@@ -148,7 +173,6 @@ function watchSource({select,kind,save,form,key,source,d,field,change,seen}){
   if(select){
     const telegram=kind==="telegram";
     const previous=d.id&&d.source[field]?d.source:null;
-    save.disabled=!previous;
     source.append(new Option("—",""));
     if(previous)source.append(new Option(previous.title||previous[field],previous[field],true,true));
     const load=telegram?gatewayApi("/api/watch_groups",{}):ctlApi("/api/sessions");
@@ -167,7 +191,6 @@ function watchSource({select,kind,save,form,key,source,d,field,change,seen}){
       source.onchange=()=>{
         const i=source.selectedIndex-1,r=options[i];
         change(r||{});
-        save.disabled=!r;
         if(previous&&r===previous)failed();
         else if(!telegram)hint();
         else if(rows[i]?.reads_all)hint("ok","Бот видит все сообщения этой группы");

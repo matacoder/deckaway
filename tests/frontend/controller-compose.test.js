@@ -145,3 +145,56 @@ test('another tab goes on recording for the field under both, and stops an answe
     expect(spoken()).toBeUndefined();expect(tracks[1].stop).toHaveBeenCalledTimes(1);
   }finally{window.eval('stopVoice()');window.close()}
 });
+
+test('polling updates a neighbouring stage without replacing the answer or its attachment',async()=>{
+  const w=await project(),q=s=>w.document.querySelector(s);
+  try{
+    const input=q('.ctl-question textarea');
+    input.focus();input.value='Use bank A';input.dispatchEvent(new w.Event('input'));input.setSelectionRange(4,8);
+    input.dispatchEvent(carry(w,'paste','clipboardData'));await settle();
+    const file=q('.ctl-question .ctl-file');
+    expect(file).toBeTruthy();
+    const task={id:5,title:'Other',stage:'build',state:'running',runs:[],shots:[],round:1};
+    payload.tasks.push(task);
+    for(const state of ['ok','running','ok']){
+      task.runs=[{id:7,stage:'build',round:1,state,agent:'codex',started:1,report:{},tail:'live'}];
+      await w.loadController();await settle();
+      const card=q('#watch-task-5');
+      expect(card.querySelector('.ctl-step.running')!==null).toBe(state==='running');
+      expect(card.querySelector('.ctl-doing b')!==null).toBe(state==='running');
+      expect(card.querySelector('.ctl-live')!==null).toBe(state==='running');
+      await w.loadController();await settle();
+      expect(q('#watch-task-5')).toBe(card);
+      expect(w.document.activeElement).toBe(input);
+      expect([input.value,input.selectionStart,input.selectionEnd]).toEqual(['Use bank A',4,8]);
+      expect(q('.ctl-question .ctl-file')).toBe(file);
+    }
+    Object.assign(task.runs[0],{agent:'local',local:{name:'Qwen',end:'done',mark:{by:'program',reason:'review'}}});
+    task.stage='code_review';
+    await w.loadController();await settle();
+    expect(q('#watch-task-5 .ctl-local').textContent).toContain('Qwen');
+    expect(q('#watch-task-5 .ctl-local').textContent).toContain('Плохой результат');
+  }finally{payload.tasks=payload.tasks.filter(t=>t.id!==5);w.close()}
+});
+
+test('the focused card follows its own stage and retains the unsent answer',async()=>{
+  const w=await project(),q=s=>w.document.querySelector('#watch-task-4 '+s),original=payload.tasks[0];
+  try{
+    const input=q('textarea');
+    input.focus();input.value='Use bank A';input.dispatchEvent(new w.Event('input'));input.setSelectionRange(4,8);
+    input.dispatchEvent(carry(w,'paste','clipboardData'));await settle();
+    const file=q('.ctl-file');
+    expect(file).toBeTruthy();
+    for(const state of ['running','ok','asks']){
+      payload.tasks[0]=state==='asks'?original:{...original,state:'running',stage:'code_review',
+        runs:[{id:8,stage:'code_review',round:1,state,agent:'codex',started:1,report:{}}]};
+      await w.loadController();await settle();
+      expect(Boolean(q('.ctl-step.running'))).toBe(state==='running');
+      expect(Boolean(q('.ctl-doing b'))).toBe(state==='running');
+      expect(q('.sendbtn').disabled).toBe(state!=='asks');
+      expect(w.document.activeElement).toBe(input);
+      expect([input.value,input.selectionStart,input.selectionEnd]).toEqual(['Use bank A',4,8]);
+      expect(q('.ctl-file')).toBe(file);
+    }
+  }finally{payload.tasks[0]=original;w.close()}
+});

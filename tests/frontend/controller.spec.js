@@ -311,13 +311,17 @@ for (const extra of [{ stage: 'show' }, { stage: 'build', choice: 'local' }]) te
   await expect(page.locator('#ctl_say')).toBeVisible();
 });
 
-test('a question that comes while the owner writes to the conversation waits for its field', async ({ app, page }) => {
+for (const width of [320, 390, 900]) test(`an answer and the pending conversation keep separate files (${width})`, async ({ app, page }) => {
   const one = project();
   app.controllers = [one];
-  await app.open({ width: 390, height: 844 });
+  await app.open({ width, height: 844 });
   await page.evaluate(() => openController('1'));
   await expect(page.locator('.ctl-card')).toBeVisible();
   await page.locator('#ctl_say').fill('Поправь');
+  await attach(page, page.locator('#ctl_reply .ctl-compose'), [file('draft.txt')]);
+  await expect(page.locator('#ctl_reply .ctl-file')).toContainText('draft.txt');
+  await expect(page.locator('#ctl_reply progress')).toHaveCount(0);
+  await page.locator('#ctl_say').focus();
   Object.assign(one.tasks[1], { state: 'asks', stage: 'architecture', question: 'Какой банк?' });
   await page.evaluate(() => loadController());
   await expect(page.locator('.ctl-question textarea')).toBeVisible();
@@ -326,6 +330,25 @@ test('a question that comes while the owner writes to the conversation waits for
   await expect(page.locator('#ctl_say')).toBeHidden();
   await page.locator('#ctl_tabs [data-tab=talk]').click();
   await expect(page.locator('#ctl_say')).toHaveValue('Поправь');
+  await expect(page.locator('#ctl_reply .ctl-file')).toContainText('draft.txt');
+  await page.locator('#ctl_tabs [data-tab=work]').click();
+  const answer = page.locator('.ctl-question');
+  await page.evaluate(() => {
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(event, 'clipboardData', { value: { types: ['Files'], files: [new File(['x'], 'answer.txt')], getData: () => '' } });
+    document.body.dispatchEvent(event);
+  });
+  await expect(answer.locator('.ctl-file')).toContainText('answer.txt');
+  await expect(answer.locator('progress')).toHaveCount(0);
+  await page.route('**/api/controller_act', async route => {
+    Object.assign(one.tasks[1], { state: 'running', question: '' });
+    await route.fallback();
+  });
+  await answer.locator('.sendbtn').click();
+  await expect(page.locator('#ctl_say')).toBeVisible();
+  await expect(page.locator('#ctl_say')).toHaveValue('Поправь');
+  await expect(page.locator('#ctl_reply .ctl-file')).toContainText('draft.txt');
+  expect(app.controllerActions.at(-1)[1].attachments.map(a => a.name)).toEqual(['answer.txt']);
 });
 
 test('a file pasted under the work goes to the answer in sight, and goes alone', async ({ app, page }) => {
@@ -361,10 +384,10 @@ test('on a wide screen the one field stays under the conversation, and sending c
   await expect(page.locator('#controller')).toHaveAttribute('data-tab', 'work');
 });
 
-test('the conversation opens at its last message, and stays where the owner scrolled it', async ({ app, page }) => {
+for (const width of [390, 1280]) test(`conversation follows new messages only at the end (${width})`, async ({ app, page }) => {
   app.controllers = [project()];
   app.controllers[0].messages = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, who: i % 2 ? 'controller' : 'owner', text: 'Сообщение ' + (i + 1), task: null, at: at - 900 + i }));
-  await app.open({ width: 390, height: 844 });
+  await app.open({ width, height: 844 });
   await page.evaluate(() => openController('1'));
   const tab = name => page.locator(`#ctl_tabs [data-tab=${name}]`).click();
   const talk = page.locator('#ctl_talk'), left = () => talk.evaluate(box => box.scrollHeight - box.scrollTop - box.clientHeight);
@@ -372,10 +395,19 @@ test('the conversation opens at its last message, and stays where the owner scro
   await tab('talk');
   expect(await left()).toBeLessThanOrEqual(1);
   expect(Math.round(await talk.evaluate(box => box.getBoundingClientRect().bottom - box.lastElementChild.getBoundingClientRect().bottom))).toBe(12);
-  await talk.evaluate(box => { box.scrollTop = 0; });
+  const append = async id => {
+    app.controllers[0].messages.push({ id, who: 'owner', text: 'Новое ' + id, at });
+    await page.evaluate(() => loadController());
+    await expect(talk).toContainText('Новое ' + id);
+  };
+  await append(41);
+  expect(await left()).toBeLessThanOrEqual(1);
+  await talk.evaluate(box => { box.scrollTop = 80; });
+  await append(42);
+  expect(await talk.evaluate(box => box.scrollTop)).toBe(80);
   await page.evaluate(() => { ctl.signs.clear(); renderController(); });
   expect(await left()).toBeGreaterThan(100);
-  await tab('work');
+  await tab(width === 390 ? 'work' : 'watch');
   await tab('talk');
   expect(await left()).toBeLessThanOrEqual(1);
 });
@@ -837,7 +869,7 @@ for (const width of [390, 1280]) {
     expect(place.y + place.height).toBeLessThanOrEqual(height - 12);
     // The page's own content follows the header at once.
     const bar = await page.locator('main > .bar').boundingBox(), first = await page.locator(phone ? '#ctl_tabs' : '.ctl-work').boundingBox();
-    expect(first.y - bar.y - bar.height).toBe(12);
+    expect(first.y - bar.y - bar.height).toBe(phone ? 0 : 12);
 
     expect(await page.locator('.ctl-work').evaluate(box => { box.scrollTop = 300;return box.scrollTop; })).toBe(300);
     await stands();
@@ -847,11 +879,14 @@ for (const width of [390, 1280]) {
 
     await gear.click();
     await expect(page.locator('#ctl_form')).toBeVisible();
+    expect((await page.locator('#ctl_form').boundingBox()).y - bar.y - bar.height).toBe(12);
     await expect(gear).toHaveAttribute('aria-pressed', 'true');
     await gear.click();
     await expect(page.locator('#ctl_form')).toBeHidden();
     await expect(gear).toHaveAttribute('aria-pressed', 'false');
     await stands();
+    await page.locator('#ctl_error').evaluate(node => { node.hidden = false; node.textContent = 'Ошибка'; });
+    expect((await page.locator('#ctl_error').boundingBox()).y - bar.y - bar.height).toBe(12);
     await page.evaluate(() => setBoard(true));
     await expect(gear).toBeHidden();
   });
@@ -1258,7 +1293,7 @@ for (const width of [390, 1280]) test('reviewed work by model at ' + width, asyn
   await expect(table.locator('.ctl-maker').first()).toContainText('Проверки');
   await expect(table.locator('.ctl-maker').first()).not.toContainText('принято');
   await expect(table).toContainText('облачная, модель не указана');
-  await expect(work.locator('.ctl-compare')).toHaveCSS('margin-bottom', '20px');
+  await expect(work.locator('.ctl-compare')).toHaveCSS('margin-bottom', '8px');
   await expect(table).toHaveCSS('margin-left', width === 390 ? '0px' : '36px');
   if (width === 390) {
     const grade = work.locator('.ctl-run-head.local > .ctl-grade');
@@ -1325,4 +1360,79 @@ for (const action of ['click', 'Enter']) test(`a remote session replaces the pro
   await page.reload();
   await expect(page.locator('#title b')).toHaveText('booking');
   await expect(page.locator('#controller')).toBeHidden();
+});
+
+for (const width of [390, 900, 1280]) test(`stage motion and short conversation spacing (${width})`, async ({ app, page }) => {
+  const one = project();
+  one.messages.length = 2;
+  one.watchers = [];
+  app.controllers = [one];
+  await app.open({ width, height: 844 });
+  await page.evaluate(() => openController('1'));
+  const dot = page.locator('.ctl-step.running .ctl-dot');
+  await expect(dot).toBeVisible();
+  const motion = () => dot.evaluate(node => ['::before', '::after'].map(p => getComputedStyle(node, p).animationName));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  expect(await motion()).toEqual(['spin', 'pulse']);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await motion()).toEqual(['none', 'none']);
+  const positions = () => page.locator('#watch-task-2 .ctl-step .ctl-dot').evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().x));
+  if (width === 390) {
+    const labels = page.locator('#watch-task-2 .ctl-step-name');
+    await expect(labels).toHaveCount(5);
+    expect(await labels.evaluateAll(nodes => nodes.filter(n =>
+      n.offsetHeight > Math.ceil(parseFloat(getComputedStyle(n).lineHeight))).map(n => n.textContent))).toEqual([]);
+  }
+  const active = await positions();
+  one.tasks[1].pause = 1;
+  await page.evaluate(() => loadController());
+  await expect(page.locator('.ctl-step.wait')).toBeVisible();
+  await expect(page.locator('.ctl-card .ctl-doing b')).toHaveCount(0);
+  expect(await positions()).toEqual(active);
+  for (const [tab, selector] of [['talk', '#ctl_talk'], ['watch', '.ctl-watchers.blank']]) {
+    await page.locator('#ctl_tabs [data-tab=' + tab + ']').click();
+    const first = page.locator(selector + ' > :first-child');
+    await expect(first).toBeVisible();
+    expect(await first.evaluate(el => el.getBoundingClientRect().top - document.querySelector('#ctl_tabs').getBoundingClientRect().bottom)).toBe(12);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  }
+});
+
+for (const width of [390, 1280]) test('watcher validation uses hint typography at ' + width, async ({ app, page }) => {
+  app.controllers = [{ ...project(), watchers: [] }];
+  await app.open({ width, height: 844 });
+  await page.evaluate(() => openController('1'));
+  await page.locator('#ctl_tabs [data-tab=watch]').click();
+  await page.locator('.ctl-kind', { hasText: 'Разговор' }).click();
+  await page.locator('.ctl-watch-save .pri').click();
+  const hints = page.locator('.ctl-required');
+  await expect(hints).toHaveCount(2);
+  for (const hint of await hints.all()) {
+    await expect(hint).toHaveCSS('font-size', width === 390 ? '13px' : '12px');
+    await expect(hint).toHaveCSS('line-height', '18px');
+  }
+});
+
+test('both project composers fit the simulated keyboard viewport', async ({ app, page }) => {
+  app.controllers = [asking()];
+  await app.open({ width: 390, height: 844 });
+  await page.evaluate(() => openController('1'));
+  for (const selector of ['.ctl-question', '#ctl_reply']) {
+    if (selector === '#ctl_reply') await page.locator('#ctl_tabs [data-tab=talk]').click();
+    const box = page.locator(selector), input = box.locator('textarea'), send = box.locator('.sendbtn');
+    await input.fill('Текст');
+    await page.evaluate(() => {
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: { height: 430, offsetTop: 0, scale: 1 } });
+      fitViewport();
+    });
+    for (const element of [input, send]) {
+      await expect.poll(() => element.evaluate(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.top >= 0 && rect.bottom <= 430 && node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      })).toBe(true);
+      await element.click({ trial: true });
+    }
+    await page.evaluate(() => { window.visualViewport.height = 844;fitViewport(); });
+    await expect(page.locator('#ctl_limits')).toBeVisible();
+  }
 });

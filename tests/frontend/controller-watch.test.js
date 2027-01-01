@@ -95,3 +95,49 @@ test('empty list and group source hints distinguish access from warnings',async(
     expect(q('.ctl-watch-seen.ok svg')).toBeTruthy();
   }finally{w.close()}
 });
+test('a blank watcher explains both fields and focuses the first remaining error',async()=>{
+  const w=await open({watchers:[]}),q=s=>w.document.querySelector(s);
+  try{
+    w.ctlSend=jest.fn();
+    expect(q('.ctl-watchers.blank')).toBeTruthy();
+    w.document.querySelectorAll('.ctl-kind')[2].click();await settle();
+    const save=q('.ctl-watch-save .pri'),source=q('.ctl-watch-form select'),goal=q('.ctl-watch-form textarea');
+    save.click();
+    expect(w.document.activeElement).toBe(source);
+    expect(q('.ctl-required').textContent).toBe('Выберите разговор');
+    for(const input of [source,goal]){
+      const note=w.document.getElementById(input.getAttribute('aria-describedby'));
+      expect(note.textContent).toBeTruthy();
+      expect(input.labels[0].contains(note)).toBe(false);
+    }
+    expect(goal.getAttribute('aria-invalid')).toBe('true');
+    goal.value='Check';goal.dispatchEvent(new w.Event('input'));
+    expect(goal.hasAttribute('aria-invalid')).toBe(false);
+    save.click();
+    expect(w.ctlSend).not.toHaveBeenCalled();
+    expect(goal.value).toBe('Check');
+  }finally{w.close()}
+});
+
+test('selecting the source clears its warning and only one save can be in flight',async()=>{
+  const w=await open({watchers:[]}),q=s=>w.document.querySelector(s);
+  try{
+    w.ctlApi=async()=>({sessions:[{name:'agent',created:12,title:'Club'}]});
+    w.document.querySelectorAll('.ctl-kind')[2].click();await settle();
+    const save=q('.ctl-watch-save .pri'),source=q('.ctl-watch-form select'),goal=q('.ctl-watch-form textarea');
+    save.click();
+    source.selectedIndex=1;source.dispatchEvent(new w.Event('change'));
+    expect(source.hasAttribute('aria-invalid')).toBe(false);
+    save.click();
+    expect(w.document.activeElement).toBe(goal);
+    goal.value='Check';goal.dispatchEvent(new w.Event('input'));
+    let finish;
+    w.ctlSend=jest.fn(()=>new Promise(resolve=>{finish=resolve}));
+    save.click();save.click();
+    expect(w.ctlSend).toHaveBeenCalledTimes(1);
+    expect(w.ctlSend.mock.calls[0][1]).toMatchObject({source:{session:'agent'},goal:'Check'});
+    finish(false);await settle();
+    expect(save.disabled).toBe(false);
+    expect(goal.value).toBe('Check');
+  }finally{w.close()}
+});

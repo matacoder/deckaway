@@ -180,3 +180,46 @@ test.each(['confirmed','old version','unreachable','failed','rejected'])('bulk u
     else{expect(text).toContain('Обновление не подтверждено');expect(text).not.toContain('Компьютеры обновлены')}
   }finally{w.close()}
 });
+
+test('each settings and project tab selects its own panel',async()=>{
+  const w=await open({
+    '/api/push':()=>({available:true,devices:[],events:{questions:true,finished:true}}),
+    '/api/backups':()=>({configured:false,stored:[]}),
+    '/api/files':()=>({path:'/home/demo',entries:[]})
+  }),d=w.document;
+  try{
+    await w.openSettings();
+    for(const button of d.querySelectorAll('.hub-nav [data-section]')){
+      button.click();
+      expect(button.getAttribute('aria-selected')).toBe('true');
+      expect(d.getElementById(button.getAttribute('aria-controls')).hidden).toBe(false);
+    }
+    d.getElementById('settings_dlg').close();
+    w.openProject('changes');
+    for(const button of d.querySelectorAll('#project_tabs [data-tab]')){
+      button.click();await settle();
+      expect(button.getAttribute('aria-selected')).toBe('true');
+      const body={files:'files_body',decisions:'decisions_body'}[button.dataset.tab]||'git_body';
+      expect(d.getElementById(body).hidden).toBe(false);
+    }
+  }finally{w.close()}
+});
+
+test('session dialogs and project creation leave the session draft in place',async()=>{
+  const w=await open({'/api/quick_prompts':()=>({prompts:[]})}),d=w.document;
+  try{
+    const input=d.querySelector('#msg');
+    input.value='Keep this';input.dispatchEvent(new w.Event('input'));
+    for(const [method,id] of [['openHelp','help_dlg'],['openRename','rename_dlg'],['showClosedDrafts','draft_dlg'],['openQuickEditor','quick_dlg'],['openNew','dlg']]){
+      await w[method]();await settle();
+      const dialog=d.getElementById(id);
+      expect(dialog.open).toBe(true);
+      if(id==='dlg'){
+        dialog.querySelector('[data-kind=lead]').click();await settle();await settle();
+        expect(dialog.classList.contains('lead')).toBe(true);
+      }
+      dialog.close();
+      expect(input.value).toBe('Keep this');
+    }
+  }finally{w.close()}
+});
