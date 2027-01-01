@@ -1,7 +1,7 @@
 function ctlQueue({queue,now:current},data){
   const [from,to]=data.settings.hours,why={paused:tr("Проект на паузе"),hours:tr("Новые задачи начинаются с {0}:00 до {1}:00",[from,to]),pace:tr("Темп: задач в час — {0}",[data.settings.per_hour]),trees:tr("Все рабочие деревья заняты")}[data.waits];
   const offers=(data.proposals||[]).map(ctlOffer);
-  if(!data.repos.length)return [...offers,el("div","ctl-empty",el("b","",tr("Добавьте репозитории")),el("p","",tr("Контроллер покажет те, что уже есть на этом компьютере, и те, что есть в GitHub.")),ctlButton(tr("Добавить репозиторий"),ctlAdd,"ctl-btn pri"))];
+  if(!data.repos.length)return [...offers,el("div","ctl-empty",el("b","",tr("Добавьте репозитории")),el("p","",tr("Контроллер покажет те, что уже есть на этом компьютере, и те, что есть в GitHub.")),el("div","ctl-pair2",ctlFindButton(),ctlButton(tr("Добавить репозиторий"),ctlAdd)))];
   if(!queue.length&&!offers.length)return current.length?[]:[el("div","ctl-empty",el("b","",tr("Сейчас задач нет")),el("p","",tr("Напишите контроллеру, что должно измениться: он сам заведёт задачу и начнёт.")))];
   const rows=queue.map((task,i)=>{
     const pending=ctlStarting.has(ctlStartKey(task)),wait=task.wait;

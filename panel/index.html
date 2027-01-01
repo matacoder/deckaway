@@ -1609,8 +1609,8 @@ body:not(.ctl-on) #ctl_questions{display:none}
 .ctl-file.error{height:auto;min-height:48px;padding-top:6px;padding-bottom:6px}.ctl-file.error small{white-space:normal;overflow-wrap:anywhere}
 .ctl-files:has(.error){max-height:200px}
 .ctl-btn:disabled,.ctl-file button:disabled{opacity:.45;cursor:default}
-.ctl-form textarea,.ctl-form input:not([type=checkbox]){width:100%;min-width:0;min-height:var(--h);padding:var(--s-8) var(--s-12);color:var(--fg);background:var(--bg);border:1px solid var(--bd);border-radius:var(--r)}
-.ctl-compose textarea:focus,.ctl-form textarea:focus,.ctl-form input:focus{outline:none;border-color:var(--acc)}
+.ctl-form textarea,.ctl-form input:not([type=checkbox]),.ctl-find-run input{width:100%;min-width:0;min-height:var(--h);padding:var(--s-8) var(--s-12);color:var(--fg);background:var(--bg);border:1px solid var(--bd);border-radius:var(--r)}
+.ctl-compose textarea:focus,.ctl-form textarea:focus,.ctl-form input:focus,.ctl-find-run input:focus{outline:none;border-color:var(--acc)}
 .ctl-form{display:flex;flex-direction:column;gap:16px;width:100%;max-width:560px;flex:1;min-height:0;overflow:auto;padding:4px 2px 16px}
 .ctl-field{display:flex;flex-direction:column;gap:var(--label-gap);min-width:0;color:var(--fg2)}
 .ctl-field.miss :is(input,select,textarea){border-color:var(--bad)}
@@ -1732,7 +1732,7 @@ body:not(.ctl-on) #ctl_questions{display:none}
   .ctl-compose textarea{min-height:var(--tap);padding:11px var(--s-12);line-height:20px}
   .ctl-file{padding-right:0}.ctl-file button{width:var(--tap);height:var(--tap)}
   .ctl-sent li,.ctl-file-text,.ctl-file-text small{font-size:var(--t-13)}
-  .ctl-compose textarea,.ctl-form textarea,.ctl-form input:not([type=checkbox]){font-size:var(--t-16)}
+  .ctl-compose textarea,.ctl-form textarea,.ctl-form input:not([type=checkbox]),.ctl-find-run input{font-size:var(--t-16)}
   #ctl_limits{padding:0}body.keyboard-open #ctl_limits{display:none}
   .ctl-step{padding:0 2px;font-size:var(--t-11)}
   .ctl-task-text{flex:1 1 100%}
@@ -1756,8 +1756,8 @@ body:not(.ctl-on) #ctl_questions{display:none}
 }
 /* A tablet keeps the wide layout; its fingers need the same size as on a phone. */
 @media (pointer:coarse){
-  .deck-actions button,.empty-new,.tile-quiet,.tile-reply textarea,.ctl-btn,.ctl-link,.ctl-compose textarea,.ctl-form textarea,.ctl-form input:not([type=checkbox]){min-height:var(--tap)}
-  .tile-reply textarea,.ctl-compose textarea,.ctl-form textarea,.ctl-form input:not([type=checkbox]){font-size:var(--t-16)}
+  .deck-actions button,.empty-new,.tile-quiet,.tile-reply textarea,.ctl-btn,.ctl-link,.ctl-compose textarea,.ctl-form textarea,.ctl-form input:not([type=checkbox]),.ctl-find-run input{min-height:var(--tap)}
+  .tile-reply textarea,.ctl-compose textarea,.ctl-form textarea,.ctl-form input:not([type=checkbox]),.ctl-find-run input{font-size:var(--t-16)}
   .ctl-compose textarea{padding:11px var(--s-12);line-height:20px}
   .tile-send{width:var(--tap);height:var(--tap)}
   .board-group-pick select{font-size:var(--t-16);min-height:var(--tap)}
@@ -2033,6 +2033,85 @@ body:not(.ctl-on) #ctl_questions{display:none}
   .ctl-file .ctl-again{width:auto;height:var(--tap)}
 }
 .ctl-got{color:inherit;text-decoration:none}.ctl-kept[hidden],.ctl-pics[hidden]{display:none}
+/* ---------- found repositories ---------- */
+#ctl_finds{display:flex;flex-direction:column;gap:var(--s-12)}
+#ctl_finds .ctl-seats{margin-bottom:calc(-1*var(--s-8))}
+.ctl-find-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--warn)}
+.ctl-find-group{display:flex;flex-direction:column}
+.ctl-find-group>h4{margin:0;font-size:var(--t-12);font-weight:600;color:var(--mut)}
+.ctl-find-list{margin:0;padding:0;list-style:none}
+.ctl-find{display:grid;grid-template-columns:20px minmax(0,1fr);gap:0 var(--s-12);padding:var(--s-12) 0}
+.ctl-find+.ctl-find{border-top:1px solid var(--bd)}
+.ctl-find-list>.ctl-find:last-child{padding-bottom:0}
+.ctl-find-pick{grid-column:1/-1;display:grid;grid-template-columns:subgrid;align-items:start;width:100%;text-align:left}
+.ctl-find-name{display:block;line-height:20px;color:var(--mut);overflow-wrap:anywhere}
+.ctl-find-name b{font-weight:600;color:var(--fg2)}
+.ctl-find-name .ui-icon{display:inline-block;width:12px;height:12px;margin-left:var(--s-4);vertical-align:-1px;color:var(--mut)}
+.ctl-find-body{grid-column:2;display:flex;flex-direction:column;gap:var(--s-4);min-width:0;margin-top:var(--s-4)}
+.ctl-find-body>p{margin:0;overflow-wrap:anywhere}
+.ctl-find-body>p.none{color:var(--mut)}
+.ctl-find-run{display:flex;flex-direction:column;gap:var(--s-4);margin-top:var(--s-4);padding:var(--s-8) var(--s-12);border:1px solid var(--bd);border-radius:var(--r-sm);background:var(--side2)}
+.ctl-find-run dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:var(--s-4) var(--s-16);margin:0}
+.ctl-find-run dt{color:var(--mut);font-size:var(--t-12);line-height:18px}
+.ctl-find-run dd{margin:0;font:var(--t-12)/18px var(--mono);color:var(--fg2);overflow-wrap:anywhere}
+.ctl-find-body>.ctl-links{margin-bottom:calc(-1*var(--s-8))}
+.ctl-find-group+.ctl-find-group{margin-top:var(--s-8)}
+.ctl-find-do{display:flex;align-items:center;gap:var(--s-8);padding:var(--s-12) 0;border-top:1px solid var(--bd);background:var(--side)}
+.ctl-find-do .ctl-btn{font-variant-numeric:tabular-nums}
+.ctl-find-more{border-top:1px solid var(--bd)}
+.ctl-find-more>summary{display:flex;align-items:center;gap:var(--s-8);min-height:var(--h);color:var(--fg2);cursor:pointer;list-style:none}
+.ctl-find-more>summary::-webkit-details-marker{display:none}
+.ctl-find-more>summary>span:first-child{min-width:0}
+.ctl-find-more>summary>.ui-icon{margin-left:auto;color:var(--mut)}
+.ctl-find-more[open]>summary>.ui-icon{transform:rotate(90deg)}
+.ctl-find-folds{margin-bottom:calc(-1*var(--s-12))}
+.ctl-find-old{display:flex;align-items:center;gap:var(--s-12);padding:0 0 var(--s-12)}
+.ctl-find-old>div{flex:1;min-width:0}
+.ctl-find-src{display:flex;flex-direction:column;gap:var(--s-8);padding-top:var(--s-12);border-top:1px solid var(--bd)}
+.ctl-find-src>h4{display:flex;gap:var(--s-8);margin:0;font-size:var(--t-13);font-weight:600;color:var(--fg2)}
+.ctl-find-src>h4 .ctl-dim{font-weight:400;line-height:18px}
+.ctl-find-src ul{display:flex;flex-direction:column;gap:var(--s-8);margin:0;padding:0;list-style:none}
+.ctl-find-src li{display:grid;grid-template-columns:var(--icon-md) minmax(0,1fr);gap:0 var(--s-8);line-height:18px}
+.ctl-find-src li>.ui-icon{margin-top:1px;color:var(--ok)}
+.ctl-find-src li.miss>.ui-icon{color:var(--warn)}
+.ctl-find-src li>div{display:flex;flex-direction:column;min-width:0;overflow-wrap:anywhere}
+.ctl-find-src li .ctl-link{align-self:flex-start;text-align:left}
+.ctl-find-src p{margin:0}
+.ctl-msg .ctl-find-told{display:flex;flex-direction:column;gap:var(--s-8);margin:0;padding:0;list-style:none;color:var(--mut)}
+.ctl-find-told li{overflow-wrap:anywhere}.ctl-find-told b{display:block;font-weight:500;color:var(--fg2)}
+.ctl-msg>.ctl-link{align-self:flex-start}
+/* ---------- the search in the project's settings ---------- */
+.ctl-pair2{display:grid;grid-template-columns:1fr 1fr;gap:var(--s-8)}
+.ctl-find-set{display:flex;flex-direction:column;gap:var(--s-16);padding:var(--s-12);border:1px solid var(--bd);border-radius:var(--r-sm)}
+.ctl-find-set h4{margin:0;font-size:var(--t-13);font-weight:600;color:var(--fg2)}
+#ctl_finds .ctl-link:disabled,.ctl-find-set select:disabled,.ctl-find-set .ctl-check:has(input:disabled){opacity:.45;cursor:default}
+.ctl-find-set .ctl-check>span{display:flex;flex-direction:column;gap:2px;min-width:0;overflow-wrap:anywhere}
+.ctl-find-orgs{margin-top:calc(6px - var(--s-16));display:flex;flex-wrap:wrap;justify-content:flex-start;gap:var(--s-8)}
+@media (max-width:760px),(pointer:coarse) and (max-height:500px){
+  .ctl-find-pick{min-height:var(--tap);align-items:center}
+  .ctl-find{padding:var(--s-8) 0 var(--s-12)}
+  .ctl-find-body{grid-column:1/-1}
+  .ctl-find-group>h4{font-size:var(--t-13)}
+  .ctl-find-run dl{grid-template-columns:minmax(0,1fr);gap:0}
+  .ctl-find-run dd+dt{margin-top:var(--s-4)}
+  .ctl-find-run dt,.ctl-find-run dd{font-size:var(--t-13)}
+  .ctl-find-run input{min-height:var(--tap)}
+  .ctl-find-do .ctl-btn{flex:1}
+  .ctl-find-more>summary{min-height:var(--tap)}
+  .ctl-find-src>h4{font-size:inherit}
+  .ctl-find-src li{line-height:20px}.ctl-find-src li>.ui-icon{margin-top:2px}
+  .ctl-pair2{grid-template-columns:1fr}
+  .ctl-find-set .ctl-check{min-height:var(--tap)}
+  .ctl-find-set h4{font-size:inherit}
+}
+.ctl-find-do{position:sticky;bottom:calc(-1 * (var(--s-16) + var(--sab)));margin-bottom:calc(-1 * var(--s-12));z-index:1}
+.ctl-find-run,.ctl-find-old,.ctl-find-src,.ctl-find-set{overflow-wrap:anywhere;min-width:0}
+.ctl-find-run dd{white-space:pre-wrap}
+.ctl-find-body>.ctl-error:empty{display:none}
+#ctl_finds>.ctl-btn,.ctl-pair2>.ctl-btn{padding:6px var(--s-12)}
+.ctl-find-orgs>.ctl-link{text-align:left;overflow-wrap:anywhere}
+#ctl_finds .ctl-seats{flex-wrap:wrap}
+#ctl_finds:empty{display:none}
 /* ---------- themes ---------- */
 /* A theme only sets the tokens of style.css; a token it leaves out keeps the dark value. Text keeps WCAG AA on every
    surface (tests/frontend/theme.test.js). Light is a warm, homely look: cream paper, white cards, a coral accent,
@@ -2237,8 +2316,8 @@ body:not(.ctl-on) #ctl_questions{display:none}
       <div id="ctl_form" class="ctl-form" hidden></div>
       <div id="ctl_body" class="ctl-body">
         <span id="ctl_status" role="status"></span>
-        <div id="ctl_tabs" class="ctl-tabs"><button type="button" data-tab="work" onclick="ctlTab('work')">Работа</button><button type="button" data-tab="talk" onclick="ctlTab('talk')">Разговор</button><button type="button" data-tab="watch" onclick="ctlTab('watch')">Наблюдатели<span class="ctl-tab-dot" hidden></span></button></div>
-        <div class="ctl-work"><div id="ctl_now"></div><div id="ctl_queue"></div><div id="ctl_past"></div></div>
+        <div id="ctl_tabs" class="ctl-tabs"><button type="button" data-tab="work" onclick="ctlTab('work')">Работа<span class="ctl-find-dot" hidden></span></button><button type="button" data-tab="talk" onclick="ctlTab('talk')">Разговор</button><button type="button" data-tab="watch" onclick="ctlTab('watch')">Наблюдатели<span class="ctl-tab-dot" hidden></span></button></div>
+        <div class="ctl-work"><div id="ctl_finds"></div><div id="ctl_now"></div><div id="ctl_queue"></div><div id="ctl_past"></div></div>
         <div class="ctl-side"><div id="ctl_watch" hidden></div><div id="ctl_talk" class="ctl-talk" tabindex="0" role="log" aria-label="Разговор"></div>
           <div id="ctl_reply" class="ctl-reply"></div>
           <div id="ctl_limits" class="composer-status"></div></div>
@@ -7783,7 +7862,7 @@ async function loadController(){
     for(const id of accepted)ctlStarting.delete(id);const first=!ctl.data;ctl.data=data;ctl.answered=Date.now();ctl.error="";for(const task of data.tasks)for(const run of task.runs)if(run.state==="running"&&run.agent==="code"&&ctl.open.has("r"+run.id))ctlLog(run);if(first&&ctl.form)ctlForm()}
   catch(e){if(opening!==ctl.opening)return;ctl.error=e.message;if(ctl.data)ctl.data.local=null}
   finally{if(ctl.busy===opening){ctl.busy=null;clearTimeout(ctl.delay)}}
-  renderController();
+  renderController();ctlFindLoad();
 }
 async function ctlSend(action,body,failed){
   try{const result=await ctlApi("/api/"+action,body);await loadController();loadControllers();return result}
@@ -7833,7 +7912,7 @@ function openController(key,form="",restore=false){
   }
   // Tasks of two computers have the same numbers: nothing opened or read for one is kept for the other.
   if(ctl.key!==key){
-    closeViewer();ctl.read=false;ctl.data=null;ctl.signs.clear();for(const part of ["ctl_watch","ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
+    closeViewer();ctl.read=false;ctl.data=null;ctlInventory={};ctlFindRetries.clear();$("ctl_finds").replaceChildren();ctl.signs.clear();for(const part of ["ctl_watch","ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
     ctl.open.clear();ctl.logs.clear();quotaOpen.delete($("ctl_limits"));
   }
   ctl.deck=deck;ctl.id=Number(id);ctl.key=key;ctl.on=true;ctl.form=form;
@@ -7938,7 +8017,7 @@ function renderController(){
   $("ctl_error").hidden=!data||!ctl.error;$("ctl_error").textContent=data?ctl.error:"";
   if(!data){ctlLoading();return}
   if(ctl.loading){ctl.loading=null;$("ctl_status").textContent="";$("ctl_watch").replaceChildren()}
-  ctlWatch(data);
+  ctlWatch(data);ctlFindDraw();
   const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open],repos=data.repos.map(repo=>[repo.id,repo.name,repo.note]);
   ctlDraw("ctl_now",[parts.now,data.settings.paused,data.occupied,data.settings.together,repos,minute,opened,[...ctl.logs.keys()]],editing=>{
     const cards=parts.now.map(task=>ctlCurrent(task,editing?.id==="watch-task-"+task.id?editing:null));
@@ -7951,7 +8030,7 @@ function renderController(){
   ctlDrawQueue(parts,data,repos,opened);
   ctlDraw("ctl_past",[data.compare,parts.past,repos,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>[...(data.compare?[ctlCompare(data.compare)]:[]),...(parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[])]);
   // Just opened (the other tab, the settings or another page stood here), the conversation begins at its last message.
-  ctlStayLow(()=>{ctlDrawLimits(data);ctlDraw("ctl_talk",[data.messages,data.thinking,data.thinker],()=>ctlTalk(data));ctlSettle()},!ctl.read);
+  ctlStayLow(()=>{ctlDrawLimits(data);ctlDraw("ctl_talk",[data.messages,data.thinking,data.thinker,data.finding],()=>ctlTalk(data));ctlSettle()},!ctl.read);
   ctl.read=$("ctl_talk").clientHeight>0;
 }
 // The limits and the local model of the computer the project lives on, not of the one chosen for the terminals.
@@ -8184,7 +8263,8 @@ function ctlBy(message){
   line.title=message.model||"";return line;
 }
 function ctlTalk(data){
-  const rows=data.messages.map(m=>el("div","ctl-msg "+m.who,...(m.text?[el("p","",m.text)]:[]),...(m.files?.length?ctlKept(m):[]),ctlBy(m)));
+  const rows=data.messages.map(m=>el("div","ctl-msg "+m.who,...(m.text?[el("p","",m.text)]:[]),...(m.files?.length?ctlKept(m):[]),...(/^Found repositories: [1-9]\d*$/.test(m.model_text)?[ctlButton(tr("Посмотреть и подключить"),ctlFindWork,"ctl-link")]:[]),ctlBy(m)));
+  if(data.finding)rows.push(el("div","ctl-msg controller",el("p","ctl-doing",el("span","spinner"),tr("Ищу репозитории…"))));
   // A computer on an earlier version does not say who thinks.
   if(data.thinking)rows.push(data.thinker?.agent?el("div","ctl-msg controller",ctlThinks(data.thinker)):el("div","ctl-msg controller ctl-dim",tr("Думает…")));
   return rows.length?rows:[el("p","ctl-dim",tr("Здесь ваш разговор с контроллером и его уведомления."))];
@@ -8221,7 +8301,7 @@ function ctlSettings(){
   if(!s)return [el("p","ctl-dim",tr("Загружаю…"))];
   const from=ctlInput("number",s.hours[0]),to=ctlInput("number",s.hours[1]),pace=ctlInput("number",s.per_hour);
   const checks=ctlInput("text",s.checks,"npm test"),memory=ctlInput("textarea",s.memory),paused=ctlInput("checkbox","");paused.checked=s.paused;memory.rows=3;
-  const places=ctl.data.repos.map(ctlRepo),key=ctl.key;
+  const places=ctl.data.repos.map(ctlRepo),key=ctl.key,finds=ctlFindSettings();
   const together=el("select","",...Array.from({length:10},(_,i)=>el("option","",String(i+1))));
   together.value=String(s.together);
   const capacity=el("div","ctl-together",ctlField(tr("Задач одновременно"),together,tr("Каждая идёт в своей рабочей копии. Следующая из очереди начинается сразу, если есть место, в рабочие часы и не на паузе.")));
@@ -8236,16 +8316,17 @@ function ctlSettings(){
   }
   if(s.together){bounds();$("ctl_form").oninput=bounds}
   const save=async()=>{
+    if(!finds.valid())return;
     const settings={hours:[Number(from.value),Number(to.value)],per_hour:Number(pace.value),checks:checks.value,memory:memory.value,paused:paused.checked};
     if(s.together)settings.together=Number(together.value);
     if(!await ctlSend("controller_project",{id:ctl.id,settings},"Не сохранено"))return;
     for(const place of places)if(ctl.key!==key||!await ctlSend("controller_repo",{id:place.id,about:place.about(),settings:place.settings()},"Не сохранено"))return;
-    openController(key);
+    if(ctl.key===key&&await finds.save())openController(key);
   };
   return [s.together?capacity:ctlField(tr("Задач в час"),pace,tr("Чтобы выбрать число одновременных задач, обновите DeckAway на компьютере проекта.")),
     el("div","ctl-fields ctl-hours",ctlField(tr("Начинать с, час"),from),ctlField(tr("и до, час"),to)),
     el("label","ctl-check",paused,el("span","",tr("Пауза: новые задачи не начинать"))),
-    ...places.map(place=>place.box),ctlButton(tr("Добавить репозиторий"),ctlAdd),
+    ...places.map(place=>place.box),el("div","ctl-pair2",ctlFindButton(),ctlButton(tr("Добавить репозиторий"),ctlAdd)),finds.box,
     // A project from before 3.2 has one command for all of its repositories.
     ...(s.checks?[ctlField(tr("Команда проверки"),checks,tr("Для репозиториев, у которых нет своей."))]:[]),ctlField(tr("Что помнить о проекте"),memory),
     ctlButton(tr("Сохранить"),save,"ctl-btn pri")];
@@ -8366,7 +8447,7 @@ if(typeof module!=="undefined")module.exports={ctlHistory,ctlRated,ctlPastCount,
 function ctlQueue({queue,now:current},data){
   const [from,to]=data.settings.hours,why={paused:tr("Проект на паузе"),hours:tr("Новые задачи начинаются с {0}:00 до {1}:00",[from,to]),pace:tr("Темп: задач в час — {0}",[data.settings.per_hour]),trees:tr("Все рабочие деревья заняты")}[data.waits];
   const offers=(data.proposals||[]).map(ctlOffer);
-  if(!data.repos.length)return [...offers,el("div","ctl-empty",el("b","",tr("Добавьте репозитории")),el("p","",tr("Контроллер покажет те, что уже есть на этом компьютере, и те, что есть в GitHub.")),ctlButton(tr("Добавить репозиторий"),ctlAdd,"ctl-btn pri"))];
+  if(!data.repos.length)return [...offers,el("div","ctl-empty",el("b","",tr("Добавьте репозитории")),el("p","",tr("Контроллер покажет те, что уже есть на этом компьютере, и те, что есть в GitHub.")),el("div","ctl-pair2",ctlFindButton(),ctlButton(tr("Добавить репозиторий"),ctlAdd)))];
   if(!queue.length&&!offers.length)return current.length?[]:[el("div","ctl-empty",el("b","",tr("Сейчас задач нет")),el("p","",tr("Напишите контроллеру, что должно измениться: он сам заведёт задачу и начнёт.")))];
   const rows=queue.map((task,i)=>{
     const pending=ctlStarting.has(ctlStartKey(task)),wait=task.wait;
@@ -8709,6 +8790,219 @@ function watchSource({select,kind,form,key,source,d,field,change,seen}){
       catch{if(value===source.value)failed()}
     };
   }
+}
+// The project computer owns the inventory. Selections stay in this view until confirmed.
+let ctlInventory={},ctlFindRequest=0,ctlFindJoining=false,ctlFindSaving=0;
+const ctlFindRetries=new Map();
+async function ctlFindLoad(body){
+  if(!body&&(ctlFindJoining||ctlFindSaving))return;
+  const opening=ctl.opening,request=++ctlFindRequest;
+  if(body)ctlFindSaving=request;
+  try{
+    const value=await ctlApi(body?"/api/controller_find":"/api/controller_finds?id="+ctl.id,body?{project:ctl.id,...body}:null);
+    if(opening!==ctl.opening||request!==ctlFindRequest)return;
+    if(!Array.isArray(value.finds))throw new Error(tr("Обновите DeckAway на компьютере проекта"));
+    const first=!Array.isArray(ctlInventory.finds);
+    delete value.ok;ctlInventory=value;ctlFindDraw();
+    if(first&&ctl.form==="settings"&&$("ctl_find_loading")){
+      const loading=$("ctl_find_loading"),ready=ctlFindSettings();loading.valid=ready.valid;loading.save=ready.save;loading.replaceWith(ready.box);
+    }
+    if(body)loadControllers();
+    return true;
+  }catch(e){
+    if(opening!==ctl.opening||request!==ctlFindRequest)return false;
+    const message=e.message||tr("Обновите DeckAway на компьютере проекта");
+    if(body)toast(message);
+    else if(!Array.isArray(ctlInventory.finds)){
+      ctlInventory.error=message;
+      const loading=ctl.form==="settings"&&document?.getElementById("ctl_find_loading");if(loading)loading.textContent=message;
+    }
+    return false;
+  }
+  finally{if(ctlFindSaving===request)ctlFindSaving=0}
+}
+function ctlFindWork(){
+  ctl.form="";ctlTab("work");$("ctl_finds").scrollIntoView?.({block:"start"});
+}
+function ctlFindStart(){
+  ctlFindWork();ctlFindLoad({do:"scan"});
+}
+function ctlFindButton(cls="ctl-btn"){
+  const button=ctlButton(tr("Найти репозитории проекта"),ctlFindStart,cls);
+  button.disabled=!!ctlInventory.running;return button;
+}
+function ctlFindSettings(){
+  if(!Array.isArray(ctlInventory.finds)){
+    const box=el("p","ctl-dim",ctlInventory.error||tr("Загружаю…"));box.id="ctl_find_loading";
+    return {box,valid:()=>box.valid?.()??true,save:async()=>box.save?box.save():true};
+  }
+  const {settings:s={},orgs=[],known_orgs:known=[]}=ctlInventory;
+  const select=items=>el("select","",...items.map(([id,text])=>new Option(text,id)));
+  const judge=select([["","—"],["none",tr("Без модели")],["local",tr("Локальная модель")],["claude","Claude"],["codex","Codex"]]);
+  judge.firstChild.disabled=true;judge.value=s.judge||"";
+  const privacy=select([["","—"],["no",tr("Нет")],["yes",tr("Да")]]);
+  privacy.value=s.private==null?"":s.private?"yes":"no";
+  const daily=ctlInput("checkbox",""),org=ctlInput("text",orgs.join(", "));
+  daily.checked=!!s.daily;
+  const hint=el("small","ctl-dim",tr("Для ежедневного поиска выберите, кто оценивает репозитории. Для модели укажите, можно ли передавать закрытые данные."));
+  function valid(){
+    const missing=!!judge.value&&!privacy.value;
+    privacy.setAttribute("aria-invalid",String(missing));
+    hint.className=missing?"ctl-error":"ctl-dim";
+    if(missing)privacy.focus();
+    return !missing;
+  }
+  function enable(){
+    privacy.removeAttribute("aria-invalid");hint.className="ctl-dim";
+    privacy.disabled=!judge.value||judge.value==="none";
+    daily.disabled=!judge.value||!privacy.value;hint.hidden=!daily.disabled;if(daily.disabled)daily.checked=false;
+  }
+  judge.onchange=()=>{privacy.value=judge.value==="none"?"no":"";daily.checked=false;enable()};
+  privacy.onchange=enable;enable();
+  let dirty=false;
+  const box=el("div","ctl-find-set",el("h4","",tr("Поиск репозиториев")),
+    ctlField(tr("Кто оценивает"),judge),ctlField(tr("Передавать модели имена и описания закрытых репозиториев?"),privacy,
+      tr("Модель увидит и неподходящие репозитории. Код и пути не передаются.")),
+    hint,el("label","ctl-check",daily,el("span","",tr("Проверять раз в день"))),
+    ctlField(tr("Организации GitHub через запятую"),org));
+  box.oninput=box.onchange=()=>{dirty=true};
+  const choices=el("div","ctl-find-orgs");
+  for(const name of known)choices.append(ctlButton(name,()=>{
+    dirty=true;org.value=[...new Set([...org.value.split(/[,\s]+/).filter(Boolean),name])].join(", ");
+  },"ctl-link"));
+  if(known.length)box.append(choices);
+  return {box,valid,save:async()=>{
+    if(!dirty)return true;
+    if(!valid())return false
+    return ctlFindLoad({do:"settings",judge:judge.value||"none",private:privacy.value==="yes",daily:daily.checked,orgs:org.value.split(/[,\s]+/)});
+  }};
+}
+function ctlFindDraw(){
+  if(!ctl.data||!ctl.on||ctlFindJoining)return;
+  const d=ctlInventory,all=d.finds||[],rows=all.filter(r=>!r.archived&&!r.fork),old=all.filter(r=>r.archived||r.fork);
+  const pending=rows.some(r=>r.state==="new");
+  $("ctl_tabs").querySelector(".ctl-find-dot").hidden=!pending;
+  ctlDraw("ctl_finds",[ctl.key,ctl.data.repos.length,d],()=>{
+    const top=el("div","ctl-seats",ctlHeading(tr("Репозитории"),ctl.data.repos.length),ctlFindButton("ctl-link"));
+    if(d.running)return [top,el("div","ctl-card",el("p","ctl-doing",el("span","spinner"),tr("Ищу репозитории…")))];
+    if(!d.checked&&!all.length&&!d.sources?.length&&!d.rejected?.length)return ctl.data.repos.length?[top]:[];
+    const title=rows.length?tr("Нашёл репозитории, которых нет в проекте")+":\u00a0"+rows.length:tr("Новых репозиториев не нашёл");
+    if(rows.length&&!pending)return [top,ctlButton(title,()=>ctlFindLoad({do:"open"}))];
+    const card=el("article","ctl-card"+(pending?" asks":""),el("div","ctl-card-top",el("div","ctl-card-title",el("h3","",title)),
+      ...(pending?[ctlButton(tr("Позже"),()=>ctlFindLoad({do:"later"}))]:[])));
+    ctlFindChoices(card,rows);
+    ctlFindDetails(card,d,old);
+    return [top,card];
+  });
+}
+
+function ctlFindChoices(card,rows){
+  const picked=new Set(),opening=ctl.opening,project=ctl.id;
+  let busy=false;
+  const join=ctlButton("",async()=>{
+    busy=true;ctlFindJoining=true;update();
+    for(const one of [...picked]){
+      if(opening!==ctl.opening)break;
+      try{
+        const answer=await ctlApi("/api/controller_prepare",{project,find:one.id,fingerprint:one.offer.fingerprint,checks:one.checks?.value||""});
+        if(answer.changed){one.changed(answer.changed);ctlFindRetries.set(one.key,{changed:true,offer:answer.changed});continue}
+        if(!answer.id)throw new Error(tr("Панель вернула неожиданный ответ"));
+        ctlFindRetries.delete(one.key);picked.delete(one);one.item.remove();
+      }catch(e){one.error.textContent=e.message;ctlFindRetries.set(one.key,{error:e.message,offer:one.offer,checks:one.checks?.value})}
+    }
+    busy=false;ctlFindJoining=false;update();
+    if(opening===ctl.opening){loadController();loadControllers();if(!picked.size)ctlFindLoad()}
+  },"ctl-btn pri");
+  function update(){
+    join.textContent=tr("Подключить")+(picked.size?" · "+picked.size:"");
+    join.disabled=busy||!picked.size||[...picked].some(x=>!x.offer);
+  }
+  for(const [kind,label] of [["likely",tr("Похоже, относятся к проекту")],["maybe",tr("Возможно")]]){
+    const group=rows.filter(r=>r.sure===kind);
+    if(group.length)card.append(el("div","ctl-find-group",el("h4","",label),el("ul","ctl-find-list",...group.map(r=>ctlFindEntry(r,picked,project,update)))));
+  }
+  update();if(rows.length)card.append(el("div","ctl-find-do",join));
+}
+
+function ctlFindEntry(r,picked,project,update){
+  const name=r.name.split("/"),last=name.pop(),body=el("div","ctl-find-body"),error=el("p","ctl-error");
+  const one={id:r.id,error,key:ctl.key+"/"+r.id},pick=ctlButton("",()=>toggle(!picked.has(one)),"ctl-find-pick");
+  pick.setAttribute("role","checkbox");pick.setAttribute("aria-checked","false");
+  pick.replaceChildren(el("span","ctl-box",svgIcon("check")),el("span","ctl-find-name",name.length?name.join("/")+"/":"",el("b","",last),...(r.private?[svgIcon("lock")]:[])));
+  const run=el("div","ctl-find-run"),commands=ctlButton(tr("Команды"),()=>show(),"ctl-link");
+  run.hidden=true;
+  const where=(icon,text)=>el("span","ctl-where",svgIcon(icon),el("span","",text));
+  body.append(el("p",r.about?"":"none",r.about||tr("Описания нет")),where(r.path?"folder":"download",r.path?(r.place==="both"?"GitHub · ":"")+tr("На этом компьютере")+" · "+r.path:"GitHub"),
+    where("link",r.reason),run,error,el("div","ctl-links",commands,ctlButton(tr("Не относится к проекту"),()=>ctlFindLoad({do:"reject",id:r.id}),"ctl-link")));
+  function render(offer){
+    one.offer=offer;one.checks=null;
+    const dl=el("dl");
+    for(const [key,value] of Object.entries(offer.settings)){
+      if(!value||Array.isArray(value)&&!value.length)continue;
+      if(key==="auto"||key==="each")continue;
+      dl.append(el("dt","",CTL_REPO[key]?tr(CTL_REPO[key][0]):key),el("dd","",String(value)));
+    }
+    run.replaceChildren(el("span","ctl-dim",[offer.repo,offer.repo?tr("Скачаю в {0}",[offer.folder]):offer.folder,offer.revision].filter(Boolean).join(" · ")),dl);
+    if(offer.settings.each&&offer.settings.setup&&!offer.settings.trees?.length)run.append(el("span","",tr("Запускать подготовку и в каждой временной копии")));
+    if(offer.settings.auto&&offer.settings.ship)run.append(el("span","",tr("Выкатывать сразу, как пройдут проверки и ревью")));
+    if(offer.memory)run.append(el("small","ctl-dim",tr("Что помнить о проекте")+" · "+offer.memory));
+    if(!offer.settings.checks){
+      one.checks=ctlInput("text","","npm test");one.checks.oninput=()=>{remember();update()};
+      run.append(ctlField(tr("Команда проверки"),one.checks));
+    }
+    update();
+  }
+  one.changed=offer=>{toggle(false);render(offer);run.hidden=false;commands.hidden=true;error.textContent=tr("Команды изменились, проверьте ещё раз")};
+  async function show(){
+    run.hidden=false;commands.hidden=true;
+    if(one.offer||one.loading)return;
+    one.loading=true;run.textContent=tr("Загружаю…");
+    try{render(await ctlApi("/api/controller_offer?id="+project+"&find="+r.id))}
+    catch(e){run.textContent=e.message;commands.hidden=false}
+    finally{one.loading=false;remember()}
+  }
+  function remember(){
+    if(picked.has(one)&&one.item?.isConnected)ctlFindRetries.set(one.key,{offer:one.offer,checks:one.checks?.value});
+  }
+  function toggle(on){
+    if(on){ctlFindRetries.delete(one.key);picked.add(one);show();remember()}else{ctlFindRetries.delete(one.key);picked.delete(one);run.hidden=true;commands.hidden=false}
+    pick.setAttribute("aria-checked",String(on));update();
+  }
+  one.item=el("li","ctl-find",pick,body);
+  const retry=ctlFindRetries.get(one.key);
+  if(retry?.changed)one.changed(retry.offer);
+  else if(retry){if(retry.offer)render(retry.offer);if(one.checks)one.checks.value=retry.checks||"";error.textContent=retry.error||"";toggle(true);ctlFindRetries.set(one.key,retry)}
+  return one.item;
+}
+
+function ctlFindFix(source){
+  const action=source.action||(source.name==="folders"?"directory":"github");
+  if(action==="organization")return toggleCtlForm;
+  if(action==="directory")return ()=>{
+    const deck=ctl.deck;
+    if(deck!==selectedDeck)switchDeck(deck);
+    if(selectedDeck===deck){closeController();openSettings("general");$("project_directory").focus()}
+  };
+  return ()=>ctlGithub(ctl.deck);
+}
+
+function ctlFindDetails(card,d,old){
+  const folds=el("div","ctl-find-folds");
+  for(const [list,label,restore] of [[old,tr("Архивные и копии чужих проектов"),false],[d.rejected||[],tr("Отклонённые"),true]]){
+    if(list.length)folds.append(el("details","ctl-find-more",el("summary","",el("span","",label),el("span","board-count",String(list.length)),svgIcon("chevron-right")),
+      ...list.map(r=>el("div","ctl-find-old",el("div","",el("b","",r.name),el("div","ctl-dim",r.about||tr("Описания нет"))),
+        ...(restore?[ctlButton(tr("Вернуть"),()=>ctlFindLoad({do:"restore",id:r.id}))]:[])))));
+  }
+  if(folds.children.length)card.append(folds);
+  const src=el("ul");
+  for(const s of d.sources||[]){
+    const ok=s.state==="checked";
+    src.append(el("li",ok?"":"miss",svgIcon(ok?"check":"lock"),el("div","",
+      (s.name==="folders"?tr("На этом компьютере"):s.name==="github"?"GitHub":s.name==="GitHub · orgs"?tr("Организации GitHub"):s.name)+(ok?" · "+s.count:": "+tr("не удалось проверить")),
+      ...(s.note?[el("span","ctl-dim",s.note)]:[]),...(!ok&&(s.action??s.state==="unavailable")?[ctlButton(tr("Настройки"),ctlFindFix(s),"ctl-link")]:[]))));
+  }
+  card.append(el("div","ctl-find-src",el("h4","",tr("Где искал"),el("span","ctl-dim",d.checked?relativeTime(d.checked):"")),src,
+    el("p","ctl-dim",tr("Видны только доступные программе репозитории GitHub. Список может быть неполным. Папки других компьютеров не просматриваются."))));
 }
 // A controller for a project that exists: the "+" of a computer or of a folder offers it beside a single agent and
 // lists the repositories of that computer, then of the owner's GitHub. Every row has a box to tick; the chosen ones

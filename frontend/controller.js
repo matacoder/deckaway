@@ -157,7 +157,7 @@ async function loadController(){
     for(const id of accepted)ctlStarting.delete(id);const first=!ctl.data;ctl.data=data;ctl.answered=Date.now();ctl.error="";for(const task of data.tasks)for(const run of task.runs)if(run.state==="running"&&run.agent==="code"&&ctl.open.has("r"+run.id))ctlLog(run);if(first&&ctl.form)ctlForm()}
   catch(e){if(opening!==ctl.opening)return;ctl.error=e.message;if(ctl.data)ctl.data.local=null}
   finally{if(ctl.busy===opening){ctl.busy=null;clearTimeout(ctl.delay)}}
-  renderController();
+  renderController();ctlFindLoad();
 }
 async function ctlSend(action,body,failed){
   try{const result=await ctlApi("/api/"+action,body);await loadController();loadControllers();return result}
@@ -207,7 +207,7 @@ function openController(key,form="",restore=false){
   }
   // Tasks of two computers have the same numbers: nothing opened or read for one is kept for the other.
   if(ctl.key!==key){
-    closeViewer();ctl.read=false;ctl.data=null;ctl.signs.clear();for(const part of ["ctl_watch","ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
+    closeViewer();ctl.read=false;ctl.data=null;ctlInventory={};ctlFindRetries.clear();$("ctl_finds").replaceChildren();ctl.signs.clear();for(const part of ["ctl_watch","ctl_limits","ctl_now","ctl_queue","ctl_past","ctl_talk"])$(part).replaceChildren();
     ctl.open.clear();ctl.logs.clear();quotaOpen.delete($("ctl_limits"));
   }
   ctl.deck=deck;ctl.id=Number(id);ctl.key=key;ctl.on=true;ctl.form=form;
@@ -312,7 +312,7 @@ function renderController(){
   $("ctl_error").hidden=!data||!ctl.error;$("ctl_error").textContent=data?ctl.error:"";
   if(!data){ctlLoading();return}
   if(ctl.loading){ctl.loading=null;$("ctl_status").textContent="";$("ctl_watch").replaceChildren()}
-  ctlWatch(data);
+  ctlWatch(data);ctlFindDraw();
   const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open],repos=data.repos.map(repo=>[repo.id,repo.name,repo.note]);
   ctlDraw("ctl_now",[parts.now,data.settings.paused,data.occupied,data.settings.together,repos,minute,opened,[...ctl.logs.keys()]],editing=>{
     const cards=parts.now.map(task=>ctlCurrent(task,editing?.id==="watch-task-"+task.id?editing:null));
@@ -325,7 +325,7 @@ function renderController(){
   ctlDrawQueue(parts,data,repos,opened);
   ctlDraw("ctl_past",[data.compare,parts.past,repos,parts.now.length,opened,[...ctl.logs.keys()],minute],()=>[...(data.compare?[ctlCompare(data.compare)]:[]),...(parts.past.length?[ctlHeading(tr("Сделано"),parts.past.length),...parts.past.map((task,i)=>ctlPast(task,!i&&!parts.now.length))]:[])]);
   // Just opened (the other tab, the settings or another page stood here), the conversation begins at its last message.
-  ctlStayLow(()=>{ctlDrawLimits(data);ctlDraw("ctl_talk",[data.messages,data.thinking,data.thinker],()=>ctlTalk(data));ctlSettle()},!ctl.read);
+  ctlStayLow(()=>{ctlDrawLimits(data);ctlDraw("ctl_talk",[data.messages,data.thinking,data.thinker,data.finding],()=>ctlTalk(data));ctlSettle()},!ctl.read);
   ctl.read=$("ctl_talk").clientHeight>0;
 }
 // The limits and the local model of the computer the project lives on, not of the one chosen for the terminals.
@@ -558,7 +558,8 @@ function ctlBy(message){
   line.title=message.model||"";return line;
 }
 function ctlTalk(data){
-  const rows=data.messages.map(m=>el("div","ctl-msg "+m.who,...(m.text?[el("p","",m.text)]:[]),...(m.files?.length?ctlKept(m):[]),ctlBy(m)));
+  const rows=data.messages.map(m=>el("div","ctl-msg "+m.who,...(m.text?[el("p","",m.text)]:[]),...(m.files?.length?ctlKept(m):[]),...(/^Found repositories: [1-9]\d*$/.test(m.model_text)?[ctlButton(tr("Посмотреть и подключить"),ctlFindWork,"ctl-link")]:[]),ctlBy(m)));
+  if(data.finding)rows.push(el("div","ctl-msg controller",el("p","ctl-doing",el("span","spinner"),tr("Ищу репозитории…"))));
   // A computer on an earlier version does not say who thinks.
   if(data.thinking)rows.push(data.thinker?.agent?el("div","ctl-msg controller",ctlThinks(data.thinker)):el("div","ctl-msg controller ctl-dim",tr("Думает…")));
   return rows.length?rows:[el("p","ctl-dim",tr("Здесь ваш разговор с контроллером и его уведомления."))];
@@ -595,7 +596,7 @@ function ctlSettings(){
   if(!s)return [el("p","ctl-dim",tr("Загружаю…"))];
   const from=ctlInput("number",s.hours[0]),to=ctlInput("number",s.hours[1]),pace=ctlInput("number",s.per_hour);
   const checks=ctlInput("text",s.checks,"npm test"),memory=ctlInput("textarea",s.memory),paused=ctlInput("checkbox","");paused.checked=s.paused;memory.rows=3;
-  const places=ctl.data.repos.map(ctlRepo),key=ctl.key;
+  const places=ctl.data.repos.map(ctlRepo),key=ctl.key,finds=ctlFindSettings();
   const together=el("select","",...Array.from({length:10},(_,i)=>el("option","",String(i+1))));
   together.value=String(s.together);
   const capacity=el("div","ctl-together",ctlField(tr("Задач одновременно"),together,tr("Каждая идёт в своей рабочей копии. Следующая из очереди начинается сразу, если есть место, в рабочие часы и не на паузе.")));
@@ -610,16 +611,17 @@ function ctlSettings(){
   }
   if(s.together){bounds();$("ctl_form").oninput=bounds}
   const save=async()=>{
+    if(!finds.valid())return;
     const settings={hours:[Number(from.value),Number(to.value)],per_hour:Number(pace.value),checks:checks.value,memory:memory.value,paused:paused.checked};
     if(s.together)settings.together=Number(together.value);
     if(!await ctlSend("controller_project",{id:ctl.id,settings},"Не сохранено"))return;
     for(const place of places)if(ctl.key!==key||!await ctlSend("controller_repo",{id:place.id,about:place.about(),settings:place.settings()},"Не сохранено"))return;
-    openController(key);
+    if(ctl.key===key&&await finds.save())openController(key);
   };
   return [s.together?capacity:ctlField(tr("Задач в час"),pace,tr("Чтобы выбрать число одновременных задач, обновите DeckAway на компьютере проекта.")),
     el("div","ctl-fields ctl-hours",ctlField(tr("Начинать с, час"),from),ctlField(tr("и до, час"),to)),
     el("label","ctl-check",paused,el("span","",tr("Пауза: новые задачи не начинать"))),
-    ...places.map(place=>place.box),ctlButton(tr("Добавить репозиторий"),ctlAdd),
+    ...places.map(place=>place.box),el("div","ctl-pair2",ctlFindButton(),ctlButton(tr("Добавить репозиторий"),ctlAdd)),finds.box,
     // A project from before 3.2 has one command for all of its repositories.
     ...(s.checks?[ctlField(tr("Команда проверки"),checks,tr("Для репозиториев, у которых нет своей."))]:[]),ctlField(tr("Что помнить о проекте"),memory),
     ctlButton(tr("Сохранить"),save,"ctl-btn pri")];

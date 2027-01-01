@@ -13,6 +13,9 @@ class View:
         for row in self.store.rows('SELECT project,COUNT(*) AS n FROM proposals GROUP BY project'):
             count = counts.setdefault(row['project'], {})
             count['asks'] = count.get('asks',0) + row['n']
+        for row in self.store.rows('SELECT project FROM find_state WHERE pending=1'):
+            count = counts.setdefault(row['project'], {})
+            count['asks'] = count.get('asks', 0) + 1
         # What a list or the board says about a project: the task that waits for the owner, else the one worked on, else
         # one that was told to wait for the limits; such tasks are counted apart (`limits`), they ask nothing.
         now, rows = {}, self.store.rows("SELECT project, title, stage, state, data FROM tasks WHERE state IN ('asks', 'running') ORDER BY id DESC")
@@ -74,6 +77,7 @@ class View:
         return {**self.watch.view(identity,tasks), 'id': project['id'], 'name': project['name'], 'settings': settings, 'tasks': tasks, 'compare': self.comparison(project['id']), 'usage': usage,
                 'standing': agents.standing(usage, self.clock()), 'workers': agents.workers(), 'waits': queue['policy'], 'occupied': len(queue['holders']),
                 'repos': repos, 'messages': messages, 'attaches': True,  # The page offers no files to a computer that would lose them.
+                'finding': project['id'] in self.finds.running,
                 'thinking': thinker is not None, 'thinker': thinker or None, 'local': self.local()}
 
     def earlier(self, data):

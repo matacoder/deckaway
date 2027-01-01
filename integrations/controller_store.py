@@ -13,6 +13,8 @@ import time
 
 from .controller_watch_store import SCHEMA as WATCH_SCHEMA
 
+NEWS_SCHEMA = '''CREATE TABLE IF NOT EXISTS news (id INTEGER PRIMARY KEY AUTOINCREMENT, project INTEGER NOT NULL REFERENCES projects(id),
+    task INTEGER NOT NULL, text TEXT NOT NULL, can_stop INTEGER NOT NULL, pictures TEXT NOT NULL, at REAL NOT NULL);'''
 SCHEMA = WATCH_SCHEMA + '''
 CREATE TABLE IF NOT EXISTS projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, settings TEXT NOT NULL, created REAL NOT NULL,
     heard INTEGER NOT NULL DEFAULT 0);
@@ -33,9 +35,11 @@ CREATE TABLE IF NOT EXISTS messages (id INTEGER PRIMARY KEY, project INTEGER NOT
     who TEXT NOT NULL CHECK (who IN ('owner', 'controller', 'event')), text TEXT NOT NULL, task INTEGER, at REAL NOT NULL,
     files TEXT NOT NULL DEFAULT '[]', agent TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '', asks TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS messages_project ON messages(project, id);
-CREATE TABLE IF NOT EXISTS news (id INTEGER PRIMARY KEY AUTOINCREMENT, project INTEGER NOT NULL REFERENCES projects(id),
-    task INTEGER NOT NULL REFERENCES tasks(id), text TEXT NOT NULL, can_stop INTEGER NOT NULL, pictures TEXT NOT NULL, at REAL NOT NULL);
+''' + NEWS_SCHEMA + '''
 CREATE INDEX IF NOT EXISTS news_at ON news(at);
+CREATE TABLE IF NOT EXISTS find_state (project INTEGER PRIMARY KEY REFERENCES projects(id), data TEXT NOT NULL, pending INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS finds (id INTEGER PRIMARY KEY AUTOINCREMENT, project INTEGER REFERENCES projects(id), data TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS finds_project ON finds(project);
 CREATE TABLE IF NOT EXISTS facts (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 '''
 # hours: local time, a task starts only inside them; together: assigned worktrees; per_hour: legacy only; hold: seconds
@@ -43,7 +47,7 @@ CREATE TABLE IF NOT EXISTS facts (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 DEFAULTS = {'hours': [10, 23], 'per_hour': 1, 'together': 2, 'hold': 120, 'checks': '', 'paused': False, 'memory': ''}
 NEWS_KEPT = 7 * 86400
 JSON_FIELDS = ('settings', 'data', 'report', 'notices', 'files', 'local', 'pictures', 'outcome')
-ADDED = (('tasks', 'origin', ''), ('messages', 'files', '[]'), ('messages', 'agent', ''), ('messages', 'model', ''), ('messages', 'asks', ''), ('runs', 'local', '{}'), ('runs', 'outcome', '{}'))
+ADDED = (('repos', 'github', ''), ('messages', 'model_text', ''), ('tasks', 'origin', ''), ('messages', 'files', '[]'), ('messages', 'agent', ''), ('messages', 'model', ''), ('messages', 'asks', ''), ('runs', 'local', '{}'), ('runs', 'outcome', '{}'))
 
 
 class Store:
@@ -56,6 +60,16 @@ class Store:
         self.path.chmod(0o600)
         with self.connect() as db:
             db.executescript(SCHEMA)
+            if any(row['table'] == 'tasks' for row in db.execute('PRAGMA foreign_key_list(news)')):
+                db.execute('BEGIN IMMEDIATE')
+                seq = db.execute("SELECT COALESCE(MAX(seq),0) FROM sqlite_sequence WHERE name='news'").fetchone()[0]
+                db.execute('ALTER TABLE news RENAME TO previous_news')
+                db.execute(NEWS_SCHEMA)
+                db.execute('INSERT INTO news SELECT * FROM previous_news')
+                db.execute('DROP TABLE previous_news')
+                db.execute("UPDATE sqlite_sequence SET seq=? WHERE name='news'", (seq,))
+                db.execute('CREATE INDEX news_at ON news(at)')
+                db.commit()
             # A database from an earlier version; an earlier panel, put back, goes on writing without these columns.
             for table, name, default in ADDED:
                 if name not in {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}:

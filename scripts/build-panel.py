@@ -46,6 +46,7 @@ SCRIPTS = (
     "controller-quality.js",
     "controller-queue.js",
     "controller-watch.js",
+    "controller-finds.js",
     "controller-new.js",
     "controller-compose.js",
     "controller-place.js",

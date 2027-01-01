@@ -7,6 +7,14 @@ Researched independently by Fable 5.2, GPT-6.3 Astra and Gemini Neon, merged her
 core. It replaces phases 3-6 of `harness-of-harnesses.md`, where the orchestrator was a skill inside one agent's
 session. The owner's decisions of 2026-12-30 are in the next section and win over the rest. It becomes 3.0.
 
+## Finding related repositories
+
+Use **Find project repositories** in Work or ask the controller in the conversation. The controller checks the projects folder and siblings of connected repositories up to three levels deep. It skips symbolic links, hidden folders, worktrees and node_modules. It reads the repositories visible to the signed-in GitHub CLI and follows organization lists across pages. Other computers only supply identities for already connected folders. Missing access can leave gaps.
+
+Search settings let you name organizations and opt into daily checks. A paused project skips automatic checks. By default the controller uses organization membership and references in tracked code. You can choose a local model, Claude or Codex. The chosen provider sees the project name and allowed repository names, descriptions and match signals, including unrelated candidates. Unknown visibility counts as private. Rejected suggestions stay dismissed until restored.
+
+Selecting a result shows its commands. Confirm to prepare the reviewed revision. A different offer requires another confirmation. For a local result, preparation and retries use the latest commit in the selected folder. Later tasks use the configured base branch or the remote’s default branch, falling back to HEAD when no remote branch is known. A search sends a single project update and creates no coding task.
+
 ## Worktree preparation
 
 List only task paths in `trees`. Leave duty trees out. The controller prefers clean registered worktrees, then unfinished ones, then missing paths. New worktrees start detached at the configured base. External parents must already exist. Keep project-specific ports and stand names in the setup command. The controller never expands a full pool.

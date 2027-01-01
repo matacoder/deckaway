@@ -28,10 +28,13 @@ def slug(value):
 def origin(folder):
     """`owner/name` on GitHub of a clone, '' for anything else; reads its config only."""
     try:
-        config = (Path(folder) / '.git/config').read_text(errors='replace')
+        file = Path(folder) / '.git/config'
+        if file.is_symlink() or not file.is_file() or file.stat().st_size > 1024 * 1024:
+            return ''
+        config = file.read_text(errors='replace')
     except OSError:
         return ''
-    found = re.search(r'\[remote "origin"\][^\[]*?\n\s*url\s*=\s*\S*github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?\s*\n', config + '\n')
+    found = re.search(r'\[remote "origin"\][^\[]*?\n\s*url\s*=\s*(?:(?:https?|ssh|git)://)?(?:[^/\s]+@)?github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?\s*\n', config + '\n', re.I)
     return found[1].lower() if found else ''
 
 
@@ -108,24 +111,76 @@ def offer(gh, root, name, path=''):
     return {'repo': name, 'path': '', 'folder': str(folder), 'there': there, 'described': not file.returncode, **texts, 'name': texts['name'] or name.partition('/')[2], 'settings': settings}
 
 
+def clean_revision(path):
+    if places.git(path, 'status', '--porcelain', '--untracked-files=all'):
+        raise ValueError('Есть несохранённые изменения')
+    return places.git(path, 'rev-parse', '--verify', 'HEAD^{commit}').strip()
+
+
 class Prepare:
     """The part of the controller that makes a project ready for its first task."""
 
     def prepare(self, d, root):
         """Adds the repository to its project and begins with it; the rest of the project goes on."""
+        confirmed = None
+        identity = d.get('find')
+        if identity:
+            if type(identity) is not int or identity < 1:
+                raise ValueError('Запись не найдена')
+            previous = self.store.rows('''SELECT id FROM tasks WHERE project=? AND json_extract(data,'$.found')=?
+                                          AND json_extract(data,'$.confirmation')=?''',
+                                       d.get('project'), identity, d.get('fingerprint'))
+            if previous:
+                return {'id': d['project'], 'task': previous[0]['id']}
+            confirmed = self.finds.offer(d['project'], d['find'])
+            if confirmed['fingerprint'] != d.get('fingerprint'):
+                return {'changed': confirmed}
+            if not confirmed['settings']['checks']:
+                confirmed['settings']['checks'] = d.get('checks') or ''
+            d = dict(confirmed, project=d['project'], git=confirmed['repo'], repo=confirmed['settings'])
         path, own = d.get('path'), places.checked(d.get('repo') if isinstance(d.get('repo'), dict) else {})
         name = '' if path else slug(d.get('git'))
+        known = ''
+        if not confirmed and self.finds.gh:
+            alias = origin(path) if path and any(r['path'] == path for r in found(root)) else name
+            if alias:
+                try:
+                    metadata = self.finds.gh('api', 'repos/' + slug(alias))
+                    if not metadata.returncode:
+                        known = str(int(json.loads(metadata.stdout)['id']))
+                except (KeyError, TypeError, ValueError, OSError, subprocess.SubprocessError):
+                    pass
         with self.lock:
             project = self.store.one('projects', d.get('project'))
-            folder = local(root, path) if path else place(root, name)[0]
+            folder = Path(confirmed['folder']) if confirmed else local(root, path) if path else place(root, name)[0]
+            if confirmed and confirmed['github'] and self.store.rows('SELECT id FROM repos WHERE project=? AND github=?', project['id'], confirmed['github']):
+                raise ValueError('Этот репозиторий уже в проекте')
             if self.store.rows("SELECT id FROM repos WHERE project=? AND deck='' AND path=?", project['id'], str(folder)):
                 raise ValueError('Этот репозиторий уже в проекте')
             Path(root).mkdir(parents=True, exist_ok=True)
             self.remember(project, d.get('memory'))
-            repo = self.store.add('repos', project=project['id'], name=folder.name, deck='', path=str(folder), note=str(d.get('about') or '')[:300], settings=own)
-            # `base` is there from the start: an answer then goes on with the step instead of queueing the task.
-            self.store.add('tasks', project=project['id'], repo=repo, title=self.tr('Подготовка: {0}').replace('{0}', folder.name), body='', state='running', stage='clone', start_after=self.clock(),
-                           created=self.clock(), started=self.clock(), data={'prepare': True, 'base': 'HEAD', 'git': f'https://github.com/{name}.git' if name else str(folder)})
+            data = {'prepare': True, 'base': 'HEAD', 'git': f'https://github.com/{name}.git' if name else str(folder)}
+            if confirmed:
+                data.update(revision=confirmed['revision'], local_copy=bool(path), found=identity,
+                            confirmation=confirmed['fingerprint'])
+            now = self.clock()
+            with self.store.connect() as db:
+                repo = db.execute("INSERT INTO repos(project,name,deck,path,note,settings,github) VALUES(?,?,'',?,?,?,?)",
+                                  (project['id'], folder.name, str(folder), str(d.get('about') or '')[:300], json.dumps(own),
+                                   confirmed['github'] if confirmed else known)).lastrowid
+                db.execute("""INSERT INTO tasks(project,repo,title,body,state,stage,start_after,created,started,data)
+                              VALUES(?,?,?,'','running','clone',?,?,?,?)""",
+                           (project['id'], repo, self.tr('Подготовка: {0}').replace('{0}', folder.name), now, now, now, json.dumps(data)))
+                if confirmed:
+                    db.execute('DELETE FROM finds WHERE project=? AND id=?', (project['id'], identity))
+                elif known or path:
+                    db.execute('''DELETE FROM finds WHERE project=? AND
+                        ((?<>'') AND json_extract(data,'$.github')=? OR json_extract(data,'$.path')=?)''',
+                               (project['id'], known, known, str(folder)))
+                db.execute('''UPDATE find_state SET pending=EXISTS(
+                    SELECT 1 FROM finds WHERE project=? AND json_extract(data,'$.state')='new'
+                    AND NOT json_extract(data,'$.hidden') AND NOT json_extract(data,'$.archived') AND NOT json_extract(data,'$.fork'))
+                    WHERE project=?''', (project['id'], project['id']))
         return {'id': project['id']}
 
     def remember(self, project, text):
@@ -138,7 +193,7 @@ class Prepare:
     def prepare_again(self, task):
         if not task['data'].get('prepare') or not self.store.move(task['id'], ('cancelled',), 'running', stage='clone', finished=None):
             raise ValueError('Состояние задачи уже изменилось')
-        self.store.update('tasks', task['id'], data={name: task['data'][name] for name in ('prepare', 'git', 'asked') if name in task['data']} | {'base': 'HEAD'})
+        self.store.update('tasks', task['id'], data={name: task['data'][name] for name in ('prepare', 'git', 'asked', 'revision', 'local_copy', 'found', 'confirmation') if name in task['data']} | {'base': 'HEAD'})
 
     def preparing(self, project):
         """Repositories that are not ready yet: nothing else begins in them."""
@@ -175,6 +230,14 @@ class Prepare:
         if task['stage'] == 'clone':
             data['folder'] = repo['path']
             return CLONE, str(Path(repo['path']).parent)
+        if data.get('asked'):
+            data.pop('revision', None)
+            if data.get('local_copy'):
+                repo['settings']['base'] = 'HEAD'
+        if data.get('revision') and task['stage'] == 'setup':
+            if data['local_copy'] and places.git(repo['path'], 'rev-parse', '--verify', 'HEAD^{commit}').strip() != data['revision']:
+                raise ValueError('Репозиторий изменился, повторите поиск')
+            repo['settings']['base'] = data['revision']
         if not data.get('tree'):
             if self.capacity_wait(task, self.queue_state(project)):
                 return None, None
@@ -192,8 +255,10 @@ class Prepare:
             places.check_setup_head(data['tree'], data['base'])
             # A temporary rollout checkout already holds the finished task branch.
             if data.get('asked') and not (data.get('temporary') and data.get('resume') == 'ship'):
-                data['base'] = places.refresh_setup(repo, data['tree'], data['base'])
+                data['base'] = places.refresh_setup(repo, data['tree'], data['base'], local=data.get('local_copy'))
                 self.store.update('tasks', task['id'], data=data)
+            if data.get('revision') and clean_revision(data['tree']) != data['revision']:
+                raise ValueError('Репозиторий изменился, повторите поиск')
             data['setup_ref'] = places.git(data['tree'], 'rev-parse', '--abbrev-ref', 'HEAD').strip()
             self.store.update('tasks', task['id'], data=data)
             data.pop('removed_files', None)

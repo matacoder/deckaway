@@ -1779,9 +1779,27 @@ def controller_service():
         if _controller is None:
             from integrations.controller import Controller
             _controller = Controller(os.path.expanduser('~/.config/cc-panel'), tmux, usage, DEFAULT_LANGUAGE, tr=tray_text, notify=controller_notice, local=local_now, models=controller_models)
+            _controller.finds.root = project_directory.get
+            _controller.finds.gh = gh
+            _controller.finds.remote = remote_repository
+            _controller.finds.computer = remote_computer_name
             _controller.watch.talk = watch_conversation
             _controller.watch.private_roots = file_private_roots
         return _controller
+
+
+def remote_computer_name(deck):
+    try:
+        return remote_decks.get(deck)['name']
+    except (KeyError, ValueError):
+        return tray_text('Компьютер')
+
+
+def remote_repository(deck, path):
+    status, _, body = remote_decks.request(deck, 'GET', '/api/controller_repos', None, timeout=15)
+    if status != 200:
+        raise OSError()
+    return next((row['github'] for row in json.loads(body)['repos'] if row['path'] == path), None)
 
 
 def watch_conversation(source):
@@ -4357,6 +4375,7 @@ ACTIONS.update(file_save=action_file_save, file_mkdir=action_file_mkdir, open_fo
                vault_set=lambda d: vault_service().set(d.get('name'), d.get('value')),
                controller_project=lambda d: controller_service().save_project(d),
                controller_repo=lambda d: controller_service().add_repo(d),
+               controller_find=lambda d: controller_service().finds.act(d),
                controller_prepare=lambda d: controller_service().prepare(d, project_directory.get()),
                controller_say=lambda d: controller_service().say(d),
                controller_watch=lambda d: controller_service().watch.act(d),
@@ -5012,7 +5031,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"names": vault_service().names()})
             except (ValueError, OSError):
                 return self.send_json(400, {"error": "Не удалось прочитать секреты"})
-        if parsed.path in ("/api/controllers", "/api/controller", "/api/controller_offer", "/api/controller_repos", "/api/controller_log", "/api/controller_shot", "/api/controller_file",
+        if parsed.path in ("/api/controllers", "/api/controller_finds", "/api/controller", "/api/controller_offer", "/api/controller_repos", "/api/controller_log", "/api/controller_shot", "/api/controller_file",
                            "/api/controller_waiting", "/api/controller_news_picture"):
             return self.controller_request(parsed.path, parse_qs(parsed.query))
         if parsed.path == "/api/decisions":
@@ -5408,7 +5427,11 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if route == "/api/controllers":
                 return self.send_json(200, service.overview())
+            if route == "/api/controller_finds":
+                return self.send_json(200, service.finds.view(int(query["id"][0])))
             if route == "/api/controller_offer":
+                if "find" in query:
+                    return self.send_json(200, service.finds.offer(int(query["id"][0]), int(query["find"][0])))
                 from integrations import controller_prepare
                 return self.send_json(200, controller_prepare.offer(gh, project_directory.get(), query.get("repo", [""])[0], query.get("path", [""])[0]))
             if route == "/api/controller_repos":

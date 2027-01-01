@@ -155,13 +155,18 @@ def check_setup_head(tree, base):
         raise ValueError('Проверьте рабочую копию')
 
 
-def refresh_setup(repo, tree, base):
+def refresh_setup(repo, tree, base, local=False):
     """Retry from the current main branch without overwriting ignored local settings."""
     path, branch = repo['path'], repo['settings']['base'] or 'HEAD'
     fetch(path, branch)
     new = git(path, 'rev-parse', '--verify', f'{branch}^{{commit}}').strip()
     if new != base:
-        git(tree, 'merge', '-q', '--ff-only', '--no-overwrite-ignore', new, timeout=300)
+        if local:
+            # The owner's branch can have moved sideways. Only move the clean
+            # preparation checkout, never reset a branch in the owner's folder.
+            git(tree, 'checkout', '-q', '--detach', '--no-overwrite-ignore', new, timeout=300)
+        else:
+            git(tree, 'merge', '-q', '--ff-only', '--no-overwrite-ignore', new, timeout=300)
         check_setup_head(tree, new)
     return new
 

@@ -1422,5 +1422,289 @@ class ChoiceTest(unittest.TestCase):
         self.assertIsNone(agents.report('nothing'))
 
 
+class FindTest(ControllerCase):
+    def setUp(self):
+        super().setUp()
+        self.find = self.control.finds
+        self.find.root = lambda: self.root
+        self.git('remote', 'add', 'origin', 'git@github.com:Club/App.git')
+        self.items = [dict(id=i, full_name='club/' + ('app' if i == 1 else 'bot' + str(i)), owner={'type': 'Organization'},
+                           private=i == 2, description='secret' if i == 2 else 'tennis') for i in range(1, 103)]
+        self.fail_page = False
+        self.find.gh = self.gh
+
+    def gh(self, api, route, *args):
+        if route.startswith('user/orgs'):
+            data = [{'login': 'club'}]
+        elif route.startswith('user/repos'):
+            data = self.items[:1]
+        elif route.startswith('orgs/club/repos'):
+            if self.fail_page and route.endswith('=2'):
+                raise OSError()
+            data = self.items[:100] if route.endswith('=1') else self.items[100:]
+        elif route.startswith('repos/club/'):
+            data = next(r for r in self.items if r['full_name'] == route[6:])
+        else:
+            raise AssertionError(route)
+        return subprocess.CompletedProcess([], 0, json.dumps(data), '')
+
+    def test_inventory_retry_and_one_notice(self):
+        self.fail_page = True
+        self.find.scan(self.project)
+        self.assertEqual(len(self.find.view(self.project)['finds']), 99)
+        self.fail_page = False
+        self.find.scan(self.project)
+        found = self.find.view(self.project)['finds']
+        self.assertEqual(len(found), 101)
+        self.find.act(dict(project=self.project, do='reject', id=found[0]['id']))
+        self.items[1]['full_name'] = 'club/renamed'
+        self.find.scan(self.project)
+        self.assertEqual(len(self.find.view(self.project)['finds']), 100)
+        self.assertEqual(len(self.control.store.rows('SELECT * FROM news')), 1)
+        self.assertEqual(self.control.waiting(self.control.store.mark())['news'][0]['task_id'], 0)
+        self.assertFalse(self.control.store.rows('SELECT * FROM tasks'))
+        self.assertNotIn('secret', self.control.store.rows('SELECT model_text FROM messages')[0]['model_text'])
+
+    def test_consent_and_batch_retry(self):
+        self.find.act(dict(project=self.project, do='settings', judge='codex', private=False, daily=True))
+        calls = []
+
+        def answer(engine, project, judge, prompt):
+            calls.append(prompt)
+            self.assertNotIn('secret', prompt)
+            if len(calls) == 2:
+                raise RuntimeError()
+            return 'Result:\n```json\n' + json.dumps({str(i): [True, 'ok'] for i in range(40)}) + '\n```'
+
+        with patch('integrations.controller_watch_model.cloud', side_effect=answer):
+            self.find.scan(self.project)
+            self.find.scan(self.project)
+        self.assertEqual(len(calls), 4)
+        self.assertNotIn('bot3"', calls[-2])
+        self.assertTrue(all('secret' not in prompt for prompt in calls))
+
+    def test_search_request_without_code_task(self):
+        with patch.object(self.find, 'launch') as launch:
+            self.control.say(dict(project=self.project, text='Найди остальные репозитории этого проекта'))
+            launch.assert_called_once_with(self.project)
+        self.assertFalse(self.control.store.rows('SELECT * FROM tasks'))
+
+    def test_find_without_checks_can_join(self):
+        folder = self.root / 'bot'
+        self.git('clone', '-q', str(self.repo), str(folder))
+        self.git('remote', 'set-url', 'origin', 'https://github.com/club/bot2.git', at=folder)
+        self.find.scan(self.project)
+        row = next(r for r in self.find.view(self.project)['finds'] if r['path'])
+        offer = self.find.offer(self.project, row['id'])
+        self.assertFalse(offer['settings']['checks'])
+        result = self.control.prepare(dict(project=self.project, find=row['id'], fingerprint=offer['fingerprint']), self.root)
+        self.assertEqual(result['id'], self.project)
+        self.assertEqual(self.control.store.rows('SELECT data FROM tasks')[0]['data']['found'], row['id'])
+
+    def test_nested_repository_must_be_confirmed_again(self):
+        folder = self.root / 'group' / 'nested'
+        folder.parent.mkdir()
+        self.git('clone', '-q', str(self.repo), str(folder))
+        self.git('remote', 'set-url', 'origin', 'https://github.com/club/bot2.git', at=folder)
+        self.find.scan(self.project)
+        row = next(r for r in self.find.view(self.project)['finds'] if r['path'])
+        offer = self.find.offer(self.project, row['id'])
+        request = dict(project=self.project, find=row['id'], fingerprint=offer['fingerprint'], checks='true')
+        (folder / '.deckaway').mkdir()
+        (folder / '.deckaway/project.json').write_text('{"checks":"pytest"}')
+        self.git('add', '.', at=folder)
+        self.git('-c','user.name=Owner','-c','user.email=test@example.test','commit','-qm','new',at=folder)
+        new = self.control.prepare(request, self.root)['changed']
+        self.assertFalse(self.control.store.rows('SELECT * FROM tasks'))
+        self.assertEqual(new['settings']['checks'], 'pytest')
+        accepted = dict(request, fingerprint=new['fingerprint'])
+        (folder / 'personal.txt').write_text('private')
+        (folder / 'a.txt').write_text('unfinished')
+        self.control.prepare(accepted, self.root)
+        self.assertIn('task', self.control.prepare(accepted, self.root))
+        self.assertEqual(len(self.control.store.rows('SELECT * FROM tasks')), 1)
+        self.assertNotIn(row['id'], [r['id'] for r in self.find.view(self.project)['finds']])
+
+    def test_retry_after_fix_uses_new_commit(self):
+        self.retry_local(False)
+
+    def test_retry_after_switching_to_divergent_branch(self):
+        self.retry_local(True)
+
+    def retry_local(self, diverged):
+        folder = self.root / 'bot'
+        self.git('clone', '-q', str(self.repo), str(folder))
+        self.git('remote', 'remove', 'origin', at=folder)
+        self.git('remote', 'add', 'origin', 'https://github.com/club/bot2.git', at=folder)
+        self.git('update-ref', 'refs/remotes/origin/main', 'HEAD', at=folder)
+        self.git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main', at=folder)
+        self.git('-c', 'user.name=Owner', '-c', 'user.email=test@example.test', 'commit', '--allow-empty', '-qm', 'local', at=folder)
+        (folder / 'personal.txt').write_text('private')
+        self.find.scan(self.project)
+        row = next(r for r in self.find.view(self.project)['finds'] if r['path'])
+        offer = self.find.offer(self.project, row['id'])
+        self.assertEqual(offer['settings']['base'], 'origin/main')
+        self.control.prepare(dict(project=self.project, find=row['id'], fingerprint=offer['fingerprint'],
+                                  checks='test -f fixed && test ! -f personal.txt'), self.root)
+        task = self.control.store.rows('SELECT id FROM tasks')[0]['id']
+        self.turn(6)
+        self.assertEqual(self.state(task)['state'], 'asks')
+        if diverged:
+            self.git('checkout', '-qb', 'different', 'origin/main', at=folder)
+        (folder / 'fixed').touch()
+        self.git('add', 'fixed', at=folder)
+        self.git('-c', 'user.name=Owner', '-c', 'user.email=test@example.test', 'commit', '-qm', 'fix', at=folder)
+        self.control.act(dict(id=task, do='answer', text='retry'))
+        self.turn(6)
+        self.assertEqual(self.state(task)['state'], 'done')
+        self.assertTrue((folder / 'personal.txt').exists())
+
+    def test_next_task_excludes_unpushed_local_commit(self):
+        folder = self.root / 'bot'
+        self.git('clone', '-q', str(self.repo), str(folder))
+        self.git('remote', 'set-url', 'origin', 'https://github.com/club/bot2.git', at=folder)
+        (folder / 'local-only').touch()
+        self.git('add', 'local-only', at=folder)
+        self.git('-c', 'user.name=Owner', '-c', 'user.email=test@example.test', 'commit', '-qm', 'local', at=folder)
+        self.find.scan(self.project)
+        row = next(r for r in self.find.view(self.project)['finds'] if r['path'])
+        offer = self.find.offer(self.project, row['id'])
+        self.control.prepare(dict(project=self.project, find=row['id'], fingerprint=offer['fingerprint'],
+                                  checks='test -f local-only'), self.root)
+        self.turn(6)
+        task = self.control.store.rows('SELECT state, repo FROM tasks')[0]
+        self.assertEqual(task['state'], 'done')
+        repo = self.control.store.one('repos', task['repo'])
+        self.assertEqual(repo['settings']['base'], 'origin/main')
+        self.git('remote', 'set-url', 'origin', str(self.repo), at=folder)
+        tree, base = places.take(repo, self.control.runs.tree(2), 'next-task', set(), [])
+        self.assertEqual(base, self.git('rev-parse', 'main').strip())
+        self.assertFalse((tree / 'local-only').exists())
+
+    def test_partial_model_answer_keeps_results_and_uses_signals_for_omissions(self):
+        self.items = self.items[:3]
+        self.find.act(dict(project=self.project, do='settings', judge='codex', private=True, daily=True))
+        with patch('integrations.controller_watch_model.cloud', return_value='{"0":[false,"uncertain"]}') as cloud:
+            self.find.scan(self.project)
+            self.find.scan(self.project)
+        cloud.assert_called_once()
+        found = self.find.view(self.project)['finds']
+        self.assertCountEqual([r['sure'] for r in found], ['likely', 'maybe'])
+        self.assertTrue(any('uncertain' in r['reason'] for r in found))
+
+    def test_empty_find_does_not_start_search(self):
+        store = self.control.store
+        store.say(self.project, 'owner', 'How is the task going?')
+        with patch.object(self.find, 'launch') as launch, patch.object(self.control, 'quick', return_value=({'find': '', 'reply': 'OK'}, {})):
+            self.control.reply(store.one('projects', self.project), store.rows('SELECT * FROM messages'))
+            launch.assert_not_called()
+
+    def test_remote_connection_clears_pending(self):
+        self.items = self.items[:2]
+        self.find.scan(self.project)
+        self.find.remote = lambda deck, path: 'club/bot2'
+        self.control.add_repo(dict(project=self.project, deck='desk', path='/work/bot'))
+        self.assertFalse(self.find.view(self.project)['finds'])
+        self.assertFalse(self.control.overview()['projects'][0]['counts'].get('asks'))
+
+    def test_unrelated_access_failure_does_not_keep_gone_offer(self):
+        self.items = self.items[:2]
+        self.find.scan(self.project)
+        self.items.pop()
+        self.find.act(dict(project=self.project, do='settings', judge='none', private=False, orgs=['other']))
+        self.find.scan(self.project)
+        self.assertFalse(self.find.view(self.project)['finds'])
+
+    def test_find_and_task_in_one_message(self):
+        store = self.control.store
+        store.say(self.project, 'owner', 'Find repositories and fix the button')
+        report = dict(find=True, reply='On it', tasks=[dict(title='Fix button')])
+        with patch.object(self.find, 'launch') as launch, patch.object(self.control, 'quick', return_value=(report, {})):
+            self.control.reply(store.one('projects', self.project), store.rows('SELECT * FROM messages'))
+            launch.assert_called_once_with(self.project)
+        self.assertEqual(store.rows('SELECT title FROM tasks'), [{'title': 'Fix button'}])
+        self.assertTrue(store.rows("SELECT id FROM messages WHERE text='On it'"))
+
+    def test_skipped_folder_and_files_do_not_block_other_folders(self):
+        from integrations import controller_finds_sources as source
+        root = self.root / 'projects'
+        denied = root / 'data'
+        denied.mkdir(parents=True)
+        other = root / 'other'
+        (other / '.git').mkdir(parents=True)
+        for i in range(5):
+            (root / str(i)).touch()
+        original = Path.iterdir
+        def listing(path):
+            if path == denied:
+                raise PermissionError()
+            return original(path)
+        sources, found = [], []
+        with patch.object(Path, 'iterdir', listing):
+            self.find.read(sources, 'folders', source.folders([root], limit=2), found.append)
+        self.assertEqual(found, [other])
+        self.assertEqual(sources[0]['state'], 'unavailable')
+        with self.assertRaises(source.UnsafeRoot):
+            list(source.folders([Path.home()]))
+        self.assertEqual(list(source.folders([root, Path.home()])), [other])
+
+    def test_manual_request_during_daily_scan(self):
+        self.items = self.items[:1]
+        self.find.running.add(self.project)
+        self.find.act(dict(project=self.project))
+        with patch.object(self.control, 'notice') as notice:
+            self.find.scan(self.project)
+            notice.assert_called_once()
+        message = self.control.store.rows('SELECT text FROM news')[0]['text']
+        self.assertNotIn('folders', message)
+        self.assertNotIn('GitHub · orgs', message)
+
+    def test_deleted_origin_does_not_keep_stale_github_offers(self):
+        self.items = self.items[:3]
+        self.find.scan(self.project)
+        folder = self.root / 'offline-clone'
+        self.git('clone', '-q', str(self.repo), str(folder))
+        self.git('remote', 'set-url', 'origin', 'https://github.com/elsewhere/deleted.git', at=folder)
+        self.items.pop()
+        def missing(api, route, *args):
+            if route == 'repos/elsewhere/deleted':
+                return subprocess.CompletedProcess([], 1, '', '404')
+            return self.gh(api, route, *args)
+        self.find.gh = missing
+        self.find.scan(self.project)
+        view = self.find.view(self.project)
+        self.assertEqual([r['name'] for r in view['finds']], ['club/bot2'])
+        self.assertTrue(all(s['state'] == 'checked' for s in view['sources']))
+
+    def test_missing_remote_folder_is_not_retried(self):
+        self.control.add_repo(dict(project=self.project, deck='desk', path='/elsewhere'))
+        self.find.remote = lambda deck, path: None
+        self.find.computer = lambda deck: 'Office'
+        self.find.scan(self.project)
+        state = self.find.state(self.project)
+        self.assertEqual(state['attempts'], 0)
+        self.assertIn(('Office', 'unavailable'), [(s['name'], s['state']) for s in state['sources']])
+
+    def test_news_migration_keeps_deleted_high_water_mark(self):
+        store = self.control.store
+        task = self.task()
+        with store.connect() as db:
+            db.execute('DROP TABLE news')
+            db.execute("""CREATE TABLE news(id INTEGER PRIMARY KEY AUTOINCREMENT, project INTEGER REFERENCES projects(id),
+                       task INTEGER REFERENCES tasks(id), text TEXT, can_stop INTEGER, pictures TEXT, at REAL)""")
+            for number in [41, 90]:
+                db.execute("INSERT INTO news VALUES(?,?,?,'old',0,'[]',1)", (number, self.project, task))
+            db.execute('DELETE FROM news WHERE id=90')
+        migrated = Store(store.path)
+        self.assertEqual(migrated.rows('SELECT id FROM news'), [{'id': 41}])
+        self.assertEqual(migrated.report(self.project, 0, 'found', False, []), 91)
+
+    def test_remote_clone_is_compared_only_by_attached_path(self):
+        self.control.add_repo(dict(project=self.project, deck='desk', path='/work/not-the-name'))
+        self.find.remote = lambda deck, path: 'club/bot2'
+        self.find.scan(self.project)
+        self.assertNotIn('club/bot2', [r['name'] for r in self.find.view(self.project)['finds']])
+
+
 if __name__ == '__main__':
     unittest.main()

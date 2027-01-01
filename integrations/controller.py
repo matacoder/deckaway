@@ -15,6 +15,7 @@ import time
 
 from . import controller_agents as agents, controller_briefs as briefs, controller_local as launcher, controller_places as places, controller_shots as shots
 from .controller_additions import Additions
+from .controller_finds import Finds
 from .controller_files import Files, folders, worded
 from .controller_judge import Judge, named
 from .controller_limits import Limits
@@ -49,6 +50,7 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
         self.notify = notify or (lambda text, task: None)  # A notification of this computer; Telegram comes for the news itself.
         self.lock, self.thread, self.crowded = threading.RLock(), None, {}
         self.watch = Watch(self)
+        self.finds = Finds(self)
         self.looked_back = False  # Questions of an earlier version are looked through once after a start.
         self.thinking = {}  # {project: the agent and model asked right now, {} until one is}
 
@@ -57,6 +59,8 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
             self.thread = threading.Thread(target=self.loop, name='deckaway-controller', daemon=True)
             self.thread.start()
             self.watch.start()
+            if self.finds.root:
+                threading.Thread(target=self.finds.loop, daemon=True).start()
 
     def loop(self):
         while True:
@@ -586,7 +590,10 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
             path = git(Path(path).expanduser(), 'rev-parse', '--show-toplevel').strip()
         if self.store.rows('SELECT id FROM repos WHERE project=? AND deck=? AND path=?', project['id'], deck, path):
             raise ValueError('Этот репозиторий уже в проекте')
-        return {'id': self.store.add('repos', project=project['id'], name=Path(path).name, deck=deck, path=path, note=str(d.get('note') or '')[:300], settings=places.checked(d.get('settings') or {}))}
+        identity = self.store.add('repos', project=project['id'], name=Path(path).name, deck=deck, path=path,
+                                  note=str(d.get('note') or '')[:300], settings=places.checked(d.get('settings') or {}))
+        self.finds.connected(project['id'], identity, deck, path)
+        return {'id': identity}
 
     def add_task(self, project, repo, title, body='', card='', now=False, files=(), local=False, place=False, more=None):
         """The owner hears of it and can say no. `now`: the owner's own wish, begun at once whatever the hour;
@@ -664,6 +671,9 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
         project = self.store.one('projects', d.get('project'))
         files = self.received(project['id'], d.get('attachments'))
         text = worded(d.get('text'), 8000, 'Сообщение', files)
+        if self.finds.root and not files and re.fullmatch(r'(?i)\s*(?:найди|поищи|find|search for) (?:остальные |все |другие |other |all |missing )?(?:репозитории(?: этого проекта| проекта)?|repositories(?: for this project)?)[.!? ]*', text):
+            self.store.say(project['id'], 'owner', text, task=0)
+            return self.finds.act({'project': project['id']})
         if not any(not repo['deck'] for repo in self.store.rows('SELECT deck FROM repos WHERE project=?', project['id'])):
             raise ValueError('Сначала добавьте репозиторий в проект')
         self.say_with(project['id'], text, files)
@@ -693,6 +703,9 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
                 self.thinking.pop(project['id'], None)
 
     def reply(self, project, messages):
+        for message in messages:
+            if message.get('model_text'):
+                message['text'] = message['model_text']
         repos = self.repos_of(project['id'])
         # Every open task, however old: a message may belong to any of them.
         tasks = self.store.rows("""SELECT * FROM tasks WHERE project=? AND (state IN ('queued', 'running', 'asks') OR id IN
@@ -717,6 +730,9 @@ class Controller(Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions
         if isinstance(report.get('reply'), str) and report['reply'].strip():
             self.store.say(project['id'], 'controller', report['reply'].strip()[:4000], **author, asks=str(messages[-1]['id']) if report.get('waits') is True else '')
         self.carry_out(project, repos, messages, report, project['heard'])
+        search = report.get('find')
+        if self.finds.root and (search is True or isinstance(search, str) and search.strip()):
+            self.finds.act(dict(project=project['id'], org='' if search is True else search.strip()))
 
     def quick(self, project, ask, states, seen):
         """A light model that can only look at the files of the conversation; the next vendor when one does not answer.

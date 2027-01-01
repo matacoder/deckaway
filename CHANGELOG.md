@@ -7,6 +7,7 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 - **Controllers roll finished work out instead of leaving it in a branch.** Where a repository has no rollout command, the controller reads the project's instructions, skills, scripts and CI, saves the command it finds, tells you about it and rolls out by itself. Without a documented procedure it rebases onto the main branch and pushes there with the project's hooks on. You can change the command and switch automatic rollout off in the project's settings.
 - Finished tasks left in branches earlier now have the "Roll out" button too.
 - **A free local model writes the code of small tasks by itself.** If it is busy, unavailable or its work is sent back, a cloud agent takes over without a question. Update DeckAway on the model's computer to 3.15.0 or newer. A task you asked to be done locally still stays local.
+- Projects can discover related local and GitHub repositories, review commands and connect selected matches.
 
 ## 3.16.3
 

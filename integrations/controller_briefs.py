@@ -293,6 +293,7 @@ def talk(project, repos, tasks, messages, memory, language, states, seen=''):
              'This controller conversation, its attachments and task cards belong to DeckAway. If the owner reports a fault in them and DeckAway is absent from the repositories, explain that and create no task for it. Turn other wishes into tasks at once, without asking to confirm; the owner is notified and can cancel. Ask only if you cannot tell what is wanted. '
              'The code of a task is written by a cloud agent, or by the owner\'s own local model when the owner asks for that. '
              'A described problem is a wish to have it solved. What the owner asks for is begun at once; put it in the queue only when the owner says it can wait. One result is one task. Answer questions about the work from the facts below; if they do not say, say so.',
+             'For a request to find missing repositories return an extra JSON field "find" with the organization the owner named or boolean true if no organization was named. Do not make a code task for the search itself. Keep other requests in tasks and reply. Otherwise omit find.',
              RULES, '## Repositories\n' + '\n'.join(f"- {r['name']}: {r['note'] or r['path']} ({released(r)}){' (on another computer: tasks cannot run there yet)' if r['deck'] else ''}" for r in repos),
              '## Tasks\n' + ('\n'.join(listed(task, {r['id']: r['name'] for r in repos}) for task in tasks) or 'none'), SORTING,
              '## Limits of the agents\n' + ', '.join(f'{agent}: {state}' for agent, state in states.items())]
