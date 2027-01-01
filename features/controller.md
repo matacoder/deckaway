@@ -290,7 +290,7 @@ Each native run has the same private `in`, `out`, `err`, and atomic `exit` files
 `controller_windows.py` starts an isolated Python supervisor directly, without psmux: headless programs
 need pipes rather than a terminal, and a Job Object provides descendant ownership. A waiting Python
 child is assigned to the kill-on-close job before a stdin handshake allows it to launch the agent.
-The supervisor requests `CREATE_BREAKAWAY_FROM_JOB` so it also leaves a launcher job; if Windows policy forbids that, starting the run fails before an agent starts. The supervisor outlives the panel. A short startup reservation and durable cancel file also cover a restart before the supervisor publishes its identity. Its PID, Windows creation time and random job name are kept in
+The supervisor requests `CREATE_BREAKAWAY_FROM_JOB` so it also leaves a launcher job; where the outer job forbids that, the run stays in it and still outlives the panel's process. The supervisor outlives the panel. A short startup reservation and durable cancel file also cover a restart before the supervisor publishes its identity. Its PID, Windows creation time and random job name are kept in
 `process.json`; a new panel holds a process handle and verifies its creation time before opening the
 job. Stop terminates and drains the job, then waits for that original supervisor. Natural completion
 also stops remaining descendants before publishing the exit code. A supervisor crash closes the job;
@@ -347,4 +347,4 @@ Remaining proof requires a real Windows run: vendor authentication and permissio
 installed sandbox policy, Edge rendering, antivirus/file-lock timing, and Scheduled Task stop/restart
 behavior under the owner's Windows policies. CI covers job/process behavior on its runner but is not
 proof for every desktop policy. In particular a parent Job Object imposed by another launcher may
-restrict breakaway or nested jobs; failure to break away or assign a job fails the run closed before the agent starts.
+restrict breakaway or nested jobs; a run that may not break away stays in the launcher's job, and failure to assign its own job fails it closed before the agent starts.

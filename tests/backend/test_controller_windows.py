@@ -225,3 +225,14 @@ class NativeControllerTests(unittest.TestCase):
         self.assertLess(len(subprocess.list2cmdline(argv)), 1000)
         self.assertNotIn('x' * 40000, argv)
         self.assertEqual(json.loads((brief_folder / 'command.json').read_text())['argv'][1], 'x' * 40000)
+
+class DetachTest(unittest.TestCase):
+    def test_a_job_that_forbids_leaving_it_keeps_the_run(self):
+        started = object()
+        with patch.object(windows.subprocess, 'Popen', side_effect=[PermissionError(), started]) as popen:
+            self.assertIs(windows.detached(['x'], {}), started)
+        flags = [call.kwargs['creationflags'] for call in popen.call_args_list]
+        self.assertEqual([bool(flag & 0x01000000) for flag in flags], [True, False])
+        with patch.object(windows.subprocess, 'Popen', side_effect=PermissionError()), self.assertRaises(PermissionError):
+            windows.detached(['x'], {})
+

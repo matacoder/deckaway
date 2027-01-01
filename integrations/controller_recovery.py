@@ -9,8 +9,10 @@ design and the journey reviews are asked for the last polish only so many times:
 A code review knows what was sent back before it (`told`) and tells apart what must be fixed and what can stay (`later`).
 Trouble: an error of the program's own work (network, git) is tried again after a pause before the owner hears of it.
 """
+from pathlib import Path
 import re
 import subprocess
+import traceback
 
 from . import controller_agents as agents, controller_briefs as briefs, controller_places as places
 from .controller_limits import everywhere
@@ -182,7 +184,8 @@ class Recovery:
         """-> will it be tried again by itself."""
         found = self.as_left(task)
         times = found['data'].get('stumbles', 0)
-        print(f"Controller task {task['id']} at {found['stage']}: {type(error).__name__}", flush=True)
+        place = [f'{Path(step.filename).name}:{step.lineno}' for step in traceback.extract_tb(error.__traceback__)[-3:]]
+        print(f"Controller task {task['id']} at {found['stage']}: {type(error).__name__} ({' > '.join(place)})", flush=True)
         if times >= len(PAUSES) or found['state'] not in ('queued', 'running'):
             return False
         until = self.clock() + PAUSES[times]

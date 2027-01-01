@@ -174,7 +174,13 @@ def atomic(path, value):
         stream.write(value.encode('utf-8'))
         stream.flush()
         os.fsync(stream.fileno())
-    os.replace(temporary, path)
+    for attempt in range(20):
+        try:
+            return os.replace(temporary, path)
+        except PermissionError:  # Somebody reads the old file at this very moment: the panel, or an antivirus.
+            if attempt == 19:
+                raise
+            time.sleep(0.05)
 
 
 def kernel():
@@ -291,14 +297,23 @@ def environment(given):
     return env
 
 
+def detached(argv, env):
+    """Break away from the launcher's job too: stopping the panel's Scheduled Task must not end runs. Where the outer
+    job forbids that, the run stays in it: it outlives the panel's process, and a run lost with the whole job is
+    found dead and started again like any other."""
+    for breakaway in (0x01000000, 0):
+        try:
+            return subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    env=env, creationflags=0x08000000 | 0x00000200 | breakaway, close_fds=True)
+        except PermissionError:
+            if not breakaway:
+                raise
+
+
 def start(folder, argv, tree, given):
     atomic(folder / 'command.json', json.dumps({'argv': argv, 'tree': str(tree)}, ensure_ascii=False))
-    # Break away from the panel's launcher job too (Scheduled Task stop must not end runs).
-    # If policy forbids breakaway, fail before any agent can start. Briefs stay in private files.
     try:
-        process = subprocess.Popen([python(), '-I', str(Path(__file__).resolve()), 'supervise', str(folder)],
-                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                   env=environment(given), creationflags=0x08000000 | 0x00000200 | 0x01000000, close_fds=True)
+        process = detached([python(), '-I', str(Path(__file__).resolve()), 'supervise', str(folder)], environment(given))
     except (OSError, ValueError):
         atomic(folder / 'exit', '126')
         raise
