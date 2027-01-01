@@ -134,6 +134,13 @@ function Set-DeckAwaySettingsOwner([string]$Path, $Identity) {
     Assert-DeckAwayOwned $Path $Identity.User
 }
 
+function Set-DeckAwayConfigOwner([string]$Config, $Identity) {
+    # What an elevated installer creates belongs to Administrators, and the panel's limited task cannot read it.
+    # The folder itself was checked and closed to others before, so only our own files are in it.
+    & (Join-Path $env:SystemRoot 'System32\icacls.exe') $Config /setowner "*$($Identity.User.Value)" /T /L /C /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "DeckAway could not give $Config to your account." }
+}
+
 function Assert-DeckAwaySource([string]$Path, [Security.Principal.SecurityIdentifier]$Sid) {
     Assert-DeckAwayOwned $Path $Sid
     $rights = [Security.AccessControl.FileSystemRights]
@@ -352,6 +359,7 @@ function Register-DeckAway([string]$Root, [string]$Address, [string]$Config, $Id
     $switched = $false
     try {
         Set-DeckAwaySettingsOwner $settingsPath $Identity
+        Set-DeckAwayConfigOwner $Config $Identity
         $action = New-ScheduledTaskAction -Execute $pythonw -Argument '-m integrations.windows_native run' -WorkingDirectory $Root
         $trigger = New-ScheduledTaskTrigger -AtLogOn -User $Identity.Name
         $principal = New-ScheduledTaskPrincipal -UserId $Identity.Name -LogonType Interactive -RunLevel Limited
