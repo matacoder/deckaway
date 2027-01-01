@@ -4,6 +4,8 @@ Versions follow [semver](https://semver.org). Install a version with `sudo ./upd
 
 ## Unreleased
 
+- Desktop projects show Conversation and Watchers together above the right column and hide the session sidebar until you return to the session.
+
 - Controller conversations now preview photos, download saved files and ask before sending without a failed upload. When a reader misses a screenshot, the controller tries another reader and can still start work from the message.
 
 ## 3.16.2

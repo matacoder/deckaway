@@ -13,7 +13,7 @@ function decisionDecks(){return [selectedDeck||"",...otherDecks.map(d=>d.id).fil
 function decisionsKey(){return decisionDecks().join(",")}
 function decisionDeckName(deck){return deck===(selectedDeck||"")?currentDeckName():(otherDecks.find(d=>d.id===deck)||{}).name||""}
 const decisionRef=item=>item.deck+"/"+item.id;
-function decisionsShown(){return $("project_dlg").open&&project.tab==="decisions"&&!document.hidden}
+function decisionsShown(){return $("project_dlg").open&&project.tab==="decisions"&&!document.hidden&&!(ctl.on&&projectDocked())}
 function decisionFocused(){return Boolean(document.activeElement?.closest?.("#decisions_list .dec-card"))}
 // A finger or the mouse is on the list: a redraw now would move or replace what is being pressed, and its click
 // would go nowhere (Safari does not focus a pressed button, so focus alone does not tell).
@@ -316,6 +316,11 @@ function markDecisionCount(){
   const count=inboxCount(),tab=$("project_tabs").querySelector('[data-tab="decisions"]');
   if(tab)tab.dataset.count=count?String(count):"";
   const button=$("b_project");button.dataset.count=count?String(count):"";
+  const questions=$("ctl_questions");
+  questions.hidden=!count||!active;
+  questions.dataset.count=button.dataset.count;
+  questions.title=tr("Ждут ответа: {0}",[count]);
+  questions.setAttribute("aria-label",questions.title);
   button.setAttribute("aria-label",count?tr("Ждут ответа: {0}",[count]):tr("Скрыть или показать панель проекта"));
 }
 // The session lists (every few seconds) carry each session's count of waiting decisions: a change there asks

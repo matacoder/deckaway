@@ -74,3 +74,34 @@ test('hidden restore starts the slow notice timer only with the request',async()
   expect(w.eval('ctl.read')).toBe(false);
  }finally{w.close()}
 });
+
+test('desktop project keeps the question count but pauses the hidden dock until returning',async()=>{
+ let asked=0;
+ const w=boot({...routes(),'/api/sessions':()=>({sessions:[session('alpha',{decisions:2})]}),
+  '/api/files':()=>({path:'/work',home:'/work',entries:[]}),'/api/git/changes':()=>({repo:'/work',branch:'main',files:[],skipped:0}),
+  '/api/controller':()=>empty,'/api/decisions':()=>{asked++;return {decisions:[]}}});
+ try{
+  await settle();
+  w.openProject('decisions');await settle();
+  expect(w.decisionsShown()).toBe(true);
+  const before=asked;
+  w.openController('1');await settle();
+  expect(w.decisionsShown()).toBe(false);
+  const button=w.document.getElementById('ctl_questions');
+  expect(button.hidden).toBe(false);
+  expect(button.dataset.count).toBe('2');
+  expect(button.querySelector('svg.ui-icon use').getAttribute('href')).toBe('#i-help');
+  w.showQuestions();await settle();
+  expect(asked).toBe(before);
+  button.click();await settle();
+  expect(w.decisionsShown()).toBe(true);
+  expect(asked).toBeGreaterThan(before);
+  for(const tab of ['files','changes']){
+   w.openController('1');
+   if(tab==='files')w.openFiles();else w.openHistory();
+   await settle();
+   expect(w.document.body.classList.contains('ctl-on')).toBe(false);
+   expect(w.document.querySelector('#project_tabs .on').dataset.tab).toBe(tab);
+  }
+ }finally{w.close()}
+});

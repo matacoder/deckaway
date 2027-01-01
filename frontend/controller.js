@@ -225,6 +225,7 @@ function closeController(){
   ++ctl.opening;clearTimeout(ctl.delay);
   ctl.on=ctl.read=false;clearInterval(ctl.timer);document.body.classList.remove("ctl-on");
   $("board_title").textContent=tr("Пульт");renderTabs();
+  if(projectDocked()&&decisionsShown())showQuestions();
 }
 // The conversation's field stands under both tabs, so what is spoken to it goes on, unless a question has its place
 // there (ctlSettle); an answer is hidden with its card.

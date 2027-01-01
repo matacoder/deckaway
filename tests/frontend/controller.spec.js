@@ -1451,3 +1451,60 @@ for (const width of [390, 1280]) test(`sent controller pictures open and files d
   await expect(page.locator('a.ctl-got')).toHaveAttribute('href', '/api/controller_file?id=8&n=1&download=1');
   await expect(page.locator('.ctl-got.gone')).toContainText('Файла уже нет');
 });
+
+for (const width of [1001, 1280, 1440, 1920]) {
+  for (const expanded of [false, true]) test('desktop watcher tab stays in view at ' + width + (expanded ? ' with wide dock' : ''), async ({ app, page }) => {
+    const p = project();
+    Object.assign(p.tasks[1], { state: 'asks', question: 'Какой банк?' });
+    app.controllers = [{ ...p, watchers: [], proposals: [] }];
+    await page.addInitScript(wide => {
+      if (window !== top) return;
+      localStorage.setItem('cc.project', 'files');
+      if (wide) localStorage.setItem('cc.project-w', '1100');
+      localStorage.setItem('cc.theme', wide ? 'dark' : 'light');
+    }, expanded);
+    await page.route('**/api/files?*', route => route.fulfill({ json: {
+      path: '/work', home: '/work', entries: [{ name: 'note.txt', dir: false, size: 4 }]
+    } }));
+    await page.route('**/api/file?*', route => route.fulfill({ json: { path: '/work/note.txt', content: 'Note', hash: 'original' } }));
+    await app.open({ width });
+    const dock = page.locator('#project_dlg.docked[open]');
+    await expect(dock).toBeVisible();
+    const savedWidth = (await dock.boundingBox()).width;
+    await dock.locator('.files-row').filter({ hasText: 'note.txt' }).click();
+    await dock.getByRole('button', { name: 'Изменить', exact: true }).click();
+    await dock.locator('.files-text').fill('Unsaved');
+    await page.locator('.ctl-row').click();
+    await expect(page.locator('.ctl-question')).toContainText('Какой банк?');
+    const watch = page.locator('#ctl_tabs [data-tab=watch]');
+    const inView = () => watch.evaluate(button => {
+      const r = button.getBoundingClientRect();
+      return !scrollX && !scrollY && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight &&
+        button.scrollWidth <= button.clientWidth && button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+    });
+    expect(await inView()).toBe(true);
+    await expect(dock).toBeHidden();
+    await expect(page.locator('.ctl-work')).toBeVisible();
+    await watch.click();
+    await expect(page.locator('.ctl-watchers.blank')).toBeVisible();
+    expect(await inView()).toBe(true);
+    await page.locator('#tabs [data-session="tmux"]').click();
+    await expect(dock).toBeVisible();
+    expect((await dock.boundingBox()).width).toBe(savedWidth);
+    await expect(dock.locator('.files-text')).toHaveValue('Unsaved');
+  });
+}
+
+for (const [label, body] of [['Файлы проекта', '#files_body'], ['История изменений', '#git_body']]) {
+  test('desktop project palette returns to the session for ' + label, async ({ app, page }) => {
+    app.controllers = [project()];
+    await app.open({ width: 1280 });
+    await page.locator('.ctl-row').click();
+    await expect(page.locator('#ctl_tabs')).toBeVisible();
+    await page.keyboard.press('Control+k');
+    await page.locator('#palette_q').fill(label);
+    await page.locator('#palette_list button').filter({ hasText: label }).click();
+    await expect(page.locator('#controller')).toBeHidden();
+    await expect(page.locator('#project_dlg.docked ' + body)).toBeVisible();
+  });
+}

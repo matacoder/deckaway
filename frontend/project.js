@@ -17,6 +17,7 @@ function toggleProject(tabs){
 }
 function openProject(tab){
   if(!active)return;
+  if(ctl.on&&projectDocked())showSessionView();
   const shown=$("project_dlg").open;
   placeProject(true);
   // Reopened on the same tab: what it showed stays while a quiet check runs, instead of a "Loading…"
@@ -24,7 +25,7 @@ function openProject(tab){
   if(!shown&&tab===project.tab&&projectCurrent())return quietProject();
   projectTab(tab);
 }
-function showQuestions(){renderInbox();loadDecisions()}
+function showQuestions(){if(decisionsShown()){renderInbox();loadDecisions()}}
 function projectCurrent(){
   if(project.tab==="files")return files.session===active;
   if(project.tab==="decisions")return decisions.key===decisionsKey()&&Boolean(decisions.items);
