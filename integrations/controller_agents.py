@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import time
 
+from . import controller_windows as native_windows
 from .limits_plan import pace, verdict
 
 FOLDERS = ('~/.local/bin', '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin')
@@ -46,6 +47,8 @@ LIMIT = re.compile(r"(?:hit|reached) your [^.\n]*limit|usage limit|quota (?:exce
 
 
 def program(agent):
+    if native_windows.native():
+        return native_windows.program(agent)
     path = os.pathsep.join([*(os.path.expanduser(folder) for folder in FOLDERS), os.environ.get('PATH', '')])
     return shutil.which(PROGRAMS[agent], path=path)
 
@@ -59,7 +62,7 @@ def sandboxed():
     if _sandbox.get('at', 0) < time.time() - 600:
         path = program('codex')
         try:
-            result = path and subprocess.run([path, 'sandbox', '--', 'true'], input='', capture_output=True, text=True, timeout=20)
+            result = path and subprocess.run(native_windows.probe(path) if native_windows.native() else [path, 'sandbox', '--', 'true'], input='', capture_output=True, text=True, timeout=20, **native_windows.options())
             _sandbox.update(ok=bool(result) and result.returncode == 0)
         except (OSError, subprocess.SubprocessError):
             _sandbox.update(ok=False)
@@ -111,7 +114,7 @@ def codex_model(kind, home=None):
     """The newest model of the family in Codex's own list; '' leaves the choice to Codex."""
     family = {'strong': 'astra', 'light': 'sol', 'talk': 'luna'}[kind]
     try:
-        listed = json.loads((Path(home or Path.home()) / '.codex/models_cache.json').read_text())['models']
+        listed = json.loads((Path(home or Path.home()) / '.codex/models_cache.json').read_text(**native_windows.text_options()))['models']
         return next((item['slug'] for item in listed if re.fullmatch(rf'[a-z0-9.-]*{family}', item['slug'])), '')
     except (OSError, ValueError, KeyError, TypeError):
         return ''
@@ -132,6 +135,8 @@ def command(agent, stage, chosen, tree, folders=(), checks='', files=(), attache
     path = program(agent) or PROGRAMS[agent]  # A missing one is reported by the launcher of a local model.
     if agent == 'claude':
         mode = ['--permission-mode', 'acceptEdits', '--settings', json.dumps({**json.loads(SANDBOX), **({'permissions': {'allow': [f'Bash({checks})']}} if checks else {})}), '--disallowedTools', ','.join(REFUSED)] if writes else ['--tools', '' if stage == 'talk' else 'Read,Grep,Glob']
+        if writes and native_windows.native():
+            mode = native_windows.claude_mode(checks, REFUSED)
         if stage == 'talk' and files:
             # `--restricted` keeps Read inside the folder and leaves out the owner's settings, whose permissions could open others.
             # If Claude Code lacks this option, try another reader before answering without pictures.

@@ -122,6 +122,8 @@ If another device on the tailnet cannot reach the native panel, a Windows admini
 
 If you already run DeckAway in WSL, the native app uses its own task, settings, and terminal sessions.
 
+The controller works natively with Windows agent sign-ins. Install [Git for Windows](https://git-scm.com/) before adding a repository; its Git Bash shell runs repository commands. See [native controller behavior and limits](../features/controller.md#native-windows).
+
 ### Windows 11 (WSL2)
 
 DeckAway runs inside WSL2 (Ubuntu 24.04) with the regular Linux installer; agents work in Linux.

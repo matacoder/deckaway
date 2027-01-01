@@ -276,3 +276,75 @@ Model comparison covers today and the preceding 29 UTC dates across the project.
 The numerator counts clean acceptances. The denominator also includes returns and work passed with comments.
 Manual local marks, ungraded attempts and unfinished runs do not affect that fraction. Older runs without decisions
 are excluded. The program directs the stages. Conversation models are identified separately under their replies.
+
+## Native Windows
+
+The controller uses the agents and sign-ins of the Windows account running DeckAway; WSL is optional.
+Install [Git for Windows](https://git-scm.com/) before adding a repository. The controller finds `sh.exe`
+beside the installed `git.exe`, including when only Git's `cmd` directory is on PATH. Setup, checks,
+screenshots, commit and ship commands remain shell lines, executed by that shell. A PowerShell command
+must explicitly invoke PowerShell; npm shell commands use Git Bash's npm launcher, never `npm.ps1`.
+Commands written for Linux still need their own tools installed on Windows.
+
+Each native run has the same private `in`, `out`, `err`, and atomic `exit` files as other platforms.
+`controller_windows.py` starts an isolated Python supervisor directly, without psmux: headless programs
+need pipes rather than a terminal, and a Job Object provides descendant ownership. A waiting Python
+child is assigned to the kill-on-close job before a stdin handshake allows it to launch the agent.
+The supervisor requests `CREATE_BREAKAWAY_FROM_JOB` so it also leaves a launcher job; if Windows policy forbids that, starting the run fails before an agent starts. The supervisor outlives the panel. A short startup reservation and durable cancel file also cover a restart before the supervisor publishes its identity. Its PID, Windows creation time and random job name are kept in
+`process.json`; a new panel holds a process handle and verifies its creation time before opening the
+job. Stop terminates and drains the job, then waits for that original supervisor. Natural completion
+also stops remaining descendants before publishing the exit code. A supervisor crash closes the job;
+it leaves no successful exit file. Turning the computer off interrupts a run, as on other platforms.
+
+Briefs are UTF-8 stdin, never arguments. Launch metadata is in a private file, keeping the supervisor's
+command line short; Windows still limits an individual program's argument list to 32,767 characters.
+No-window launches use `python.exe` even when the panel itself uses `pythonw.exe`.
+The installer copies the supervisor with every other `integrations/*.py` file and the updater includes it.
+
+Claude's native Windows shell has **no OS sandbox**. Anthropic documents that its Bash sandbox requires
+macOS, Linux or WSL2 ([sandbox documentation](https://code.claude.com/docs/en/sandboxing)). The controller
+therefore omits the unsupported sandbox settings, keeps `acceptEdits`, disables inherited settings and
+hooks for writing stages, limits tools to reading/editing files and Bash, disallows PowerShell and subagents, and explicitly allows only the repository's exact
+check command for Bash (no Bash when no check is configured). Other shell requests remain subject to
+Claude's native permission checks; headless runs cannot grant a new approval. Commit and push tool denials and the Git push redirect remain.
+These are application permissions, not filesystem/network isolation: an allowed check runs with the
+Windows user's rights, file tools retain Claude's own boundaries, and a malicious process could bypass
+Git environment restrictions. Only use trusted check commands. Codex retains `workspace-write` or
+`read-only` and approval policy `never`; its native sandbox must pass a probe with the Windows built-in
+`cmd.exe /d /c ver`. The probe does not make a model request or change sign-in settings.
+
+Portability audit (all native branches live in `controller_windows.py`, with call-site seams):
+
+| Assumption found | Native answer |
+| --- | --- |
+| tmux, `run.sh`, exports, umask, POSIX redirection | Detached supervisor, explicit argv/environment and binary file streams; stdin gate and Job Object. POSIX script bytes stay unchanged. |
+| `os.killpg`, `SIGKILL`, `SIGHUP`, `start_new_session` | Job termination and draining; no SIGHUP registration. Local workers use a nested gated job too; forced stop releases their relay lease by heartbeat expiry. |
+| PID alone identifies a run | Verify creation FILETIME on a retained handle; persisted random job name; no signal to a reused PID. |
+| `true` sandbox probe | Host `codex sandbox -- <absolute cmd.exe> /d /c ver`. |
+| Bare agent names, Unix bin directories, `.ps1`/`.cmd` shims | Absolute `.exe` discovery in native install locations and absolute PATH entries; no current-directory/relative PATH search. No command shims are required. |
+| PATH `:` and shell environment setup | Native `;`, native agent/Git directories and `CLAUDE_CODE_GIT_BASH_PATH`; owner Windows profile retained. |
+| `sh -c`, `sh -n`, `shlex` | Git for Windows shell by absolute path, also for syntax validation and tracker notes. POSIX quoting remains correct because these lines still go to sh. Never select System32 bash or a checkout's sh. |
+| Git path lengths and CRLF | `-c core.longpaths=true` for direct Git calls; process-only Git config for shell runs. No autocrlf/eol override, no repository or user config changes. |
+| Immediate worktree/directory removal | Bounded retries for Git worktree removal and recursive cleanup after descendants stop. Dirty-tree refusals remain. |
+| Case-sensitive path strings, Git forward-slash admin paths | Native `Path` comparisons, including occupied-tree checks and parsed `gitdir` records; normalized case/separators for duplicate repositories and preparation markers; resolved paths and `samefile` retain filesystem checks. |
+| Exclusive libc rename | Windows exclusive `os.rename`; reserved characters and device names sanitized for project folders. |
+| Default text encoding | Explicit UTF-8 only on Windows for subprocess text, metadata, sign-in config, Git admin paths, HTML and sample JSON; binary logs never transcode. |
+| chmod, 0600/0700 | Windows chmod is not a confidentiality boundary; native installer owner-only ACLs on the private config tree are inherited. Existing private atomic writer remains in use for briefs. |
+| Symlinks and no-follow | Link refusal also covers Windows reparse points (including junctions); no new symlink creation or developer-mode requirement. Windows lacks POSIX `O_NOFOLLOW`; opened attachment metadata is still checked. Reparse-point races are not fully eliminated. |
+| `/dev/null` | Python uses `DEVNULL`; Git for Windows recognizes `/dev/null` in the private folder Git helper's hooks setting. |
+| `/tmp`, XDG, fcntl | No hardcoded `/tmp`, XDG path or fcntl in controller runtime modules; `tempfile` uses Windows TEMP. Private state and credentials stay under `%USERPROFILE%/.config`, `.claude`, `.codex` (explicit CODEX_HOME remains supported). |
+| Chromium Unix/macOS paths | Installed Microsoft Edge in Program Files / Program Files (x86) / LocalAppData. |
+| Local worker and private-folder `python -I` launchers | Load only the installed sibling helper by full path, with no repository import path; local worker keeps token redaction and lease renewal. |
+
+`tests/backend/test_controller_windows.py` checks command construction, discovery and lifecycle decisions
+on Linux without patching `os.name`. The existing Windows CI job runs those tests and extends
+`native-smoke.ps1` with `controller-smoke.py` using the shipped embedded Python. That smoke test runs
+stand-in agents through the real pipeline, paths with spaces/Cyrillic, checks, commit and a local bare
+remote rollout; kills/restarts the controller during a build; checks PID mismatch handling, descendant
+stop and supervisor crash; and exercises the local launcher, standalone project-folder saving and Edge mockups. It uses no paid model or real sign-in.
+
+Remaining proof requires a real Windows run: vendor authentication and permission behavior, Codex's
+installed sandbox policy, Edge rendering, antivirus/file-lock timing, and Scheduled Task stop/restart
+behavior under the owner's Windows policies. CI covers job/process behavior on its runner but is not
+proof for every desktop policy. In particular a parent Job Object imposed by another launcher may
+restrict breakaway or nested jobs; failure to break away or assign a job fails the run closed before the agent starts.

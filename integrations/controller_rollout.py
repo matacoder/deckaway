@@ -5,6 +5,7 @@ import shlex
 import subprocess
 
 from . import controller_agents as agents, controller_places as places
+from . import controller_windows as windows
 from .controller_runs import git
 from .controller_rules import OPEN, branch
 
@@ -22,7 +23,7 @@ def valid_line(line):
         unsafe = any('--force' in word or '--no-verify' in word or word.startswith('+') for word in words)
         force = re.search(r'\bpush\b', line) and (any(re.fullmatch(r'-[A-Za-z]*f[A-Za-z]*', word) for word in words)
                  or re.search(r"(?:^|[\s;'\"|&])-[A-Za-z]*f[A-Za-z]*(?=$|[\s;'\"|&])", line))
-        return not unsafe and not force and subprocess.run(['sh', '-n'], input=line, capture_output=True, text=True, timeout=5).returncode == 0
+        return not unsafe and not force and subprocess.run(windows.shell_argv('-n'), input=line, capture_output=True, text=True, timeout=5, **windows.options()).returncode == 0
     except (ValueError, OSError, subprocess.SubprocessError):
         return False
 

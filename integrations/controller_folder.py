@@ -10,6 +10,15 @@ import sys
 import tempfile
 import unicodedata
 
+# These files also run by absolute path with -I. Load only their installed sibling.
+if __package__:
+    from . import controller_windows as windows
+else:
+    import importlib.util
+    _spec = importlib.util.spec_from_file_location('deckaway_controller_windows', Path(__file__).with_name('controller_windows.py'))
+    windows = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(windows)
+
 
 def reserve(db, project):
     from .controller_places import checked
@@ -24,22 +33,22 @@ def reserve(db, project):
 
 
 def git(path, *args, optional=False, raw=False):
-    result = subprocess.run(['git', '-c', 'core.hooksPath=/dev/null', '-c', 'core.quotePath=false', *args],
-                            cwd=path, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors='replace', timeout=60)
+    result = subprocess.run(windows.git_argv('-c', 'core.hooksPath=/dev/null', '-c', 'core.quotePath=false', *args),
+                            cwd=path, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors='replace', timeout=60, **windows.options())
     if result.returncode and not (optional and result.returncode == 1):
         raise ValueError(result.stderr.strip() or str(path))
     return result.stdout if raw else result.stdout.strip()
 
 
 def owned(path, mark):
-    return (path.resolve() == path and not path.is_symlink() and (path / '.git').is_dir() and not (path / '.git').is_symlink()
+    return (path.resolve() == path and not windows.linked(path) and (path / '.git').is_dir() and not windows.linked(path / '.git')
             and git(path, 'config', '--local', '--get', 'deckaway.owner', optional=True) == mark)
 
 
 def exclude_metadata(path):
     info = path / '.git/info'
     exclude = info / 'exclude'
-    if info.is_symlink() or exclude.is_symlink():
+    if windows.linked(info) or windows.linked(exclude):
         raise ValueError(str(exclude))
     info.mkdir(exist_ok=True)
     with exclude.open('a+b') as file:
@@ -69,6 +78,10 @@ def publish(source, target):
 
 
 def rename_exclusive(source, target):
+    if windows.native():
+        # Windows rename is exclusive even for an empty destination directory.
+        os.rename(source, target)
+        return
     # rename() alone may replace an empty directory created by someone else.
     libc = ctypes.CDLL(None, use_errno=True)
     if sys.platform == 'darwin':
@@ -84,7 +97,11 @@ def rename_exclusive(source, target):
 
 def prepare(store, repo, root):
     root = Path(root).expanduser().resolve()
+    if windows.native():
+        windows.shell()
     cleaned = ''.join(' ' if char in '/\\' or unicodedata.category(char).startswith('C') else char for char in repo['name'])
+    if windows.native():
+        cleaned = windows.folder_name(cleaned)
     name = cleaned.strip().lstrip('.- ')[:60] or f"project-{repo['project']}"
     if not repo['path']:
         root.mkdir(parents=True, exist_ok=True)
@@ -120,7 +137,7 @@ def prepare(store, repo, root):
 
 
 def refresh(store, repo):
-    command = shlex.join([sys.executable, '-I', str(Path(__file__).resolve()), repo['path'], repo['own']])
+    command = shlex.join([windows.python() if windows.native() else sys.executable, '-I', str(Path(__file__).resolve()), repo['path'], repo['own']])
     if command != repo['settings']['ship']:
         repo['settings']['ship'] = command
         store.update('repos', repo['id'], settings=repo['settings'])

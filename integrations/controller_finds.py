@@ -6,6 +6,7 @@ import re
 import threading
 import time
 
+from . import controller_windows as windows
 from . import controller_finds_sources as source, controller_finds_model as model, controller_prepare as prep
 
 
@@ -402,7 +403,7 @@ class Finds:
         row = rows[0]
         if row['path']:
             folder = Path(row['path'])
-            if folder.resolve() != folder or not (folder / '.git').is_dir() or (folder / '.git').is_symlink():
+            if folder.resolve() != folder or not (folder / '.git').is_dir() or windows.linked(folder / '.git'):
                 raise ValueError('Папка не найдена')
             alias = prep.origin(folder)
             if alias and alias not in row['aliases'] or not alias and row['aliases']:

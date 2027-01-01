@@ -10,6 +10,8 @@ import socket
 import threading
 import time
 
+from . import controller_windows as windows
+
 WAIT = 15 * 60
 SIGNED_OUT = '{0} вышел из аккаунта на этом компьютере'
 UNREACHABLE = '{0} не может связаться со службой входа на этом компьютере'
@@ -28,7 +30,7 @@ def entered():
     if (home / 'auth.json').exists() or os.environ.get('OPENAI_API_KEY') or os.environ.get('CODEX_API_KEY'):
         return True
     try:
-        return bool(re.search(r'^\s*(cli_auth_credentials_store|model_provider|profile)\s*=', (home / 'config.toml').read_text(errors='replace'), re.M))
+        return bool(re.search(r'^\s*(cli_auth_credentials_store|model_provider|profile)\s*=', (home / 'config.toml').read_text(errors='replace', **windows.text_options()), re.M))
     except OSError:
         return False
 

@@ -11,6 +11,7 @@ import signal
 import subprocess
 import time
 
+from . import controller_windows as windows
 from .private_files import write_private
 
 LOG_LIMIT = 8 * 1024 * 1024
@@ -18,7 +19,12 @@ CLEAN = 'unset TMUX TMUX_PANE CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESS
 
 
 def git(folder, *arguments, check=True, timeout=60):
-    result = subprocess.run(['git', '-C', str(folder), *arguments], input='', capture_output=True, text=True, errors='replace', timeout=timeout)
+    for attempt in range(6 if windows.native() and arguments[:2] == ('worktree', 'remove') else 1):
+        result = subprocess.run(windows.git_argv('-C', str(folder), *arguments), input='', capture_output=True, text=True, errors='replace', timeout=timeout, **windows.options())
+        if not result.returncode:
+            break
+        if windows.native() and arguments[:2] == ('worktree', 'remove'):
+            time.sleep(0.1 * (attempt + 1))
     if check and result.returncode:
         raise ValueError(f'git {arguments[0]}: ' + (result.stderr.strip().splitlines() or ['failed'])[-1][:300])
     return result.stdout
@@ -35,6 +41,8 @@ class Runs:
         folder = self.folder(run)
         folder.mkdir(parents=True, mode=0o700)
         write_private(folder / 'in', text)
+        if windows.native():
+            return windows.start(folder, argv, tree, given)
         quoted = {name: shlex.quote(str(folder / name)) for name in ('in', 'out', 'err', 'exit')}
         path = os.pathsep.join(os.path.expanduser(item) for item in folders)
         named = ''.join(f'export {name}={shlex.quote(value)}\n' for name, value in (given or {}).items())
@@ -46,7 +54,7 @@ class Runs:
     def code(self, run):
         """The exit code, or None while there is none."""
         try:
-            return int((self.folder(run) / 'exit').read_text())
+            return int((self.folder(run) / 'exit').read_text(**windows.text_options()))
         except (OSError, ValueError):
             return None
 
@@ -55,13 +63,19 @@ class Runs:
         return max((path.stat().st_mtime for name in ('out', 'err') if (path := self.folder(run) / name).exists()), default=0)
 
     def alive(self, run):
+        if windows.native():
+            return windows.alive(self.folder(run))
         return f'ctl-{run}' in self.tmux('list-sessions', '-F', '#{session_name}', check=False).split()
 
     def stop(self, run):
+        if windows.native():
+            return windows.stop(self.folder(run))
         self.tmux('kill-session', '-t', f'=ctl-{run}', check=False)
 
     def end(self, run, patience=5):
         """Stops a run and comes back when nothing of it can write any more: its files are about to be put aside."""
+        if windows.native():
+            return windows.stop(self.folder(run), patience)
         listed = self.tmux('list-panes', '-a', '-F', '#{session_name} #{pane_pid}', check=False).splitlines()
         leader = next((int(pid) for name, _, pid in (line.partition(' ') for line in listed) if name == f'ctl-{run}' and pid.isdigit()), 0)
         self.stop(run)

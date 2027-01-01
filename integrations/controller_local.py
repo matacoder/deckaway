@@ -6,6 +6,7 @@ gives it back at the end, after an error and when it is stopped. The exit code s
 (`controller_judge.py` words it), so that a computer switched off is never taken for bad work. The keys are only in
 the agent's environment and are cut out of everything it prints.
 """
+from contextlib import ExitStack
 import hmac
 import http.client
 import json
@@ -30,10 +31,19 @@ FOREIGN = ('ANTHROPIC_', 'CLAUDE_', 'OPENAI_', 'GEMINI_', 'GOOGLE_API_KEY', 'AGE
 CONTROL_LIMIT = 512 * 1024
 STOP = {'held': False, 'asked': False}
 
+# These files also run by absolute path with -I. Load only their installed sibling.
+if __package__:
+    from . import controller_windows as windows
+else:
+    import importlib.util
+    _spec = importlib.util.spec_from_file_location('deckaway_controller_windows', Path(__file__).with_name('controller_windows.py'))
+    windows = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(windows)
+
 
 def wrap(model, argv):
     """The command of a stage for this model, around the one a cloud agent would get."""
-    return [sys.executable, '-I', str(Path(__file__).resolve()), model['id'], model['model'], *argv,
+    return [windows.python() if windows.native() else sys.executable, '-I', str(Path(__file__).resolve()), model['id'], model['model'], *argv,
             '--tools', TOOLS, '--setting-sources=', '--disable-slash-commands', '--no-session-persistence']
 
 
@@ -46,7 +56,7 @@ class Failure(Exception):
 class Relay:
     def __init__(self, home=None):
         try:
-            found = json.loads(((home or Path.home()) / '.config/cc-panel/integrations/model-relay.json').read_text())
+            found = json.loads(((home or Path.home()) / '.config/cc-panel/integrations/model-relay.json').read_text(**windows.text_options()))
             self.port, self.token = int(found['port']), str(found['token'])
         except (OSError, ValueError, KeyError, TypeError):
             raise Failure(UNAVAILABLE, 'The model relay is not running') from None
@@ -152,12 +162,14 @@ def stopped(*_):
     if STOP['held']:  # The agent is being started: it can be ended only once its process is known.
         STOP['asked'] = True
         return
-    for number in (signal.SIGTERM, signal.SIGHUP):  # The second signal must not cut the cleaning short.
+    for number in ((signal.SIGTERM,) if windows.native() else (signal.SIGTERM, signal.SIGHUP)):  # The second signal must not cut the cleaning short.
         signal.signal(number, signal.SIG_IGN)
     raise SystemExit(LOST)
 
 
 def end(process):
+    if windows.native():
+        return windows.end_local(process)
     if process.poll() is None:
         try:
             os.killpg(process.pid, signal.SIGTERM)
@@ -185,9 +197,12 @@ def watch(process, lease):
 def work(lease, argv, source=None, out=None, err=None):
     source, out, err = source or sys.stdin.buffer, out or sys.stdout.buffer, err or sys.stderr.buffer
     results, secret = [], (lease.key.encode(), lease.relay.token.encode())
-    with tempfile.TemporaryDirectory(prefix='deckaway-local-', ignore_cleanup_errors=True) as scratch:
+    with tempfile.TemporaryDirectory(prefix='deckaway-local-', ignore_cleanup_errors=True) as scratch, ExitStack() as cleanup:
         STOP['held'] = True
-        process = subprocess.Popen(argv, env=environment(lease, scratch, os.environ), stdin=source, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        if windows.native():
+            process = cleanup.enter_context(windows.local_process(argv, environment(lease, scratch, os.environ), source, scratch))
+        else:
+            process = subprocess.Popen(argv, env=environment(lease, scratch, os.environ), stdin=source, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
         readers = [threading.Thread(target=pour, args=(process.stdout, out, secret, results), daemon=True),
                    threading.Thread(target=pour, args=(process.stderr, err, secret), daemon=True)]
         for reader in readers:
@@ -214,7 +229,7 @@ def work(lease, argv, source=None, out=None, err=None):
 def main(argv):
     identity, alias, *command = argv
     try:
-        program = shutil.which(command[0])
+        program = windows.program('claude') if windows.native() else shutil.which(command[0])
         if not program:
             raise Failure(NO_AGENT, 'Claude Code is not installed on this computer')
         lease = Lease(Relay(), identity, alias)
@@ -229,5 +244,6 @@ def main(argv):
 
 if __name__ == '__main__':
     signal.signal(signal.SIGTERM, stopped)
-    signal.signal(signal.SIGHUP, stopped)
+    if not windows.native():
+        signal.signal(signal.SIGHUP, stopped)
     sys.exit(main(sys.argv[1:]))

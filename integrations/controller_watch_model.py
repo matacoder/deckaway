@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import threading
 
+from . import controller_windows as windows
 from . import controller_agents as agents, controller_signin as signin
 from .controller_local import Lease, Relay, PING
 
@@ -48,7 +49,7 @@ def cloud(engine, project, agent, prompt):
             cmd.insert(2,'--ignore-user-config')
         else:
             cmd.extend(['--disable-slash-commands','--setting-sources=','--no-session-persistence'])
-        result = subprocess.run(cmd,cwd=folder,input=prompt,text=True,capture_output=True,timeout=100)
+        result = subprocess.run(cmd,cwd=folder,input=prompt,text=True,capture_output=True,timeout=100, **windows.options())
         answer = agents.answer(agent,result.stdout)
         if not agents.report(answer) and (auth := agents.signed_out(agent, result.stdout, result.stderr, result.returncode)):
             engine.signin_failed(project, agent, auth)

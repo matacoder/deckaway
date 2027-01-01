@@ -9,6 +9,7 @@ import hashlib
 from pathlib import Path
 import subprocess
 
+from . import controller_windows as windows
 from .controller_runs import git
 
 EMPTY = {'trees': [], 'base': '', 'show': '', 'card': '', 'note': '', 'commit': '', 'ship': '', 'setup': '', 'each': '', 'checks': '', 'auto': ''}
@@ -37,7 +38,7 @@ def fetch(repo, base):
 
 
 def marker(own, tree):
-    return own.parent.parent / 'unprepared' / hashlib.sha256(str(tree).encode()).hexdigest()
+    return own.parent.parent / 'unprepared' / hashlib.sha256((windows.path_key(tree) if windows.native() else str(tree)).encode()).hexdigest()
 
 
 def registered(path):
@@ -55,7 +56,7 @@ def in_progress(admin):
 
 
 def inspect_tree(path, tree, record, base, taken, terminals):
-    if str(tree) in taken:
+    if (any(tree == Path(name) for name in taken) if windows.native() else str(tree) in taken):
         return 'busy'
     if any(tree == folder or tree in folder.parents for folder in terminals):
         return 'terminal'
@@ -73,7 +74,7 @@ def inspect_tree(path, tree, record, base, taken, terminals):
             if not record.get('HEAD') or git(path, 'rev-list', '--count', base + '..' + record['HEAD']).strip() != '0':
                 return 'unpushed'
             admin = Path(git(path, 'rev-parse', '--path-format=absolute', '--git-common-dir').strip()) / 'worktrees'
-            entry = next((d for d in admin.iterdir() if (d / 'gitdir').read_text().rstrip('\n') == str(tree / '.git')), None)
+            entry = next((d for d in admin.iterdir() if windows.admin_matches((d / 'gitdir').read_text(**windows.text_options()).rstrip('\n'), tree / '.git')), None)
             if not entry or not (entry / 'index').is_file() or in_progress(entry):
                 return 'git'
             args = ('--git-dir=' + str(entry), '--work-tree=' + str(path))
@@ -85,13 +86,13 @@ def inspect_tree(path, tree, record, base, taken, terminals):
                 if git(path, 'rev-list', '-1', *heads[start:start + 256], '--not', '--branches', '--tags', '--remotes').strip():
                     return 'unpushed'
         return 'missing'
-    if not record or not (tree / '.git').is_file() or (tree / '.git').is_symlink():
+    if not record or not (tree / '.git').is_file() or windows.linked(tree / '.git'):
         return 'folder'
     if not Path(git(tree, 'rev-parse', '--path-format=absolute', '--git-common-dir').strip()).samefile(
             git(path, 'rev-parse', '--path-format=absolute', '--git-common-dir').strip()):
         return 'folder'
     admin = Path(git(tree, 'rev-parse', '--absolute-git-dir').strip())
-    if not (admin / 'gitdir').is_file() or Path((admin / 'gitdir').read_text().rstrip('\n')).resolve() != tree / '.git':
+    if not (admin / 'gitdir').is_file() or Path((admin / 'gitdir').read_text(**windows.text_options()).rstrip('\n')).resolve() != tree / '.git':
         return 'folder'
     if in_progress(admin) or git(tree, 'status', '--porcelain', '--untracked-files=all', '--ignore-submodules=none'):
         return 'dirty'
@@ -137,7 +138,7 @@ def pool(path, names, base, own, taken, terminals, wait, refresh=None):
                 flag.touch(mode=0o600)
                 if path in tree.parents:
                     tree.parent.mkdir(parents=True, exist_ok=True)
-                if tree.exists() or tree.is_symlink():
+                if tree.exists() or windows.linked(tree):
                     raise FileExistsError
                 force = ['-f'] if tree in records else []
                 git(path, 'worktree', 'add', '--detach', *force, str(tree), base, timeout=300)

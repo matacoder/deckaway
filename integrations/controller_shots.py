@@ -12,6 +12,8 @@ import shutil
 import subprocess
 import tempfile
 
+from . import controller_windows as windows
+
 PNG = b'\x89PNG\r\n\x1a\n'
 SHOTS, MOCKUPS, SAMPLES = '.deckaway-shots', '.deckaway-mockup', '.deckaway-samples.json'
 LIMIT, HIGHEST = 12, 6000
@@ -28,6 +30,8 @@ const h=Math.max({height},d.documentElement.scrollHeight,d.body?d.body.scrollHei
 
 def browser(home=None):
     """A Chromium on this computer, or None. Playwright's own copy counts: agents' projects often bring it."""
+    if windows.native():
+        return windows.browser()
     home = Path(home or Path.home())
     for folder in PLAYWRIGHT:
         for path in sorted((home / folder).glob('chromium_headless_shell-*/*/*headless*shell'), reverse=True):
@@ -40,16 +44,17 @@ def chrome(program, profile, *arguments):
     # Without the browser's own sandbox, which many Linux systems forbid: the page has no scripts and no network.
     line = [program, '--headless', '--no-sandbox', '--disable-gpu', '--hide-scrollbars', '--no-first-run', f'--user-data-dir={profile}',
             '--host-resolver-rules=MAP * ~NOTFOUND', '--proxy-server=127.0.0.1:9', *arguments]
-    return subprocess.run(line, input='', capture_output=True, text=True, errors='replace', timeout=40).stdout
+    return subprocess.run(line, input='', capture_output=True, text=True, errors='replace', timeout=40, **windows.options()).stdout
 
 
 def draw(page, folder, program):
     """One HTML file -> its phone and desktop pictures in `folder`; relative styles are found beside the file."""
-    text, made = page.read_text(errors='replace'), []
-    with tempfile.TemporaryDirectory(prefix='deckaway-mockup-') as profile:
+    text, made = page.read_text(errors='replace', **windows.text_options()), []
+    temporary = windows.scratch if windows.native() else tempfile.TemporaryDirectory
+    with temporary(prefix='deckaway-mockup-') as profile:
         for size, (width, height) in SIZES.items():
             frame = page.with_name(f'.frame-{size}.html')
-            frame.write_text(FRAME.format(width=width, height=height, page=html.escape(text)))
+            frame.write_text(FRAME.format(width=width, height=height, page=html.escape(text)), **windows.text_options())
             found = re.search(r'data-height="(\d+)"', chrome(program, profile, '--dump-dom', frame.as_uri()))
             tall = min(int(found[1]) if found else height, HIGHEST)
             target = folder / f'{page.stem}-{size}.png'
@@ -62,9 +67,9 @@ def draw(page, folder, program):
 def take_mockups(tree, target):
     """Moves the mockup out of the tree -> (HTML files, pictures); no pictures where there is no browser."""
     source = Path(tree) / MOCKUPS
-    if source.is_symlink() or not source.is_dir():
+    if windows.linked(source) or not source.is_dir():
         return [], []
-    pages = [path for path in sorted(source.glob('*.html')) if path.is_file() and not path.is_symlink()][:LIMIT // 4]
+    pages = [path for path in sorted(source.glob('*.html')) if path.is_file() and not windows.linked(path)][:LIMIT // 4]
     fresh(target)
     program, pictures = browser(), []
     for page in pages:
@@ -73,7 +78,7 @@ def take_mockups(tree, target):
         except (OSError, subprocess.SubprocessError) as error:
             print(f'Controller mockup: {type(error).__name__}', flush=True)
         shutil.copyfile(page, target / page.name)
-    shutil.rmtree(source)
+    (windows.remove if windows.native() else shutil.rmtree)(source)
     return [str(target / page.name) for page in pages], [str(path) for path in pictures]
 
 
@@ -81,27 +86,27 @@ def take_samples(tree, target):
     """Invented answers of the product's server, so that every picture shows the same made-up people. -> the file or None."""
     source = Path(tree) / SAMPLES
     try:
-        answers = json.loads(source.read_text()) if source.is_file() and not source.is_symlink() else None
+        answers = json.loads(source.read_text(**windows.text_options())) if source.is_file() and not windows.linked(source) else None
     except ValueError:
         return None
     if not isinstance(answers, dict) or not answers or not all(name.startswith('/') for name in answers):
         return None
     target.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-    target.write_text(json.dumps(answers, ensure_ascii=False, indent=1))
+    target.write_text(json.dumps(answers, ensure_ascii=False, indent=1), **windows.text_options())
     return str(target)
 
 
 def take_shots(tree, target):
     """Screenshots of the builder, the checks or the project's own command leave the tree: never part of the change."""
     source = Path(tree) / SHOTS
-    if source.is_symlink() or not source.is_dir():
+    if windows.linked(source) or not source.is_dir():
         return []
-    found = [path for path in sorted(source.glob('*.png')) if path.is_file() and not path.is_symlink() and is_png(path)][:LIMIT]
+    found = [path for path in sorted(source.glob('*.png')) if path.is_file() and not windows.linked(path) and is_png(path)][:LIMIT]
     if found:
         fresh(target)
         for path in found:
             shutil.copyfile(path, target / path.name)
-    shutil.rmtree(source)
+    (windows.remove if windows.native() else shutil.rmtree)(source)
     return [str(target / path.name) for path in found]
 
 
@@ -109,8 +114,8 @@ def sweep(tree):
     """What a stage cut off in the middle left for the pictures: it is no part of the work."""
     for name in (SHOTS, MOCKUPS, SAMPLES):
         path = Path(tree) / name
-        if path.is_dir() and not path.is_symlink():
-            shutil.rmtree(path)
+        if path.is_dir() and not windows.linked(path):
+            (windows.remove if windows.native() else shutil.rmtree)(path)
         else:
             path.unlink(missing_ok=True)
 
@@ -121,5 +126,5 @@ def is_png(path):
 
 
 def fresh(folder):
-    shutil.rmtree(folder, ignore_errors=True)
+    (windows.remove if windows.native() else shutil.rmtree)(folder, ignore_errors=True)
     folder.mkdir(parents=True, mode=0o700)

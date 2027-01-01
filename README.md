@@ -69,7 +69,7 @@ The installer prints the address and how to get the login and password. Closed t
 2. Sign in to your agents in **Settings → Agents**.
 3. On a phone, add the page to the Home Screen.
 
-On Windows 11 x64, sign in to Tailscale first. DeckAway runs under your Windows account and opens PowerShell sessions on your Windows drives. If you want a Linux environment for your agents, use the separate [WSL2 installer](docs/install.md#windows-11-wsl2).
+On Windows 11 x64, sign in to Tailscale first. DeckAway runs under your Windows account and opens PowerShell sessions on your Windows drives. The controller also runs natively using your Windows agent sign-ins; install Git for Windows for repository commands. See [native controller limits](features/controller.md#native-windows). If you want a Linux environment for your agents, use the separate [WSL2 installer](docs/install.md#windows-11-wsl2).
 
 Your own domain with HTTPS, a Russian interface from the first launch, memory limits and the other options:
 [Installing and updating](docs/install.md).

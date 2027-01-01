@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 
+from . import controller_windows as windows
 from . import controller_places as places
 from .controller_rules import OPEN, branch
 
@@ -29,9 +30,9 @@ def origin(folder):
     """`owner/name` on GitHub of a clone, '' for anything else; reads its config only."""
     try:
         file = Path(folder) / '.git/config'
-        if file.is_symlink() or not file.is_file() or file.stat().st_size > 1024 * 1024:
+        if windows.linked(file) or not file.is_file() or file.stat().st_size > 1024 * 1024:
             return ''
-        config = file.read_text(errors='replace')
+        config = file.read_text(errors='replace', **windows.text_options())
     except OSError:
         return ''
     found = re.search(r'\[remote "origin"\][^\[]*?\n\s*url\s*=\s*(?:(?:https?|ssh|git)://)?(?:[^/\s]+@)?github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?\s*\n', config + '\n', re.I)
@@ -41,7 +42,7 @@ def origin(folder):
 def personal(folder):
     config = Path(folder) / '.git/config'
     try:
-        if config.is_symlink() or not config.is_file():
+        if windows.linked(config) or not config.is_file():
             return False
         with config.open('rb') as file:
             deckaway = False
@@ -79,7 +80,7 @@ def start(folder):
 
 
 def local(root, path):
-    if not any(row['path'] == path for row in found(root)):
+    if not any(Path(row['path']) == Path(path) if windows.native() else row['path'] == path for row in found(root)):
         raise ValueError('Папка не найдена')
     return Path(path)
 
@@ -115,7 +116,7 @@ def offer(gh, root, name, path=''):
     if path:
         folder = local(root, path)
         file = folder / '.deckaway/project.json'
-        texts, settings = described(file.read_text(errors='replace') if file.is_file() else '')
+        texts, settings = described(file.read_text(errors='replace', **windows.text_options()) if file.is_file() else '')
         settings['base'] = settings['base'] or start(folder)
         return {'repo': '', 'path': path, 'folder': path, 'there': True, 'described': file.is_file(), **texts, 'name': texts['name'] or folder.name, 'settings': settings}
     name = slug(name)
@@ -142,6 +143,8 @@ class Prepare:
 
     def prepare(self, d, root):
         """Adds the repository to its project and begins with it; the rest of the project goes on."""
+        if windows.native():
+            windows.shell()
         confirmed = None
         identity = d.get('find')
         if identity:
@@ -177,7 +180,8 @@ class Prepare:
                 raise ValueError('Папка не найдена')
             if confirmed and confirmed['github'] and self.store.rows('SELECT id FROM repos WHERE project=? AND github=?', project['id'], confirmed['github']):
                 raise ValueError('Этот репозиторий уже в проекте')
-            if self.store.rows("SELECT id FROM repos WHERE project=? AND deck='' AND path=?", project['id'], str(folder)):
+            if (windows.native() and windows.duplicate(self.store, project['id'], folder)
+                    or self.store.rows("SELECT id FROM repos WHERE project=? AND deck='' AND path=?", project['id'], str(folder))):
                 raise ValueError('Этот репозиторий уже в проекте')
             Path(root).mkdir(parents=True, exist_ok=True)
             self.remember(project, d.get('memory'))

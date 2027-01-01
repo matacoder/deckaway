@@ -353,7 +353,6 @@
     "Что ему поручили": "What it was asked",
     "Что помнить о проекте": "What to remember about the project",
     "Этот репозиторий уже в проекте": "This repository is already in the project",
-    "Контроллер пока не работает в Windows без WSL": "The controller does not work on Windows without WSL yet",
     "в очереди: {0}": "queued: {0}",
     "вернул на доработку": "sent back",
     "впереди": "ahead",
@@ -2036,6 +2035,7 @@
     "Не удалось открыть папку проекта. Проверьте путь, права, свободное место и Git, затем повторите.": "Não foi possível abrir a pasta. Verifique o caminho, as permissões, o espaço e o Git e tente novamente.",
     "Перенесите добавленные файлы из папки проекта или сохраните свои правки и верните прежние версии файлов. Затем повторите сохранение.": "Mova os arquivos adicionados para fora da pasta do projeto ou faça uma cópia das alterações e restaure os originais. Tente salvar novamente.",
     "Результат в ветке задачи. Сохраните свои изменения, завершите операции Git, откройте main и повторите.": "O resultado está na branch da tarefa. Salve as alterações, termine as operações do Git, mude para main e tente novamente.",
-    "Контроллер пока не обслуживает компьютер. Ничего не запускалось и не удалялось. Откройте обычного агента через «+». Сначала попросите список с размерами и последствиями удаления.": "O controlador ainda não faz manutenção do computador. Nada foi executado ou apagado. Abra um agente comum com + e peça primeiro uma lista com tamanhos e consequências da exclusão."
+    "Контроллер пока не обслуживает компьютер. Ничего не запускалось и не удалялось. Откройте обычного агента через «+». Сначала попросите список с размерами и последствиями удаления.": "O controlador ainda não faz manutenção do computador. Nada foi executado ou apagado. Abra um agente comum com + e peça primeiro uma lista com tamanhos e consequências da exclusão.",
+    "Для контроллера установите Git for Windows с git-scm.com и снова добавьте репозиторий": "Install Git for Windows from git-scm.com to use the controller, then add the repository again"
   }
 }

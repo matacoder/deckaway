@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 
+from . import controller_windows as windows
 from . import controller_prepare as prep
 
 
@@ -33,15 +34,15 @@ def folders(roots, limit=5000, missed=None):
                     if path.name.startswith('.') or path.name == 'node_modules' or path in seen:
                         continue
                     try:
-                        if path.is_symlink() or not path.is_dir():
+                        if windows.linked(path) or not path.is_dir():
                             continue
                         seen.add(path)
                         if len(seen) > limit:
                             missed.clear()  # The unvisited part of the tree is unknown.
                             raise OverflowError()
                         git = path / '.git'
-                        if git.exists() or git.is_symlink():
-                            if git.is_dir() and not git.is_symlink():
+                        if git.exists() or windows.linked(git):
+                            if git.is_dir() and not windows.linked(git):
                                 yield path
                         elif depth < 2:
                             queue.append((path, depth + 1))

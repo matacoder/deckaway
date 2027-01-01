@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## Unreleased
+
+- Run the controller on native Windows with Windows agent sign-ins, Git for Windows repository commands, and background runs that survive panel restarts.
+
 ## 3.18.1
 
 - Codex without a sign-in on the project's computer gets no work from the controller and you are told once; a sign-in in Windows does not count for Linux (WSL) on the same computer.

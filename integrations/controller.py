@@ -30,6 +30,7 @@ from .controller_recovery import POLISH, NOT_PASSED, RETURNS, Recovery
 from .controller_rollout import Rollout
 from .controller_routing import Routing
 from .controller_rules import FAILS, HUNG, LONGEST, OPEN, branch, checked, clean, commit_message, following, given, later_of, notes_of, pages_of
+from . import controller_windows as windows
 from .controller_runs import Runs, git
 from .controller_seen import WAIT, WAIT_LOOKING, Seen
 from .controller_store import Store
@@ -176,12 +177,12 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
                 return None
             if not line:
                 return self.next_step(project, task)
-            agent, chosen, argv, text = 'code', '', ['sh', '-c', line], ''
+            agent, chosen, argv, text = 'code', '', windows.shell_argv('-c', line), ''
         elif stage in COMMANDS:
             line = {'checks': self.checks(project, repo), 'before': repo['settings']['show'], 'commit': repo['settings']['commit'] or places.COMMIT}.get(stage) or repo['settings'].get(stage)
             if not line:
                 return self.skip(project, task)
-            agent, chosen, argv, text = 'code', '', ['sh', '-c', line], commit_message(task) if stage == 'commit' else ''
+            agent, chosen, argv, text = 'code', '', windows.shell_argv('-c', line), commit_message(task) if stage == 'commit' else ''
         else:
             ready, lent = self.lent_model(task)
             if not ready:
@@ -578,8 +579,8 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
     def note(self, repo, task):
         """The project's own tracker hears of the result; its trouble does not undo the work."""
         try:
-            subprocess.run(['sh', '-c', repo['settings']['note']], input='', capture_output=True, text=True, timeout=120, cwd=repo['path'],
-                           env={**os.environ, **given(task)}, check=True)
+            subprocess.run(windows.shell_argv('-c', repo['settings']['note']), input='', capture_output=True, text=True, timeout=120, cwd=repo['path'],
+                           env={**os.environ, **given(task)}, check=True, **windows.options())
         except (OSError, subprocess.SubprocessError) as error:
             print(f'Controller tracker: {type(error).__name__}', flush=True)
             self.store.say(task['project'], 'event', self.tr('Не получилось отметить результат в трекере проекта'), task['id'])
@@ -610,8 +611,6 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
                         db.execute('UPDATE watchers SET version=version+1 WHERE project=?',(project['id'],))
                 self.store.update('projects', project['id'], settings=checked({**self.store.settings(project), **settings}))
                 return {'id': project['id']}
-            if os.name == 'nt':
-                raise ValueError('Контроллер пока не работает в Windows без WSL')
             name = clean(d.get('name'), 60, 'Название проекта')
             if self.store.rows('SELECT id FROM projects WHERE name=?', name):
                 raise ValueError('Проект с таким названием уже есть')
@@ -632,13 +631,14 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
             self.store.update('repos', repo['id'], settings=places.checked({**repo['settings'], **(d.get('settings') or {})}), **about)
             return {'id': repo['id']}
         project, deck, path = self.store.one('projects', d.get('project')), str(d.get('deck') or ''), clean(d.get('path'), 1000, 'Папка')
-        if not deck and os.name == 'nt':
-            raise ValueError('Контроллер пока не работает в Windows без WSL')
+        if not deck and windows.native():
+            windows.shell()
         if not deck:
             path = git(Path(path).expanduser(), 'rev-parse', '--show-toplevel').strip()
             if personal(path):
                 raise ValueError('Папка не найдена')
-        if self.store.rows('SELECT id FROM repos WHERE project=? AND deck=? AND path=?', project['id'], deck, path):
+        if (windows.native() and not deck and windows.duplicate(self.store, project['id'], path)
+                or self.store.rows('SELECT id FROM repos WHERE project=? AND deck=? AND path=?', project['id'], deck, path)):
             raise ValueError('Этот репозиторий уже в проекте')
         identity = self.store.add('repos', project=project['id'], name=Path(path).name, deck=deck, path=path,
                                   note=str(d.get('note') or '')[:300], settings=places.checked(d.get('settings') or {}))
@@ -875,5 +875,5 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
             if timeout <= 0:
                 raise subprocess.TimeoutExpired(agent, 0)
             result = subprocess.run(agents.command(agent, 'talk', author['model'], folder, files=files, attached=attached), input=agents.stdin_text(agent, prompt),
-                                    capture_output=True, text=True, errors='replace', timeout=timeout, cwd=folder)
+                                    capture_output=True, text=True, errors='replace', timeout=timeout, cwd=folder, **windows.options())
         return result, files

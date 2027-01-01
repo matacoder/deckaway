@@ -262,7 +262,9 @@ jobs:
         run: python tests/windows/local-worker-smoke.py
       - name: Native Windows model inventory
         run: python -m unittest discover -s tests/backend -p test_windows_inventory.py
-      - name: Authenticated native panel and persistent ConPTY sessions
+      - name: Native controller command and lifecycle decisions
+        run: python -m unittest discover -s tests/backend -p test_controller_windows.py
+      - name: Authenticated native panel, persistent ConPTY sessions and controller pipeline
         shell: powershell
         run: '& .\tests\windows\native-smoke.ps1'
       - name: Notification area icon, its window and the microphone

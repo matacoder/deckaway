@@ -10,6 +10,7 @@ import re
 import shutil
 from uuid import uuid4
 
+from . import controller_windows as windows
 from .controller_rules import clean
 
 MOST = 10
@@ -77,7 +78,7 @@ class Files:
         item = message['files'][index]
         root = self.runs.directory / 'files'
         stored = item.get('file')
-        valid = isinstance(stored, str) and STORED.fullmatch(stored) and not root.is_symlink()
+        valid = isinstance(stored, str) and STORED.fullmatch(stored) and not windows.linked(root)
         stream = opened(root / str(message['id']) / stored) if valid else None
         if stream is not None:
             try:
@@ -110,7 +111,7 @@ class Files:
             stored = item.get('attachment') if isinstance(item, dict) else None
             if not isinstance(stored, str) or not STORED.fullmatch(stored) or stored in [file['file'] for file in files]:
                 raise ValueError('неверное вложение')
-            if folder.is_symlink() or (folder / stored).is_symlink() or not (folder / stored).is_file():
+            if windows.linked(folder) or windows.linked(folder / stored) or not (folder / stored).is_file():
                 raise ValueError('файл не найден; приложите его заново')
             files.append({'name': titled(item.get('name')), 'file': stored})
         return files
@@ -138,10 +139,10 @@ class Files:
                     (made / file['file']).chmod(0o600)
             message = said()
         except OSError:
-            shutil.rmtree(made, ignore_errors=True)
+            (windows.remove if windows.native() else shutil.rmtree)(made, ignore_errors=True)
             raise ValueError('Не удалось сохранить файлы') from None
         except BaseException:
-            shutil.rmtree(made, ignore_errors=True)
+            (windows.remove if windows.native() else shutil.rmtree)(made, ignore_errors=True)
             raise
         made.rename(kept / str(message))
         return message

@@ -353,7 +353,6 @@
     "Что ему поручили": "What it was asked",
     "Что помнить о проекте": "What to remember about the project",
     "Этот репозиторий уже в проекте": "This repository is already in the project",
-    "Контроллер пока не работает в Windows без WSL": "The controller does not work on Windows without WSL yet",
     "в очереди: {0}": "queued: {0}",
     "вернул на доработку": "sent back",
     "впереди": "ahead",
@@ -2036,6 +2035,7 @@
     "Не удалось открыть папку проекта. Проверьте путь, права, свободное место и Git, затем повторите.": "Klasör açılamadı. Yolu, izinleri, boş alanı ve Git’i kontrol edip tekrar deneyin.",
     "Перенесите добавленные файлы из папки проекта или сохраните свои правки и верните прежние версии файлов. Затем повторите сохранение.": "Eklenen dosyaları proje klasörünün dışına taşıyın veya değişikliklerinizi yedekleyip özgün dosyaları geri yükleyin. Ardından tekrar kaydedin.",
     "Результат в ветке задачи. Сохраните свои изменения, завершите операции Git, откройте main и повторите.": "Sonuç görev dalında. Değişiklikleri kaydedin, Git işlemlerini bitirin, main dalına geçip tekrar deneyin.",
-    "Контроллер пока не обслуживает компьютер. Ничего не запускалось и не удалялось. Откройте обычного агента через «+». Сначала попросите список с размерами и последствиями удаления.": "Denetleyici henüz bilgisayar bakımı yapamıyor. Hiçbir şey çalıştırılmadı veya silinmedi. + ile normal bir ajan açın ve önce boyutları ve silmenin sonuçlarını listelemesini isteyin."
+    "Контроллер пока не обслуживает компьютер. Ничего не запускалось и не удалялось. Откройте обычного агента через «+». Сначала попросите список с размерами и последствиями удаления.": "Denetleyici henüz bilgisayar bakımı yapamıyor. Hiçbir şey çalıştırılmadı veya silinmedi. + ile normal bir ajan açın ve önce boyutları ve silmenin sonuçlarını listelemesini isteyin.",
+    "Для контроллера установите Git for Windows с git-scm.com и снова добавьте репозиторий": "Install Git for Windows from git-scm.com to use the controller, then add the repository again"
   }
 }

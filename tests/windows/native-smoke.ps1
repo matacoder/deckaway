@@ -9,6 +9,7 @@ $oldHome = $env:USERPROFILE
 $oldLocal = $env:LOCALAPPDATA
 $oldSkip = $env:AGENT_DECK_NO_MAIN
 $oldTray = $env:AGENT_DECK_TRAY
+$oldTestApp = $env:DECKAWAY_TEST_APP
 try {
     $env:AGENT_DECK_NO_MAIN = '1'
     $env:AGENT_DECK_TRAY = '0'  # An icon of this disposable profile would outlive it and hold the only place.
@@ -97,10 +98,14 @@ try {
         & $python (Join-Path $PSScriptRoot 'native-smoke.py') $app
     }
     if ($LASTEXITCODE -ne 0) { throw 'Native Windows smoke test failed.' }
+    $env:DECKAWAY_TEST_APP = $app
+    & $python (Join-Path $PSScriptRoot 'controller-smoke.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Native Windows controller smoke test failed.' }
 } finally {
     $env:USERPROFILE = $oldHome
     $env:LOCALAPPDATA = $oldLocal
     $env:AGENT_DECK_NO_MAIN = $oldSkip
     $env:AGENT_DECK_TRAY = $oldTray
+    $env:DECKAWAY_TEST_APP = $oldTestApp
     if (Test-Path -LiteralPath $fixture) { Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue }
 }

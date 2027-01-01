@@ -8,6 +8,7 @@ import json
 import shutil
 import sqlite3
 
+from . import controller_windows as windows
 from . import controller_local as launcher
 from .controller_rules import FAILS, LONGEST
 
@@ -86,7 +87,7 @@ class Judge:
                 db.execute('DELETE FROM runs WHERE id=? AND task=?', (busy_run, task['id']))
         if busy_run is not None:
             # SQLite may reuse the last id. Its launcher files must not survive the retry.
-            shutil.rmtree(self.runs.folder(busy_run))
+            (windows.remove if windows.native() else shutil.rmtree)(self.runs.folder(busy_run))
 
     def nothing_lent(self, task, outdated=False):
         why = self.tr('Для работы с этой моделью обновите DeckAway на её компьютере' if outdated else 'Ни одна локальная модель сейчас не отвечает')

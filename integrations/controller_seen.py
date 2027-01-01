@@ -10,6 +10,7 @@ import secrets
 import stat
 import zlib
 
+from . import controller_windows as windows
 from .images import image_type
 
 MOST, MOST_BYTES = 10, 20 * 1024 * 1024  # Pictures and PDFs of one request.
@@ -48,7 +49,7 @@ def opened(path):
     """A regular file for reading, never through a link; None when there is none."""
     flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_NONBLOCK', 0) | getattr(os, 'O_BINARY', 0)
     try:
-        if path.is_symlink() or path.parent.is_symlink() or not path.is_file():
+        if windows.linked(path) or windows.linked(path.parent) or not path.is_file():
             return None
         stream = os.fdopen(os.open(path, flags), 'rb')
     except OSError:

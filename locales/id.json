@@ -353,7 +353,6 @@
     "Что ему поручили": "What it was asked",
     "Что помнить о проекте": "What to remember about the project",
     "Этот репозиторий уже в проекте": "This repository is already in the project",
-    "Контроллер пока не работает в Windows без WSL": "The controller does not work on Windows without WSL yet",
     "в очереди: {0}": "queued: {0}",
     "вернул на доработку": "sent back",
     "впереди": "ahead",
@@ -2036,6 +2035,7 @@
     "Не удалось открыть папку проекта. Проверьте путь, права, свободное место и Git, затем повторите.": "Folder tidak dapat dibuka. Periksa jalur, izin, ruang kosong dan Git, lalu coba lagi.",
     "Перенесите добавленные файлы из папки проекта или сохраните свои правки и верните прежние версии файлов. Затем повторите сохранение.": "Pindahkan berkas tambahan ke luar folder proyek atau cadangkan perubahan Anda dan pulihkan berkas asli. Lalu coba simpan lagi.",
     "Результат в ветке задачи. Сохраните свои изменения, завершите операции Git, откройте main и повторите.": "Hasil ada di cabang tugas. Simpan perubahan, selesaikan operasi Git, beralih ke main dan coba lagi.",
-    "Контроллер пока не обслуживает компьютер. Ничего не запускалось и не удалялось. Откройте обычного агента через «+». Сначала попросите список с размерами и последствиями удаления.": "Pengontrol belum bisa merawat komputer. Tidak ada yang dijalankan atau dihapus. Buka agen biasa lewat + dan minta daftar ukuran dan akibat penghapusan terlebih dahulu."
+    "Контроллер пока не обслуживает компьютер. Ничего не запускалось и не удалялось. Откройте обычного агента через «+». Сначала попросите список с размерами и последствиями удаления.": "Pengontrol belum bisa merawat komputer. Tidak ada yang dijalankan atau dihapus. Buka agen biasa lewat + dan minta daftar ukuran dan akibat penghapusan terlebih dahulu.",
+    "Для контроллера установите Git for Windows с git-scm.com и снова добавьте репозиторий": "Install Git for Windows from git-scm.com to use the controller, then add the repository again"
   }
 }

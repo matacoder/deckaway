@@ -9,6 +9,7 @@ import re
 from pathlib import Path
 import threading
 
+from . import controller_windows as windows
 from .controller_limits import GOES_ON
 from .controller_rules import clean, quiet
 from .controller_shots import PNG
@@ -145,7 +146,7 @@ class Outbox:
         kept, root = rows[0]['pictures'][number], (self.runs.directory / 'shots').resolve()
         path = Path(kept['path'])
         try:
-            known = not path.is_symlink() and root in path.resolve().parents and path.stat().st_size <= LARGEST
+            known = not windows.linked(path) and root in path.resolve().parents and path.stat().st_size <= LARGEST
             data = path.read_bytes() if known else b''
         except OSError:
             data = b''

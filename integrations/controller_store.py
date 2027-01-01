@@ -11,6 +11,7 @@ import secrets
 import sqlite3
 import time
 
+from . import controller_windows as windows
 from .controller_watch_store import SCHEMA as WATCH_SCHEMA
 
 NEWS_SCHEMA = '''CREATE TABLE IF NOT EXISTS news (id INTEGER PRIMARY KEY AUTOINCREMENT, project INTEGER NOT NULL REFERENCES projects(id),
@@ -54,7 +55,7 @@ class Store:
     def __init__(self, path, clock=time.time):
         self.path, self.clock = Path(path), clock
         self.path.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-        if self.path.is_symlink():
+        if windows.linked(self.path):
             raise ValueError('The controllers database must not be a symlink')
         os.close(os.open(self.path, os.O_CREAT | os.O_RDWR, 0o600))
         self.path.chmod(0o600)
