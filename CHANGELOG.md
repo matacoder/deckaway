@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.19.1
+
+- The Windows installer also works from an administrator's window: before, the panel could not read its own settings afterwards and did not start.
+
 ## 3.19.0
 
 - **Controllers work in Windows itself.** Agents run with the sign-ins you made in Windows, without WSL, and go on while the panel restarts. Repository commands need [Git for Windows](https://git-scm.com).

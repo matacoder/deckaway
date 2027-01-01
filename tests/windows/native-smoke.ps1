@@ -92,6 +92,13 @@ try {
     $python = Join-Path $app 'python\python.exe'
     & $python -m integrations.windows_native verify
     if ($LASTEXITCODE -ne 0) { throw 'Could not stage the pinned runtime.' }
+    # What an elevated installer wrote must be open to the account's own limited task.
+    Set-DeckAwayConfigOwner $testConfig $testIdentity
+    foreach ($item in (Get-ChildItem -Force -Recurse -LiteralPath $testConfig)) {
+        $acl = Get-Acl -LiteralPath $item.FullName
+        $mine = @($acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference -eq $testIdentity.User -and $_.FileSystemRights -eq 'FullControl' })
+        if ($acl.GetOwner([Security.Principal.SecurityIdentifier]) -ne $testIdentity.User -or -not $mine) { throw "The account cannot use $($item.FullName)." }
+    }
     if ($ProbeTailnet) {
         & $python (Join-Path $PSScriptRoot 'native-smoke.py') $app (Get-DeckAwayTailnetAddress)
     } else {
