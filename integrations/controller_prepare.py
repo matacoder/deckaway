@@ -38,6 +38,24 @@ def origin(folder):
     return found[1].lower() if found else ''
 
 
+def personal(folder):
+    config = Path(folder) / '.git/config'
+    try:
+        if config.is_symlink() or not config.is_file():
+            return False
+        with config.open('rb') as file:
+            deckaway = False
+            for line in file.read(1024 * 1024).splitlines():
+                line = line.strip().lower()
+                if line.startswith(b'['):
+                    deckaway = line == b'[deckaway]'
+                elif deckaway and line.partition(b'=')[0].strip() == b'owner':
+                    return True
+            return False
+    except OSError:
+        return False
+
+
 def found(root):
     """Repositories lying in the projects folder, the last worked in first."""
     rows = []
@@ -46,6 +64,8 @@ def found(root):
     except OSError:
         return []
     for path in folders:
+        if personal(path):
+            continue
         index = path / '.git/index'
         rows.append({'name': path.name, 'path': str(path), 'github': origin(path), 'changed': int((index if index.exists() else path).stat().st_mtime)})
     return sorted(rows, key=lambda row: -row['changed'])
@@ -71,7 +91,7 @@ def place(root, name):
         beside = sorted(path for path in root.iterdir() if path.is_dir())
     except OSError:
         beside = []
-    if here := next((path for path in beside if origin(path) == name.lower()), None):
+    if here := next((path for path in beside if not personal(path) and origin(path) == name.lower()), None):
         return here, True
     for folder in (root / name.partition('/')[2], root / name.replace('/', '-')):
         if not folder.exists():
@@ -153,6 +173,8 @@ class Prepare:
         with self.lock:
             project = self.store.one('projects', d.get('project'))
             folder = Path(confirmed['folder']) if confirmed else local(root, path) if path else place(root, name)[0]
+            if personal(folder):
+                raise ValueError('Папка не найдена')
             if confirmed and confirmed['github'] and self.store.rows('SELECT id FROM repos WHERE project=? AND github=?', project['id'], confirmed['github']):
                 raise ValueError('Этот репозиторий уже в проекте')
             if self.store.rows("SELECT id FROM repos WHERE project=? AND deck='' AND path=?", project['id'], str(folder)):
@@ -271,7 +293,7 @@ class Prepare:
 
     def checks(self, project, repo):
         """Each repository has its own; a project from before 3.2 has one for all."""
-        return repo['settings'].get('checks') or self.store.settings(project)['checks']
+        return '' if repo.get('own') else repo['settings'].get('checks') or self.store.settings(project)['checks']
 
     def prepared(self, project, task, run, code, output):
         stage, data = run['stage'], {**task['data'], 'run': None}

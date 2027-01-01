@@ -49,6 +49,7 @@ describe('where a task is done',()=>{
   test('the likely repositories come first, and those of another computer are not offered',()=>{
     expect(ctlPlaceOrder(repos,[4,3,9]).map(repo=>repo.id)).toEqual([4,1,2]);
     expect(ctlPlaceOrder(repos,null).map(repo=>repo.id)).toEqual([1,2,4]);
+    expect(ctlPlaceOrder([{id:5,own:true},{id:6,own:true,ready:true}],[5]).map(r=>r.id)).toEqual([6]);
   });
   test('is not told before it is found, nor twice for a repository being prepared',()=>{
     expect(ctlPlaceName({stage:'build',repo:2},repos)).toBe('app');

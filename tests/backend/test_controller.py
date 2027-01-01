@@ -1239,7 +1239,7 @@ class ThinkerTest(ControllerCase):
         self.assertEqual(self.signed(again), self.signed())
 
     def test_notices_are_not_signed(self):
-        self.talk(claude=(said('claude', {'reply': 'On it', 'tasks': [{'title': 'Fix'}]}), ''))
+        self.talk(claude=(said('claude', {'reply': 'On it', 'tasks': [{'title': 'Fix', 'kind': 'code'}]}), ''))
         self.assertEqual(self.signed(), [('owner', '', ''), ('controller', 'claude', 'haiku'), ('event', '', '')])
 
     def refusal(self, **outputs):
@@ -1342,7 +1342,7 @@ class FilesTest(ControllerCase):
         self.assertEqual([self.names_of(task) for task in self.tasks()], [['a.png', 'c.mov'], ['b.pdf', 'c.mov']])
 
     def test_every_stage_with_an_agent_is_told_where_the_files_are_and_may_read_only_those(self):
-        self.talk('Fix it', [self.attach('a.png')], {'reply': 'On it', 'tasks': [{'title': 'Fix', 'repo': 'repo'}]})
+        self.talk('Fix it', [self.attach('a.png')], {'reply': 'On it', 'tasks': [{'title': 'Fix', 'kind': 'code', 'repo': 'repo'}]})
         self.attach('not sent.png')
         self.answers['architecture'] = [PLAN]
         commands = []

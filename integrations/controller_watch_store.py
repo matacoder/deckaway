@@ -2,6 +2,8 @@
 import json
 import secrets
 
+from .controller_folder import reserve
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS watchers(id INTEGER PRIMARY KEY AUTOINCREMENT, project INTEGER REFERENCES projects(id),
  version INTEGER NOT NULL, due REAL NOT NULL, paused INTEGER NOT NULL, data TEXT NOT NULL);
@@ -24,14 +26,13 @@ def decide(engine, d):
             raise ValueError('Предложение изменилось. Обновите страницу.')
         if d['do'] == 'approve':
             repos = db.execute("SELECT id FROM repos WHERE project=? AND deck='' ORDER BY id", (p['project'],)).fetchall()
-            if not repos:
-                raise ValueError('Добавьте репозитории')
+            repo = repos[0][0] if repos else reserve(db, p['project'])
             now = engine.clock()
             hold = json.loads(db.execute('SELECT settings FROM projects WHERE id=?', (p['project'],)).fetchone()[0]).get('hold', 120)
             data = {'watcher': {'id': p['watcher'], 'name': p['name']}}
             db.execute("""INSERT INTO tasks(project,repo,title,body,state,stage,start_after,created,data,origin)
                           VALUES(?,?,?,?,'queued',?,?,?,?,?)""",
-                       (p['project'], repos[0][0], p['title'], p['body'], 'place' if len(repos)>1 else 'journey',
+                       (p['project'], repo, p['title'], p['body'], 'place',
                         now + hold, now, json.dumps(data), p['mark']))
         db.execute('DELETE FROM proposals WHERE id=?', (p['id'],))
 

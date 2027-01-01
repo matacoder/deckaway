@@ -1,5 +1,7 @@
 # Controller: one conversation per project, every agent behind it
 
+Start with a name and a message. Standalone files go into a private Git folder under the configured projects directory when no existing repository fits. Settings show the path. If the folder goes missing, the next standalone file task creates an empty one there. It cannot restore earlier files. Saving requires a clean main branch. Finder and Windows metadata are ignored. If interrupted, keep the task branch, resolve local changes and retry. Computer maintenance requests such as Docker cleanup receive instructions for opening a regular agent.
+
 The owner wants to steer ideas, not terminals: talk to one controller of a folder, which splits the work, gives
 each task to Claude, Codex or Gemini by what their limits allow, checks the result and keeps the duty.
 

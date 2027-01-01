@@ -2023,6 +2023,17 @@
     "Компьютер: {0}. Проверьте на нём интернет, VPN или прокси.": "Ordinateur : {0}. Vérifiez sa connexion Internet, son VPN ou son proxy.",
     "Компьютер: {0}. Откройте Настройки → Агенты → Войти на этом компьютере.": "Ordinateur : {0}. Ouvrez Paramètres → Agents → Se connecter sur cet ordinateur.",
     "Войдите в аккаунт на этом компьютере: {0}. После входа задача продолжится сама.": "Connectez-vous sur cet ordinateur : {0}. La tâche reprendra automatiquement après la connexion.",
-    "{0} снова работает на этом компьютере": "{0} fonctionne de nouveau sur cet ordinateur"
+    "{0} снова работает на этом компьютере": "{0} fonctionne de nouveau sur cet ordinateur",
+    "Напишите, что нужно сделать": "Décrivez ce qu’il faut faire",
+    "Репозиторий не обязателен: когда понадобятся файлы, папка для них появится сама.": "Le dépôt est facultatif. Un dossier sera créé automatiquement si des fichiers sont nécessaires.",
+    "Что сделать?": "Que faire ?",
+    "Можно не выбирать: папка для файлов появится сама. Добавить репозиторий можно и позже.": "Facultatif. Le dossier sera créé automatiquement. Vous pourrez ajouter un dépôt plus tard.",
+    "Появится при первой задаче, которой нужны файлы": "Créé dès qu’une tâche nécessite des fichiers",
+    "Сохранить в папку": "Enregistrer dans le dossier",
+    "Готово: {0}": "Terminé : {0}",
+    "Не удалось открыть папку проекта. Проверьте путь, права, свободное место и Git, затем повторите.": "Impossible d’ouvrir le dossier. Vérifiez le chemin, les droits, l’espace libre et Git, puis réessayez.",
+    "Перенесите добавленные файлы из папки проекта или сохраните свои правки и верните прежние версии файлов. Затем повторите сохранение.": "Déplacez les fichiers ajoutés hors du dossier du projet ou sauvegardez vos modifications et restaurez les originaux. Réessayez ensuite d’enregistrer.",
+    "Результат в ветке задачи. Сохраните свои изменения, завершите операции Git, откройте main и повторите.": "Le résultat est sur la branche de la tâche. Enregistrez vos modifications, terminez les opérations Git, passez sur main et réessayez.",
+    "Контроллер пока не обслуживает компьютер. Ничего не запускалось и не удалялось. Откройте обычного агента через «+». Сначала попросите список с размерами и последствиями удаления.": "Le contrôleur ne peut pas encore entretenir cet ordinateur. Rien n’a été lancé ni supprimé. Ouvrez un agent standard avec + et demandez d’abord une liste des tailles et des conséquences de la suppression."
   }
 }

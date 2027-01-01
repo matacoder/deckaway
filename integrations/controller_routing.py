@@ -7,7 +7,9 @@ is only a stand-in (the column must have one) and is shown nowhere. What is adde
 """
 from pathlib import Path
 import re
+import subprocess
 
+from . import controller_folder
 from . import controller_briefs as briefs, controller_places as places
 from .controller_additions import titled
 from .controller_files import asked, folders, kept, numbered, request_messages
@@ -27,7 +29,39 @@ def number(value):
     return int(found[1]) if found else 0
 
 
+COMPUTER = 'Контроллер пока не обслуживает компьютер. Ничего не запускалось и не удалялось. Откройте обычного агента через «+». Сначала попросите список с размерами и последствиями удаления.'
+
+
+def readable(repo):
+    if not repo['own']:
+        return True
+    try:
+        return bool(repo['settings']['ship'] and controller_folder.owned(Path(repo['path']), repo['own']))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 class Routing:
+    def folder(self, project):
+        with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            identity = controller_folder.reserve(db, project)
+        return self.store.one('repos', identity)
+
+    def destination(self, project, data):
+        repos = self.repos_of(project)
+        real = [r for r in repos if not r['own']]
+        here = next((r for r in real if not r['deck']), None)
+        kind = data.get('kind')
+        if kind == 'code' and here and len(real) == 1:
+            return here, 'journey'
+        repo = here or self.folder(project)
+        if not real and kind == 'files':
+            return repo, 'journey'
+        if not real and kind == 'code' and not repo['settings']['ship']:
+            return repo, 'ask'
+        return repo, 'place'
+
     def repos_of(self, project):
         return self.store.rows('SELECT * FROM repos WHERE project=? ORDER BY id', project)
 
@@ -44,37 +78,60 @@ class Routing:
             fresh = request_messages(messages, heard)
             rest = [file for file in files.values() if file['file'].split('/')[0] in fresh and file['file'] not in taken]
             words = [message['text'] for message in messages if message['who'] == 'owner' and message['task'] is None and message['id'] > heard and message['text']]
+            explained = False
             for (item, goal), own in zip(wishes, named):
+                if item.get('kind') == 'computer':
+                    if explained:
+                        continue
+                    explained = True
                 self.take_wish(project, repos, item, [*own, *rest], words, goal if goal and takes(goal) else None)
 
     def take_wish(self, project, repos, item, files, words, like=None):
         """`like`: the open task it may belong to; the card then only asks, and nothing begins."""
+        if item.get('kind') == 'computer':
+            self.store.say(project['id'], 'controller', self.tr(COMPUTER))
+            return
         after = self.named(project, {'task': number(item.get('after'))})  # Only a task that is there already: two can never wait for each other.
-        more = {**({'said': words} if words else {}), **({'after': after['id']} if after and after['state'] in OPEN else {}), **({'like': like['id']} if like else {})}
+        more = {'kind': item.get('kind') if item.get('kind') in ('files', 'code') else '', **({'said': words} if words else {}), **({'after': after['id']} if after and after['state'] in OPEN else {}), **({'like': like['id']} if like else {})}
         task = self.new_task(project['id'], str(item.get('title') or item['body']).strip()[:200], item.get('body') or '', repos, more,
                              card=''.join(re.findall(r'\d', str(item.get('card') or '')))[:12], now=item.get('queue') is not True, files=files, local=item.get('local') is True)
         if like:
             self.ask(self.store.one('tasks', task), self.tr('Это дополнение к задаче «{0}» или новая задача?').replace('{0}', like['title']), 'merge')
 
     def new_task(self, project, title, body='', repos=None, more=None, **given):
-        """A task whose repository is looked for first, unless the project has only one."""
-        repos = repos or self.repos_of(project)
-        here = next((repo for repo in repos if not repo['deck']), None)
-        if here is None:
-            raise ValueError('Сначала добавьте репозиторий в проект')
-        return self.add_task(project, here['id'], title, body, place=len(repos) > 1 or bool(more and more.get('like')), more=more, **given)
+        """Unknown requests are classified at place, even with one repository."""
+        more = more or {}
+        here, stage = self.destination(project, more)
+        task = self.add_task(project, here['id'], title, body, place=stage != 'journey' or bool(more.get('like')), more=more, **given)
+        if stage == 'ask' and not more.get('like'):
+            self.ask(self.store.one('tasks', task), self.tr('Добавьте репозитории'), 'place')
+        return task
 
     # The stage `place`.
     def scout(self, project, task):
         """(an empty folder to work in, folders it may read, its brief)."""
         empty, data, repos = self.runs.directory / 'empty', task['data'], self.repos_of(project['id'])
         empty.mkdir(parents=True, mode=0o700, exist_ok=True)
-        seen = [repo['path'] for repo in repos if not repo['deck'] and Path(repo['path']).is_dir()]
+        repos = [r for r in repos if readable(r)]
+        seen = [repo['path'] for repo in repos if not repo['deck'] and repo['path'] and Path(repo['path']).is_dir()]
         return empty, [*seen, *folders(self.paths(data))], briefs.place(task, repos, self.store.settings(project)['memory'], self.language, self.paths(data))
 
     def placed(self, project, task, report):
         data, repos = task['data'], {repo['id']: repo for repo in self.repos_of(project['id'])}
         chosen = repos.get(number(report.get('repo')))
+        kind = report.get('kind') or data.get('kind')
+        if kind == 'computer':
+            if data.get('resume_stage') or data.get('tree'):
+                return self.ask(task, self.tr(COMPUTER), 'place')
+            if self.store.move(task['id'], ('running',), 'cancelled', finished=self.clock(), data={**data, 'kind': kind, 'run': None}):
+                self.store.say(project['id'], 'controller', self.tr(COMPUTER), task['id'])
+            return
+        if kind in ('files', 'code'):
+            data['kind'] = kind
+        if chosen and chosen['own'] and not chosen['settings']['ship']:
+            chosen = None
+        if kind == 'files' and (not chosen or chosen['deck']):
+            chosen = self.folder(project['id'])
         if chosen and not chosen['deck']:
             if data.get('resume_stage'):
                 if data.pop('worded', False):
@@ -112,6 +169,7 @@ class Routing:
     def neighbours(self, task):
         """The repositories an agent may send the task to; none once the owner has chosen."""
         repos = [] if task['data'].get('fixed') else self.repos_of(task['project'])
+        repos = [r for r in repos if not r['own'] or r['settings']['ship']]
         return repos if len(repos) > 1 else []
 
     def can_resume(self, task):
@@ -175,7 +233,7 @@ class Routing:
 
     def place_in(self, task, identity):
         repo = next((repo for repo in self.repos_of(task['project']) if repo['id'] == identity and not repo['deck']), None)
-        if repo is None:
+        if repo is None or (repo['own'] and not repo['settings']['ship']):
             raise ValueError('Выберите репозиторий этого проекта на этом компьютере')
         old = task['data']
         stays = (task['stage'] != 'place' or old.get('resume_stage')) and repo['id'] == task['repo'] and self.can_resume(task)
@@ -210,11 +268,12 @@ class Routing:
         self.store.move(task['id'], ('asks',), 'cancelled', stage='merged', finished=self.clock())
 
     def apart(self, task, data):
-        repos = self.repos_of(task['project'])
-        if len(repos) > 1:
-            self.reroute(task, data, task['repo'], 'place')
-        else:
-            self.settle({**task, 'data': data}, repos[0])
+        repo, stage = self.destination(task['project'], data)
+        if stage == 'journey':
+            return self.settle({**task, 'data': data}, repo)
+        self.reroute(task, data, repo['id'], 'place')
+        if stage == 'ask':
+            self.ask(self.store.one('tasks', task['id']), self.tr('Добавьте репозитории'), 'place')
 
     def split(self, task, identity):
         """The button beside an addition. An open task is planned again without it; one being saved or over keeps its

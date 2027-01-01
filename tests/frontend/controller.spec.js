@@ -1566,3 +1566,27 @@ test('missing ship command shows discovery in rollout and releases old branches'
   await button.click();await page.locator('#confirm_ok').click();
   await expect.poll(()=>lastAct(app)).toEqual({id:1,do:'ship'});
 });
+
+test('a project can start with a message and show its local folder', async ({app,page}) => {
+  app.controllers = [{...project(),folders:true,repos:[],tasks:[],messages:[]}];
+  await app.open({width:1280,height:860});
+  await page.locator('.ctl-row').click();
+  await expect(page.locator('.ctl-empty')).toContainText('Напишите, что нужно сделать');
+  await expect(page.locator('.ctl-empty .pri')).toHaveCount(0);
+  await expect(page.locator('#ctl_say')).toHaveAttribute('placeholder','Что сделать?');
+  await page.locator('#ctl_gear').click();
+  await expect(page.locator('.ctl-own')).toContainText('Появится при первой задаче');
+  await expect(page.locator('.ctl-own textarea')).toHaveCount(0);
+});
+
+test('project folder settings have a path and description only', async ({app,page}) => {
+  app.controllers = [{...project(),folders:true,repos:[{id:7,own:true,ready:true,path:'/home/test/Мои заметки',name:'Мои заметки',note:'Notes'}],tasks:[],messages:[]}];
+  await app.open({width:1280,height:860});
+  await page.locator('.ctl-row').click();
+  await expect(page.locator('.ctl-empty')).toBeVisible();
+  await page.locator('#ctl_gear').click();
+  await expect(page.locator('.ctl-own')).toContainText('/home/test/Мои заметки');
+  await expect(page.locator('.ctl-own textarea')).toHaveValue('Notes');
+  await expect(page.locator('.ctl-own textarea + small.ctl-dim')).toHaveText('По этому описанию контроллер решает, куда направить задачу.');
+  await expect(page.locator('.ctl-repo')).toHaveCount(0);
+});

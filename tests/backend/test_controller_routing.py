@@ -1,6 +1,7 @@
 """Which repository a task goes to, a move to another one, and the owner's buttons beside an addition."""
 from pathlib import Path
 import sys
+import subprocess
 import threading
 import unittest
 from unittest.mock import patch
@@ -39,7 +40,7 @@ class TalkCase(ControllerCase):
         return briefs[0]
 
     def wish(self, title='Fix it', **more):
-        self.talk('please fix it', {'tasks': [{'title': title, 'body': 'b', **more}]})
+        self.talk('please fix it', {'tasks': [{'title': title, 'body': 'b', 'kind': 'code', **more}]})
         return self.tasks()[-1]['id']
 
     def tasks(self):
@@ -68,7 +69,7 @@ class TalkCase(ControllerCase):
 
 class OneRepositoryTest(TalkCase):
     def test_a_project_with_one_repository_has_no_extra_step(self):
-        brief = self.talk('fix it', {'tasks': [{'title': 'Fix it', 'body': 'b', 'repo': 'nowhere'}]})
+        brief = self.talk('fix it', {'tasks': [{'title': 'Fix it', 'body': 'b', 'repo': 'nowhere', 'kind': 'code'}]})
         self.assertNotIn('"repo"', brief)
         self.assertEqual(self.events(), ['Беру в работу: repo · Fix it'])
         self.turn()
@@ -446,6 +447,222 @@ class SplitTest(RoutingCase):
             self.press(task, 'split', added=1)
         self.turn(3)
         self.assertEqual(len(self.briefs('build', task)), 1)
+
+
+class FolderTest(TalkCase):
+    def setUp(self):
+        super().setUp()
+        self.project = self.control.save_project({'name': 'Мои заметки'})['id']
+        self.control.projects = lambda: str(self.root)
+
+    def test_computer_and_conversation_do_not_create_a_folder(self):
+        self.talk('Docker', {'reply': '', 'tasks': [{'title': 'Docker', 'kind': 'computer'}]}, [self.attach('image.png')])
+        self.assertFalse(self.tasks())
+        self.assertFalse(self.control.repos_of(self.project))
+        page = self.control.payload(self.project)
+        self.assertTrue(page['folders'])
+        self.assertTrue(page['messages'][0]['files'])
+        self.assertIn('не удалялось', page['messages'][-1]['text'])
+
+    def test_machine_requests_get_one_program_reply(self):
+        self.talk('Docker, disk', {'tasks': [{'title': title, 'kind': 'computer'} for title in ('Docker', 'Disk')]})
+        replies = [m['text'] for m in self.control.payload(self.project)['messages'] if m['who'] == 'controller']
+        self.assertEqual(len(replies), 1)
+        self.assertIn('не удалялось', replies[0])
+
+    def test_metadata_and_existing_excludes_survive_save(self):
+        from integrations import controller_folder, controller_prepare, controller_briefs
+        task = self.wish('Notes', kind='files')
+        self.until('build', task)
+        repo = self.control.folder(self.project)
+        path = Path(repo['path'])
+        exclude = path / '.git/info/exclude'
+        exclude.write_text('custom')
+        for name in ('.DS_Store', '._notes', 'Thumbs.db', 'desktop.ini'):
+            (path / name).touch()
+        for _ in range(2):
+            controller_folder.prepare(self.control.store, repo, self.root)
+        self.assertEqual(exclude.read_text().splitlines(), ['custom', '.DS_Store', '._*', 'Thumbs.db', 'desktop.ini'])
+        self.assertNotIn(str(path), [r['path'] for r in controller_prepare.found(self.root)])
+        self.assertIn('personal project folder', controller_briefs.places([repo]))
+        with self.assertRaises(ValueError):
+            self.control.add_repo({'project': self.project, 'path': str(path)})
+        self.turn(18)
+        self.assertTrue(self.state(task)['data']['shipped'])
+        self.assertTrue((path / '.DS_Store').exists())
+
+    def test_recreate_moved_folder_without_exclusive_rename(self):
+        import errno
+        from integrations import controller_folder
+        repo = self.control.folder(self.project)
+        controller_folder.prepare(self.control.store, repo, self.root)
+        path = Path(repo['path'])
+        moved = path.rename(self.root / 'moved')
+        (moved / 'mine').write_text('mine')
+        with patch.object(controller_folder, 'rename_exclusive', side_effect=OSError(errno.ENOTSUP, 'unsupported')):
+            controller_folder.prepare(self.control.store, repo, self.root)
+            with self.assertRaises(FileExistsError):
+                controller_folder.publish(path, moved)
+        self.assertTrue(controller_folder.owned(path, repo['own']))
+        self.assertEqual((moved / 'mine').read_text(), 'mine')
+
+    def test_unknown_stops_at_place(self):
+        task = self.control.new_task(self.project, 'Docker', now=True)
+        self.answers['place'] = [found(0, kind='computer')]
+        self.turn(4)
+        self.assertEqual(self.names(), ['place'])
+        self.assertEqual(self.state(task)['state'], 'cancelled')
+        self.assertFalse((self.root / 'Мои заметки').exists())
+
+    def test_code_waits_for_a_real_repository(self):
+        task = self.wish('Dockerfile')
+        self.assertEqual(self.shown(task)['choice'], 'place')
+        repo = self.control.add_repo({'project': self.project, 'path': str(self.repo)})['id']
+        self.press(task, 'place', repo=repo)
+        self.assertEqual(self.state(self.wish('Dockerfile'))['repo'], repo)
+
+    def test_files_are_saved_once_beside_an_existing_directory(self):
+        other = self.root / 'Мои заметки'
+        other.mkdir()
+        task = self.wish('Write notes', kind='files')
+        self.turn(22)
+        self.assertTrue(self.state(task)['data'].get('shipped'), self.state(task))
+        folder, = self.control.payload(self.project)['repos']
+        path = Path(folder['path'])
+        self.assertTrue(folder['ready'])
+        self.assertEqual(path.name, 'Мои заметки (2)')
+        self.assertEqual(list(other.iterdir()), [])
+        self.assertEqual((path / 'a.txt').read_text(), 'round 1\n')
+        self.assertEqual(self.git('status', '--porcelain', at=path), '')
+        self.assertEqual(self.git('rev-parse', 'main', at=path), self.git('rev-parse', f'deckaway/task-{task}', at=path))
+        self.assertEqual(self.state(self.wish('More', kind='files'))['repo'], folder['id'])
+        self.assertNotIn('rollout', self.names())
+
+    def test_retry_creation_without_losing_task(self):
+        with patch('integrations.controller_folder.publish', side_effect=PermissionError('denied')):
+            task = self.wish('Notes', kind='files')
+            self.turn(2)
+        self.assertEqual(self.shown(task)['choice'], 'again')
+        self.press(task, 'answer', text='retry')
+        self.turn(2)
+        self.assertIn('journey', self.names())
+
+    def test_saving_refuses_dirty_index_busy_git_wrong_branch_and_foreign_marker(self):
+        task = self.wish('Notes', kind='files')
+        self.until('build', task)
+        repo = self.control.repos_of(self.project)[0]
+        path = Path(repo['path'])
+        before = self.git('rev-parse', 'main', at=path)
+        draft = path / 'draft'
+        draft.write_text('mine')
+        self.git('add', 'draft', at=path)
+        self.turn(12)
+        self.assertEqual(self.shown(task)['choice'], 'again')
+        self.assertIn('draft', self.shown(task)['question'])
+        self.assertIn('Перенесите', self.shown(task)['question'])
+        self.assertEqual(self.git('show', ':draft', at=path), 'mine')
+        self.assertEqual(self.git('rev-parse', 'main', at=path), before)
+        self.git('restore', '--staged', 'draft', at=path)
+        self.retry_save(repo, task, 78)
+        draft.unlink()
+        lock = path / '.git/index.lock'
+        lock.touch()
+        self.retry_save(repo, task, 78)
+        lock.unlink()
+        self.git('switch', '-c', 'other', at=path)
+        self.retry_save(repo, task, 78)
+        self.git('switch', 'main', at=path)
+        self.git('config', 'deckaway.owner', 'foreign', at=path)
+        self.retry_save(repo, task, 78)
+        self.git('config', 'deckaway.owner', repo['own'], at=path)
+        self.assertEqual(self.git('rev-parse', 'main', at=path), before)
+        self.retry_save(repo, task, 0)
+        self.press(task, 'answer', text='retry')
+        self.turn(4)
+        self.assertTrue(self.state(task)['data']['shipped'])
+
+    def retry_save(self, repo, task, code):
+        result = subprocess.run(['sh', '-c', repo['settings']['ship']], cwd=self.state(task)['data']['tree'], capture_output=True)
+        self.assertEqual(result.returncode, code, result)
+
+    def test_diverged_main_requests_refit(self):
+        task = self.wish('Notes', kind='files')
+        self.until('commit', task)
+        repo = self.control.repos_of(self.project)[0]
+        path = Path(repo['path'])
+        self.git('commit', '--allow-empty', '-m', 'Owner update', at=path)
+        self.retry_save(repo, task, 75)
+
+    def test_watcher_stops_before_build_and_creates_no_directory(self):
+        from integrations.controller_watch_store import decide
+        proposal = self.control.store.add('proposals', project=self.project, name='watch', title='Docker', body='', mark='v1')
+        decide(self.control, dict(project=self.project, id=proposal, mark='v1', do='approve'))
+        self.answers['place'] = [found(0, kind='computer')]
+        self.now += 300
+        self.turn(4)
+        self.assertEqual(self.names(), ['place'])
+        self.assertEqual(self.tasks()[0]['state'], 'cancelled')
+        self.assertFalse((self.root / 'Мои заметки').exists())
+
+    def test_unrelated_repository_does_not_take_standalone_files(self):
+        self.control.add_repo({'project': self.project, 'path': str(self.repo)})
+        self.answers['place'] = [found(0, kind='files')]
+        task = self.wish('Notes', kind='files')
+        self.turn(4)
+        self.assertTrue(self.control.store.one('repos', self.state(task)['repo'])['own'])
+        self.assertTrue((self.root / 'Мои заметки').is_dir())
+
+    def test_race_for_name_and_restart_after_publication(self):
+        from integrations import controller_folder
+        repo = self.control.folder(self.project)
+        publish = controller_folder.publish
+
+        def compete(source, path):
+            path.mkdir()
+            publish(source, path)
+
+        with patch.object(controller_folder, 'publish', compete), self.assertRaises(FileExistsError):
+            controller_folder.prepare(self.control.store, repo, self.root)
+        self.assertEqual(list((self.root / 'Мои заметки').iterdir()), [])
+        with patch.object(controller_folder, 'refresh', side_effect=InterruptedError), self.assertRaises(InterruptedError):
+            controller_folder.prepare(self.control.store, self.control.folder(self.project), self.root)
+        recovered = self.control.folder(self.project)
+        controller_folder.prepare(self.control.store, recovered, self.root)
+        self.assertEqual(Path(recovered['path']).name, 'Мои заметки (2)')
+        self.assertEqual(len(self.control.repos_of(self.project)), 1)
+
+
+    def test_computer_never_joins_an_open_task_and_split_rechecks_kind(self):
+        task = self.wish('Notes', kind='files')
+        self.talk('Docker', {'unsure': [{'task': task, 'kind': 'computer', 'title': 'Docker'}]})
+        self.assertEqual(len(self.tasks()), 1)
+        self.talk('Extra', {'additions': [{'task': task, 'text': 'Extra'}]})
+        self.press(task, 'split', added=1)
+        self.assertEqual(self.tasks()[-1]['stage'], 'place')
+        self.talk('More', {'unsure': [{'task': task, 'kind': 'files', 'title': 'More'}]})
+        self.press(self.tasks()[-1]['id'], 'new')
+        self.assertEqual(self.tasks()[-1]['stage'], 'journey')
+        self.assertEqual(len(self.control.repos_of(self.project)), 1)
+
+    def test_manual_save_for_watcher_and_commands_cannot_be_overridden(self):
+        from integrations.controller_watch_store import decide
+        proposal = self.control.store.add('proposals', project=self.project, name='watch', title='Notes', body='', mark='v1')
+        decide(self.control, dict(project=self.project, id=proposal, mark='v1', do='approve'))
+        self.answers['place'] = [found(0, kind='files')]
+        self.now += 300
+        self.turn(25)
+        task, = self.tasks()
+        repo, = self.control.repos_of(self.project)
+        path = Path(repo['path'])
+        self.assertEqual(task['state'], 'done')
+        self.assertFalse((path / 'a.txt').exists())
+        self.control.add_repo({'id': repo['id'], 'about': 'Notes', 'settings': {'ship': 'false', 'checks': 'false'}})
+        updated, = self.control.repos_of(self.project)
+        self.assertEqual(updated['settings'], repo['settings'])
+        self.assertEqual(updated['note'], 'Notes')
+        self.press(task['id'], 'ship')
+        self.turn(5)
+        self.assertTrue((path / 'a.txt').exists())
 
 
 if __name__ == '__main__':

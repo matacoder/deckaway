@@ -2023,6 +2023,17 @@
     "Компьютер: {0}. Проверьте на нём интернет, VPN или прокси.": "Computador: {0}. Verifique a conexão com a internet, a VPN ou o proxy.",
     "Компьютер: {0}. Откройте Настройки → Агенты → Войти на этом компьютере.": "Computador: {0}. Abra Configurações → Agentes → Entrar neste computador.",
     "Войдите в аккаунт на этом компьютере: {0}. После входа задача продолжится сама.": "Entre na conta neste computador: {0}. A tarefa continuará automaticamente após o login.",
-    "{0} снова работает на этом компьютере": "{0} voltou a funcionar neste computador"
+    "{0} снова работает на этом компьютере": "{0} voltou a funcionar neste computador",
+    "Напишите, что нужно сделать": "Descreva o que precisa fazer",
+    "Репозиторий не обязателен: когда понадобятся файлы, папка для них появится сама.": "O repositório é opcional. Uma pasta será criada quando precisar de arquivos.",
+    "Что сделать?": "O que fazer?",
+    "Можно не выбирать: папка для файлов появится сама. Добавить репозиторий можно и позже.": "Opcional. A pasta será criada automaticamente. Você pode adicionar um repositório depois.",
+    "Появится при первой задаче, которой нужны файлы": "Criada quando uma tarefa precisar de arquivos",
+    "Сохранить в папку": "Salvar na pasta",
+    "Готово: {0}": "Pronto: {0}",
+    "Не удалось открыть папку проекта. Проверьте путь, права, свободное место и Git, затем повторите.": "Não foi possível abrir a pasta. Verifique o caminho, as permissões, o espaço e o Git e tente novamente.",
+    "Перенесите добавленные файлы из папки проекта или сохраните свои правки и верните прежние версии файлов. Затем повторите сохранение.": "Mova os arquivos adicionados para fora da pasta do projeto ou faça uma cópia das alterações e restaure os originais. Tente salvar novamente.",
+    "Результат в ветке задачи. Сохраните свои изменения, завершите операции Git, откройте main и повторите.": "O resultado está na branch da tarefa. Salve as alterações, termine as operações do Git, mude para main e tente novamente.",
+    "Контроллер пока не обслуживает компьютер. Ничего не запускалось и не удалялось. Откройте обычного агента через «+». Сначала попросите список с размерами и последствиями удаления.": "O controlador ainda não faz manutenção do computador. Nada foi executado ou apagado. Abra um agente comum com + e peça primeiro uma lista com tamanhos e consequências da exclusão."
   }
 }

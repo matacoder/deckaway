@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.18.0
+
+- Start a controller conversation without a repository. Standalone files get a local project folder automatically. Settings show its path.
+
 ## 3.17.3
 
 - On wide screens, Conversation and Watchers now share the session sidebar and its saved width. A drag that leaves the sidebar at its original width keeps your preference for larger screens.

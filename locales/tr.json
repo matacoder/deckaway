@@ -2023,6 +2023,17 @@
     "Компьютер: {0}. Проверьте на нём интернет, VPN или прокси.": "Bilgisayar: {0}. İnternet bağlantısını, VPN'i veya vekil sunucuyu kontrol edin.",
     "Компьютер: {0}. Откройте Настройки → Агенты → Войти на этом компьютере.": "Bilgisayar: {0}. Bu bilgisayarda Ayarlar → Ajanlar → Oturum aç yolunu izleyin.",
     "Войдите в аккаунт на этом компьютере: {0}. После входа задача продолжится сама.": "Bu bilgisayarda oturum açın: {0}. Oturum açtıktan sonra görev otomatik olarak devam edecek.",
-    "{0} снова работает на этом компьютере": "{0} bu bilgisayarda yeniden çalışıyor"
+    "{0} снова работает на этом компьютере": "{0} bu bilgisayarda yeniden çalışıyor",
+    "Напишите, что нужно сделать": "Ne yapılacağını yazın",
+    "Репозиторий не обязателен: когда понадобятся файлы, папка для них появится сама.": "Depo isteğe bağlıdır. Dosya gerektiğinde klasör otomatik oluşturulur.",
+    "Что сделать?": "Ne yapayım?",
+    "Можно не выбирать: папка для файлов появится сама. Добавить репозиторий можно и позже.": "Seçim isteğe bağlıdır. Klasör otomatik oluşturulur. Sonra depo ekleyebilirsiniz.",
+    "Появится при первой задаче, которой нужны файлы": "Dosya gerektiren ilk görevde oluşturulur",
+    "Сохранить в папку": "Klasöre kaydet",
+    "Готово: {0}": "Bitti: {0}",
+    "Не удалось открыть папку проекта. Проверьте путь, права, свободное место и Git, затем повторите.": "Klasör açılamadı. Yolu, izinleri, boş alanı ve Git’i kontrol edip tekrar deneyin.",
+    "Перенесите добавленные файлы из папки проекта или сохраните свои правки и верните прежние версии файлов. Затем повторите сохранение.": "Eklenen dosyaları proje klasörünün dışına taşıyın veya değişikliklerinizi yedekleyip özgün dosyaları geri yükleyin. Ardından tekrar kaydedin.",
+    "Результат в ветке задачи. Сохраните свои изменения, завершите операции Git, откройте main и повторите.": "Sonuç görev dalında. Değişiklikleri kaydedin, Git işlemlerini bitirin, main dalına geçip tekrar deneyin.",
+    "Контроллер пока не обслуживает компьютер. Ничего не запускалось и не удалялось. Откройте обычного агента через «+». Сначала попросите список с размерами и последствиями удаления.": "Denetleyici henüz bilgisayar bakımı yapamıyor. Hiçbir şey çalıştırılmadı veya silinmedi. + ile normal bir ajan açın ve önce boyutları ve silmenin sonuçlarını listelemesini isteyin."
   }
 }

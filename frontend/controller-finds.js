@@ -89,10 +89,11 @@ function ctlFindDraw(){
   const d=ctlInventory,all=d.finds||[],rows=all.filter(r=>!r.archived&&!r.fork),old=all.filter(r=>r.archived||r.fork);
   const pending=rows.some(r=>r.state==="new");
   $("ctl_tabs").querySelector(".ctl-find-dot").hidden=!pending;
-  ctlDraw("ctl_finds",[ctl.key,ctl.data.repos.length,d],()=>{
-    const top=el("div","ctl-seats",ctlHeading(tr("Репозитории"),ctl.data.repos.length),ctlFindButton("ctl-link"));
+  const count=ctl.data.repos.filter(repo=>!repo.own).length;
+  ctlDraw("ctl_finds",[ctl.key,count,d],()=>{
+    const top=el("div","ctl-seats",ctlHeading(tr("Репозитории"),count),ctlFindButton("ctl-link"));
     if(d.running)return [top,el("div","ctl-card",el("p","ctl-doing",el("span","spinner"),tr("Ищу репозитории…")))];
-    if(!d.checked&&!all.length&&!d.sources?.length&&!d.rejected?.length)return ctl.data.repos.length?[top]:[];
+    if(!d.checked&&!all.length&&!d.sources?.length&&!d.rejected?.length)return count?[top]:[];
     const title=rows.length?tr("Нашёл репозитории, которых нет в проекте")+":\u00a0"+rows.length:tr("Новых репозиториев не нашёл");
     if(rows.length&&!pending)return [top,ctlButton(title,()=>ctlFindLoad({do:"open"}))];
     const card=el("article","ctl-card"+(pending?" asks":""),el("div","ctl-card-top",el("div","ctl-card-title",el("h3","",title)),

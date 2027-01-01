@@ -5,14 +5,17 @@
 /* ---------- pure: tests require these ---------- */
 // The repositories a task can go to: those the controller found likely first, the others in the project's order.
 function ctlPlaceOrder(repos,candidates){
-  const likely=candidates||[],here=repos.filter(repo=>!repo.deck);
+  const likely=candidates||[],here=repos.filter(repo=>!repo.deck&&(!repo.own||repo.ready));
   return [...likely.map(id=>here.find(repo=>repo.id===id)).filter(Boolean),...here.filter(repo=>!likely.includes(repo.id))];
 }
 // Until a place is found the server's `repo` is only a stand-in; a preparation has the name in its title.
 function ctlPlaceName(task,repos){return task.stage==="place"||task.prepare?"":repos.find(repo=>repo.id===task.repo)?.name||""}
 
 /* ---------- view ---------- */
-function ctlRepoOf(task){return ctlPlaceName(task,ctl.data?.repos||[])}
+function ctlRepoOf(task){
+  const repos=ctl.data?.repos||[],name=ctlPlaceName(task,repos);
+  return name&&repos.find(repo=>repo.id===task.repo)?.own?tr("Папка проекта"):name;
+}
 function ctlWhere(task){
   const name=ctlRepoOf(task);
   return name?[el("span","ctl-where",svgIcon("folder"),el("span","",name))]:[];
@@ -29,7 +32,7 @@ function ctlOption(title,note,icon,send,cls=""){
 }
 function ctlRoute(task,body){return ctlSend("controller_act",{id:task.id,...body},"Ответ не отправлен")}
 function ctlPlaceQuestion(task){
-  const rows=ctlPlaceOrder(ctl.data.repos,task.candidates).map(repo=>ctlOption(repo.name,repo.note||tr("Без описания"),"chevron-right",()=>ctlRoute(task,{do:"place",repo:repo.id})));
+  const rows=ctlPlaceOrder(ctl.data.repos,task.candidates).map(repo=>ctlOption(repo.own?tr("Папка проекта"):repo.name,repo.note||tr("Без описания"),"chevron-right",()=>ctlRoute(task,{do:"place",repo:repo.id})));
   return el("div","ctl-question",el("p","",task.question||""),
     el("ul","ctl-places",...rows,ctlOption(tr("Добавить репозиторий"),"","plus",async()=>{ctlAdd()},"add")),
     ctlAnswerBox(task,tr("Или ответьте словами")));

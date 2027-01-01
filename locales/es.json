@@ -2023,6 +2023,17 @@
     "Компьютер: {0}. Проверьте на нём интернет, VPN или прокси.": "Ordenador: {0}. Comprueba su conexión a Internet, la VPN o el proxy.",
     "Компьютер: {0}. Откройте Настройки → Агенты → Войти на этом компьютере.": "Equipo: {0}. Abra Ajustes → Agentes → Iniciar sesión en este equipo.",
     "Войдите в аккаунт на этом компьютере: {0}. После входа задача продолжится сама.": "Inicie sesión en este equipo: {0}. La tarea continuará automáticamente después.",
-    "{0} снова работает на этом компьютере": "{0} vuelve a funcionar en este equipo"
+    "{0} снова работает на этом компьютере": "{0} vuelve a funcionar en este equipo",
+    "Напишите, что нужно сделать": "Escribe qué necesitas",
+    "Репозиторий не обязателен: когда понадобятся файлы, папка для них появится сама.": "El repositorio es opcional. Se creará una carpeta cuando necesites archivos.",
+    "Что сделать?": "¿Qué hago?",
+    "Можно не выбирать: папка для файлов появится сама. Добавить репозиторий можно и позже.": "Opcional. La carpeta se creará sola. Puedes añadir un repositorio después.",
+    "Появится при первой задаче, которой нужны файлы": "Se crea cuando una tarea necesita archivos",
+    "Сохранить в папку": "Guardar en la carpeta",
+    "Готово: {0}": "Listo: {0}",
+    "Не удалось открыть папку проекта. Проверьте путь, права, свободное место и Git, затем повторите.": "No se pudo abrir la carpeta. Revisa la ruta, los permisos, el espacio y Git e inténtalo de nuevo.",
+    "Перенесите добавленные файлы из папки проекта или сохраните свои правки и верните прежние версии файлов. Затем повторите сохранение.": "Mueve los archivos añadidos fuera de la carpeta del proyecto o guarda una copia de tus cambios y restaura los originales. Vuelve a guardar.",
+    "Результат в ветке задачи. Сохраните свои изменения, завершите операции Git, откройте main и повторите.": "El resultado está en la rama de la tarea. Guarda los cambios, termina las operaciones de Git, cambia a main y vuelve a intentarlo.",
+    "Контроллер пока не обслуживает компьютер. Ничего не запускалось и не удалялось. Откройте обычного агента через «+». Сначала попросите список с размерами и последствиями удаления.": "El controlador aún no puede mantener el equipo. No se ejecutó ni eliminó nada. Abre un agente normal con + y pide primero una lista con tamaños y consecuencias de borrar."
   }
 }

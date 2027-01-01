@@ -33,6 +33,13 @@ class View:
         tasks = self.store.rows("SELECT * FROM tasks WHERE project=? AND stage<>'merged' ORDER BY id DESC LIMIT 100", project['id'])
         runs = self.store.rows("SELECT * FROM runs WHERE task IN (SELECT id FROM tasks WHERE project=? AND stage<>'merged' ORDER BY id DESC LIMIT 100) ORDER BY id", project['id'])
         repos = self.store.rows('SELECT * FROM repos WHERE project=? ORDER BY id', project['id'])
+        for repo in repos:
+            if repo['own']:
+                repo['own'] = True
+                repo['ready'] = bool(repo['path'] and (Path(repo['path']) / '.git').is_dir())
+                repo['settings']['ship'] = 'local' if repo['settings']['ship'] else ''
+            else:
+                repo.pop('own')
         queue = self.queue_state(project, usage)
         ships = {repo['id'] for repo in repos if repo['settings'].get('ship') or not repo['deck']}
         discovery = {repo['id'] for repo in repos if repo['id'] in ships and not repo['settings'].get('ship')}
@@ -77,7 +84,7 @@ class View:
         thinker = self.thinking.get(project['id'])  # Without the lock: a page does not wait for a task's git.
         return {**self.watch.view(identity,tasks), 'id': project['id'], 'name': project['name'], 'settings': settings, 'tasks': tasks, 'compare': self.comparison(project['id']), 'usage': usage,
                 'standing': agents.standing(usage, self.clock()), 'workers': agents.workers(), 'waits': queue['policy'], 'occupied': len(queue['holders']),
-                'repos': repos, 'messages': messages, 'attaches': True,  # The page offers no files to a computer that would lose them.
+                'folders': True, 'repos': repos, 'messages': messages, 'attaches': True,  # The page offers no files to a computer that would lose them.
                 'finding': project['id'] in self.finds.running,
                 'thinking': thinker is not None, 'thinker': thinker or None, 'local': self.local()}
 

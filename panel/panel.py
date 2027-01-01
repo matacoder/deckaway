@@ -1778,7 +1778,7 @@ def controller_service():
     with _controller_lock:
         if _controller is None:
             from integrations.controller import Controller
-            _controller = Controller(os.path.expanduser('~/.config/cc-panel'), tmux, usage, DEFAULT_LANGUAGE, tr=tray_text, notify=controller_notice, local=local_now, models=controller_models)
+            _controller = Controller(os.path.expanduser('~/.config/cc-panel'), tmux, usage, DEFAULT_LANGUAGE, tr=tray_text, notify=controller_notice, local=local_now, models=controller_models, projects=project_directory.get)
             _controller.finds.root = project_directory.get
             _controller.finds.gh = gh
             _controller.finds.remote = remote_repository

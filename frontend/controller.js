@@ -312,8 +312,13 @@ function renderController(){
   $("ctl_error").hidden=!data||!ctl.error;$("ctl_error").textContent=data?ctl.error:"";
   if(!data){ctlLoading();return}
   if(ctl.loading){ctl.loading=null;$("ctl_status").textContent="";$("ctl_watch").replaceChildren()}
+  const say=$("ctl_say");
+  if(say){
+    say.placeholder=tr(data.folders&&!data.repos.some(repo=>!repo.own)?"Что сделать?":"Что изменить?");
+    say.setAttribute("aria-label",say.placeholder);
+  }
   ctlWatch(data);ctlFindDraw();
-  const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open],repos=data.repos.map(repo=>[repo.id,repo.name,repo.note]);
+  const parts=ctlSplit(data.tasks),minute=Math.floor(now()/60),opened=[...ctl.open],repos=data.repos.map(repo=>[repo.id,repo.name,repo.note,repo.own,repo.ready]);
   ctlDraw("ctl_now",[parts.now,data.settings.paused,data.occupied,data.settings.together,repos,minute,opened,[...ctl.logs.keys()]],editing=>{
     const cards=parts.now.map(task=>ctlCurrent(task,editing?.id==="watch-task-"+task.id?editing:null));
     if(cards.length&&data.settings.together){
@@ -459,11 +464,13 @@ function ctlPast(task,newest){
   head.type="button";head.setAttribute("aria-expanded",String(open));head.onclick=()=>ctlToggle(key);
   const past=el("div","ctl-past",head,...(open?[ctlPipeline(task),ctlWho(task),...ctlAskedList(task),ctlResult(task),ctlJudge(task),ctlRuns(task)]:[]),
     ...(task.prepare&&task.state==="cancelled"?[ctlButton(tr("Подготовить ещё раз"),()=>ctlSend("controller_act",{id:task.id,do:"again"},"Не начато"))]:[]),
-    ...(task.ship_wait?[el("p","ctl-dim ctl-ship-wait",tr("Выкачу, когда освободится рабочая копия")),ctlButton(tr("Отменить выкат"),()=>ctlSend("controller_act",{id:task.id,do:"cancel_ship"},"Не отменено")),...(task.ship_wait.stuck&&task.ship_wait.blocked?.length?[ctlBlocked(task,task.ship_wait)]:[])]:task.state==="done"&&task.ships&&!task.shipped?[ctlButton(tr("Выкатить"),()=>ctlShip(task),"ctl-btn pri")]:[]));
+    ...(task.ship_wait?[el("p","ctl-dim ctl-ship-wait",tr("Выкачу, когда освободится рабочая копия")),ctlButton(tr("Отменить выкат"),()=>ctlSend("controller_act",{id:task.id,do:"cancel_ship"},"Не отменено")),...(task.ship_wait.stuck&&task.ship_wait.blocked?.length?[ctlBlocked(task,task.ship_wait)]:[])]:task.state==="done"&&task.ships&&!task.shipped?[ctlButton(ctlSaveLabel(task),()=>ctlShip(task),"ctl-btn pri")]:[]));
   past.id="watch-task-"+task.id;return past;
 }
 async function ctlShip(task){
-  if(await confirmAction(tr("Выкатить?"),{text:task.title,confirm:tr("Выкатить")}))ctlSend("controller_act",{id:task.id,do:"ship"},"Не выкачено");
+  const folder=ctlOwnTask(task);
+  if(await confirmAction(folder?tr("Сохранить в папку"):tr("Выкатить?"),{text:task.title,confirm:ctlSaveLabel(task)}))
+    ctlSend("controller_act",{id:task.id,do:"ship"},folder?"Не сохранено":"Не выкачено");
 }
 function ctlToggle(key){ctl.open.has(key)?ctl.open.delete(key):ctl.open.add(key);renderController()}
 // What the owner asked for, then what they added, each under the number the controller knows it by. A computer on an
@@ -592,12 +599,22 @@ function ctlGithub(deck){
   if(deck!==selectedDeck)switchDeck(deck);
   if(selectedDeck===deck){closeController();ghConnect()}
 }
+function ctlFolder(repo){
+  const about=ctlAbout(repo||{});
+  const path=repo?.ready?repo.path:tr("Появится при первой задаче, которой нужны файлы");
+  const box=el("section","ctl-own",el("div","ctl-own-head",svgIcon("folder"),el("div","ctl-own-text",el("b","",tr("Папка проекта")),el("span","ctl-dim",path))));
+  if(repo?.ready)box.append(about.field);
+  return {box,id:repo?.ready?repo.id:null,about:()=>about.input.value.trim(),settings:()=>({trees:[]})};
+}
+function ctlOwnTask(task){return ctl.data.repos.some(r=>r.id===task.repo&&r.own)}
+function ctlSaveLabel(task){return ctlOwnTask(task)?tr("Сохранить в папку"):tr("Выкатить")}
 function ctlSettings(){
   const s=ctl.data?.settings;
   if(!s)return [el("p","ctl-dim",tr("Загружаю…"))];
   const from=ctlInput("number",s.hours[0]),to=ctlInput("number",s.hours[1]),pace=ctlInput("number",s.per_hour);
   const checks=ctlInput("text",s.checks,"npm test"),memory=ctlInput("textarea",s.memory),paused=ctlInput("checkbox","");paused.checked=s.paused;memory.rows=3;
-  const places=ctl.data.repos.map(ctlRepo),key=ctl.key,finds=ctlFindSettings();
+  const places=ctl.data.repos.map(repo=>repo.own?ctlFolder(repo):ctlRepo(repo)),key=ctl.key,finds=ctlFindSettings();
+  if(ctl.data.folders&&!ctl.data.repos.some(repo=>repo.own))places.push(ctlFolder());
   const together=el("select","",...Array.from({length:10},(_,i)=>el("option","",String(i+1))));
   together.value=String(s.together);
   const capacity=el("div","ctl-together",ctlField(tr("Задач одновременно"),together,tr("Каждая идёт в своей рабочей копии. Следующая из очереди начинается сразу, если есть место, в рабочие часы и не на паузе.")));
@@ -616,7 +633,7 @@ function ctlSettings(){
     const settings={hours:[Number(from.value),Number(to.value)],per_hour:Number(pace.value),checks:checks.value,memory:memory.value,paused:paused.checked};
     if(s.together)settings.together=Number(together.value);
     if(!await ctlSend("controller_project",{id:ctl.id,settings},"Не сохранено"))return;
-    for(const place of places)if(ctl.key!==key||!await ctlSend("controller_repo",{id:place.id,about:place.about(),settings:place.settings()},"Не сохранено"))return;
+    for(const place of places.filter(p=>p.id))if(ctl.key!==key||!await ctlSend("controller_repo",{id:place.id,about:place.about(),settings:place.settings()},"Не сохранено"))return;
     if(ctl.key===key&&await finds.save())openController(key);
   };
   return [s.together?capacity:ctlField(tr("Задач в час"),pace,tr("Чтобы выбрать число одновременных задач, обновите DeckAway на компьютере проекта.")),

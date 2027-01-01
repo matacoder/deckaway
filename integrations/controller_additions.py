@@ -72,8 +72,8 @@ class Additions:
         text = words(item.get('text'), LONGEST) or ', '.join(file['name'] for file in own)
         if not text:
             return None
-        if task is None:
-            return {'title': titled(item, text), 'body': text, 'files': item.get('files'), 'local': item.get('local')}
+        if task is None or item.get('kind') == 'computer':
+            return {'kind': item.get('kind'), 'title': titled(item, text), 'body': text, 'files': item.get('files'), 'local': item.get('local')}
         if takes(task):
             self.add(task, text, own, words(item.get('retitle'), 200), item.get('now') is True, item.get('local') is True)
         else:
@@ -181,7 +181,7 @@ class Additions:
         stage = 'architecture' if data.pop('replan', False) else task['stage']  # The owner's words change the plan, not the same step again.
         self.store.update('tasks', task['id'], stage=stage, data=data)
         # Never begun: it goes back to the queue, where its tree is made. The search for a repository needs none.
-        self.store.move(task['id'], ('asks',), 'running' if data.get('base') or stopped else 'queued')
+        self.store.move(task['id'], ('asks',), 'running' if data.get('base') or (stopped and not task['data'].get('folder_error')) else 'queued')
 
     # Work already begun.
     def revise(self, task):

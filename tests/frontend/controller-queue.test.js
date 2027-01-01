@@ -119,3 +119,30 @@ test('blocked tasks share instructions, busy tasks keep their controls and trial
     expect(doc.querySelector('.ctl-step.asks').textContent).toContain('Планирование');
   }finally{window.close()}
 });
+
+test('empty projects advertise messaging only on compatible computers and show the folder separately',async()=>{
+  const project={id:1,name:'Notes',settings:{hours:[0,24],per_hour:1,together:2},usage:{},workers:[],messages:[],repos:[],tasks:[]};
+  const window=boot({...routesFor({local:()=>({sessions:[session('alpha')]})}),
+    '/api/controllers':()=>({projects:[{id:1,name:'Notes',counts:{}}]}),'/api/controller':()=>project});
+  try{
+    await settle();await settle();window.openController('1');await settle();
+    const get=selector=>window.document.querySelector(selector);
+    expect(get('#ctl_queue').textContent).toContain('Добавьте репозитории');
+    project.folders=true;
+    await window.loadController();
+    expect(get('#ctl_queue').textContent).toContain('Напишите, что нужно сделать');
+    expect(get('#ctl_queue .pri')).toBeNull();
+    expect(get('#ctl_say').placeholder).toBe('Что сделать?');
+    get('#ctl_gear').click();
+    expect(get('.ctl-own').textContent).toContain('Появится при первой задаче');
+    expect(get('.ctl-own textarea')).toBeNull();
+    get('#ctl_gear').click();
+    project.repos=[{id:2,name:'Notes',own:true,ready:true,path:'/projects/Notes',note:'Drafts'}];
+    await window.loadController();
+    get('#ctl_gear').click();
+    expect(get('.ctl-own').textContent).toContain('/projects/Notes');
+    expect(get('.ctl-own textarea').value).toBe('Drafts');
+    expect(get('.ctl-own textarea + small.ctl-dim').textContent).toBe('По этому описанию контроллер решает, куда направить задачу.');
+    expect(get('#ctl_form .ctl-repo')).toBeNull();
+  }finally{window.close()}
+});

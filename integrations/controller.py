@@ -13,6 +13,7 @@ import tempfile
 import threading
 import time
 
+from . import controller_folder
 from . import controller_agents as agents, controller_briefs as briefs, controller_local as launcher, controller_places as places, controller_shots as shots
 from .controller_additions import Additions
 from .controller_finds import Finds
@@ -22,7 +23,7 @@ from .controller_limits import Limits
 from . import controller_signin as signin
 from .controller_signin import Signin
 from .controller_outbox import Outbox
-from .controller_prepare import STEPS, Prepare
+from .controller_prepare import STEPS, Prepare, personal
 from .controller_quality import Quality
 from .controller_queue import Queue
 from .controller_recovery import POLISH, NOT_PASSED, RETURNS, Recovery
@@ -44,7 +45,7 @@ OWNER = 78  # EX_CONFIG from a project's own command: the computer is at fault, 
 REFIT = 75  # EX_TEMPFAIL from the rollout: the branch has moved on and the work no longer fits it.
 REFITS = 3
 class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions, Routing, Limits, Recovery, Outbox):
-    def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time, local=lambda: None, models=list):
+    def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time, local=lambda: None, models=list, projects=None):
         self.store, self.runs = Store(Path(directory) / 'controllers.sqlite3', clock), Runs(Path(directory) / 'controller', tmux)
         self.usage, self.language, self.tr, self.clock = usage, language, tr, clock
         self.local = local  # The local model's state, only shown: agents are chosen by `usage`.
@@ -53,6 +54,7 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
         self.lock, self.thread, self.crowded = threading.RLock(), None, {}
         self.watch = Watch(self)
         self.finds = Finds(self)
+        self.projects = projects or (lambda: self.runs.directory / 'projects')
         self.looked_back = False  # Questions of an earlier version are looked through once after a start.
         self.thinking = {}  # {project: the agent and model asked right now, {} until one is}
 
@@ -126,6 +128,15 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
                 self.launch(project, self.store.one('tasks', task['id']))
             return
         repo = self.store.one('repos', task['repo'])
+        if repo['own']:
+            root = self.projects()
+            try:
+                controller_folder.prepare(self.store, repo, root)
+                task['data'].pop('folder_error', None)
+            except (OSError, ValueError, AttributeError, subprocess.SubprocessError) as error:
+                task['data']['folder_error'] = True
+                why = self.tr('Не удалось открыть папку проекта. Проверьте путь, права, свободное место и Git, затем повторите.')
+                return self.ask(task, f"{why}\n{repo['path'] or root}\n{error}", 'again')
         wait, own = {}, self.runs.tree(task['id'])
         place = places.take(repo, own, branch(task['id']), self.held(), self.runs.terminals(), wait)
         if place is None:  # Every fixed tree is busy.
@@ -155,6 +166,8 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
             return None
         self.renewed(task)
         settings, repo, tree = self.store.settings(project), self.store.one('repos', task['repo']), data.get('tree')
+        if stage == 'ship' and repo['own']:
+            controller_folder.refresh(self.store, repo)
         if stage in ('rollout', 'ship') and self.rollout_command(project, task, repo):
             return None
         if stage in STEPS:
@@ -196,7 +209,7 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
     def skip(self, project, task):
         """A step the project has no command for: the history says so where its absence matters."""
         why = {'checks': 'У проекта не указана команда проверки', 'show': 'У репозитория не указана команда снимков'}.get(task['stage'])
-        if why:
+        if why and not self.store.one('repos', task['repo'])['own']:
             self.store.add('runs', task=task['id'], stage=task['stage'], round=task['data'].get('round', 1), agent='code', model='', state='skipped',
                            started=self.clock(), finished=self.clock(), report={'summary': self.tr(why)})
         return self.enter(project, task, following(task['stage'], task['data']))
@@ -242,6 +255,12 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
             words = (output + self.runs.text(run['id'], 'err')).strip()[-1000:]
             self.store.update('runs', run['id'], state='failed', finished=self.clock(), report={'summary': (words.splitlines() or [''])[-1][:300]})
             why = self.tr('Команда проекта не может работать на этом компьютере')
+            if stage == 'ship' and self.store.one('repos', task['repo'])['own']:
+                why = self.tr('Результат в ветке задачи. Сохраните свои изменения, завершите операции Git, откройте main и повторите.')
+                if words.startswith('DECKAWAY_FILES\n'):
+                    words = words.split('\n', 1)[1]
+                    why = self.tr('Перенесите добавленные файлы из папки проекта или сохраните свои правки и верните прежние версии файлов. Затем повторите сохранение.')
+                return self.ask(task, f'{why}\n{words}', 'again')
             return self.ask(task, f'{why}:\n{words}' if words else why)
         if stage == 'rollout':
             return self.rollout_finished(project, task, run, code, output)
@@ -466,7 +485,7 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
             lines = [self.tr('Готово, ждёт в ветке {1}: {0}').replace('{0}', task['title']).replace('{1}', branch(task['id'])), built.get('summary') or '']
             if data.get('ui') and not pictures.get('after'):
                 lines.append(self.tr('Снимков результата нет'))
-            if not data.get('prepare') and not self.checks(self.store.one('projects', task['project']), repo):
+            if not repo['own'] and not data.get('prepare') and not self.checks(self.store.one('projects', task['project']), repo):
                 lines.append(self.tr('Проверки не запускались: у проекта нет команды проверки'))
             lines.append(self.leftovers(task))
             self.tell(task, '\n'.join(line for line in lines if line), pictures=[*pictures.get('before', []), *pictures.get('after', [])])
@@ -544,7 +563,8 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
         self.store.update('tasks', task['id'], data=data)
         if self.store.move(task['id'], ('running',), 'done', finished=self.clock()):
             built = data.get('reports', {}).get('build', {}).get('summary') or ''
-            self.tell(task, f"{self.tr('Выкачено: {0}').replace('{0}', task['title'])}\n{built}\n{self.leftovers(task)}".strip(), pictures=data.get('shots', {}).get('after', []))
+            heading = self.tr('Готово: {0}').replace('{0}', repo['path']) if repo['own'] else self.tr('Выкачено: {0}').replace('{0}', task['title'])
+            self.tell(task, f"{heading}\n{built}\n{self.leftovers(task)}".strip(), pictures=data.get('shots', {}).get('after', []))
 
     def note(self, repo, task):
         """The project's own tracker hears of the result; its trouble does not undo the work."""
@@ -596,6 +616,10 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
         if d.get('id'):
             repo = self.store.one('repos', d['id'])
             about = {'note': str(d['about'] or '').strip()[:300]} if 'about' in d else {}
+            if repo['own']:
+                if about:
+                    self.store.update('repos', repo['id'], **about)
+                return {'id': repo['id']}
             self.store.update('repos', repo['id'], settings=places.checked({**repo['settings'], **(d.get('settings') or {})}), **about)
             return {'id': repo['id']}
         project, deck, path = self.store.one('projects', d.get('project')), str(d.get('deck') or ''), clean(d.get('path'), 1000, 'Папка')
@@ -603,6 +627,8 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
             raise ValueError('Контроллер пока не работает в Windows без WSL')
         if not deck:
             path = git(Path(path).expanduser(), 'rev-parse', '--show-toplevel').strip()
+            if personal(path):
+                raise ValueError('Папка не найдена')
         if self.store.rows('SELECT id FROM repos WHERE project=? AND deck=? AND path=?', project['id'], deck, path):
             raise ValueError('Этот репозиторий уже в проекте')
         identity = self.store.add('repos', project=project['id'], name=Path(path).name, deck=deck, path=path,
@@ -689,8 +715,6 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
         if not source and self.finds.root and not files and re.fullmatch(r'(?i)\s*(?:найди|поищи|find|search for) (?:остальные |все |другие |other |all |missing )?(?:репозитории(?: этого проекта| проекта)?|repositories(?: for this project)?)[.!? ]*', text):
             self.store.say(project['id'], 'owner', text, task=0)
             return self.finds.act({'project': project['id']})
-        if not any(not repo['deck'] for repo in self.store.rows('SELECT deck FROM repos WHERE project=?', project['id'])):
-            raise ValueError('Сначала добавьте репозиторий в проект')
         self.say_with(project['id'], text, files, source=source)
         return self.start_talk(project)
 
@@ -739,6 +763,10 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
             section, files = seen.section(agent, folder, plain)
             return briefs.talk(project, repos, tasks, messages, memory, self.language, states, section), files, bool(seen.files)
         report, author = self.quick(project['id'], ask, states, seen)
+        requests = [item for key in ('tasks', 'unsure', 'additions') if isinstance(report.get(key), list)
+                    for item in report[key] if isinstance(item, dict)]
+        if requests and all(item.get('kind') == 'computer' for item in requests) and not report.get('waits'):
+            report['reply'] = ''
         missed = seen.remember(self.store, seen.opened)
         if missed:
             note = self.tr('Не удалось открыть: {0}. Файлы сохранены и будут доступны исполнителям задачи.').replace('{0}', ', '.join(missed))

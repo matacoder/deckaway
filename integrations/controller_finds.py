@@ -43,6 +43,8 @@ class Finds:
     def attached(self, project, sources=None):
         result = []
         for repo in self.engine.repos_of(project):
+            if repo.get('own'):
+                continue
             path, alias = repo['path'], ''
             if repo['deck']:
                 if sources is not None:
@@ -198,7 +200,8 @@ class Finds:
         local, missed = [], set()
         roots = [self.root(), *(Path(a['path']).parent for a in attached if a['path'])]
         self.read(sources, 'folders', source.folders(roots, missed=missed), local.append, str(roots[0]))
-        paths = {str(p): prep.origin(p) for p in local}
+        personal = {row['path'] for row in self.store.rows("SELECT path FROM repos WHERE own<>''")}
+        paths = {str(p): prep.origin(p) for p in local if str(p) not in personal}
         add = self.inventory(sources, inventory, known, paths, attached)
         linked, refs = self.links(attached, inventory)
         requested = state.get('requested', '').lower()

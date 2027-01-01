@@ -2023,6 +2023,17 @@
     "Компьютер: {0}. Проверьте на нём интернет, VPN или прокси.": "Komputer: {0}. Periksa koneksi internet, VPN, atau proksinya.",
     "Компьютер: {0}. Откройте Настройки → Агенты → Войти на этом компьютере.": "Komputer: {0}. Buka Pengaturan → Agen → Masuk di komputer ini.",
     "Войдите в аккаунт на этом компьютере: {0}. После входа задача продолжится сама.": "Masuk di komputer ini: {0}. Tugas akan dilanjutkan secara otomatis setelah masuk.",
-    "{0} снова работает на этом компьютере": "{0} berfungsi kembali di komputer ini"
+    "{0} снова работает на этом компьютере": "{0} berfungsi kembali di komputer ini",
+    "Напишите, что нужно сделать": "Tuliskan yang perlu dilakukan",
+    "Репозиторий не обязателен: когда понадобятся файлы, папка для них появится сама.": "Repositori tidak wajib. Folder dibuat otomatis saat berkas diperlukan.",
+    "Что сделать?": "Apa yang harus dilakukan?",
+    "Можно не выбирать: папка для файлов появится сама. Добавить репозиторий можно и позже.": "Opsional. Folder dibuat otomatis. Repositori bisa ditambahkan nanti.",
+    "Появится при первой задаче, которой нужны файлы": "Dibuat saat tugas pertama membutuhkan berkas",
+    "Сохранить в папку": "Simpan ke folder",
+    "Готово: {0}": "Selesai: {0}",
+    "Не удалось открыть папку проекта. Проверьте путь, права, свободное место и Git, затем повторите.": "Folder tidak dapat dibuka. Periksa jalur, izin, ruang kosong dan Git, lalu coba lagi.",
+    "Перенесите добавленные файлы из папки проекта или сохраните свои правки и верните прежние версии файлов. Затем повторите сохранение.": "Pindahkan berkas tambahan ke luar folder proyek atau cadangkan perubahan Anda dan pulihkan berkas asli. Lalu coba simpan lagi.",
+    "Результат в ветке задачи. Сохраните свои изменения, завершите операции Git, откройте main и повторите.": "Hasil ada di cabang tugas. Simpan perubahan, selesaikan operasi Git, beralih ke main dan coba lagi.",
+    "Контроллер пока не обслуживает компьютер. Ничего не запускалось и не удалялось. Откройте обычного агента через «+». Сначала попросите список с размерами и последствиями удаления.": "Pengontrol belum bisa merawat komputer. Tidak ada yang dijalankan atau dihapus. Buka agen biasa lewat + dan minta daftar ukuran dan akibat penghapusan terlebih dahulu."
   }
 }

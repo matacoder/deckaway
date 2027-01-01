@@ -1701,6 +1701,11 @@ body:not(.ctl-on) #ctl_questions{display:none}
 .ctl-check{display:flex;align-items:center;gap:8px}
 .ctl-repo .ctl-check{margin-top:var(--s-12)}
 @media (max-width:760px),(pointer:coarse){.ctl-repo .ctl-check{min-height:var(--tap)}}
+.ctl-own{display:flex;flex-direction:column;gap:var(--s-12);padding:var(--s-12);border:1px solid var(--bd);border-radius:var(--r-sm)}
+.ctl-own-head{display:flex;align-items:flex-start;gap:var(--s-8)}
+.ctl-own-head .ui-icon{margin-top:1px}
+.ctl-own-text{display:flex;flex-direction:column;gap:var(--s-4);min-width:0;overflow-wrap:anywhere}
+.ctl-own-text b{color:var(--fg2)}
 .ctl-repo{padding:0 12px;border:1px solid var(--bd);border-radius:var(--r-sm)}.ctl-repo[open]{padding-bottom:12px}.ctl-repo .ctl-field+.ctl-field{margin-top:12px}
 .ctl-repo summary{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;min-height:var(--tap);cursor:pointer;overflow-wrap:anywhere}
 /* What a repository holds is seen without opening it: an empty description is easy to notice. */

@@ -2023,6 +2023,17 @@
     "Компьютер: {0}. Проверьте на нём интернет, VPN или прокси.": "Computer: {0}. Check its internet connection, VPN or proxy.",
     "Компьютер: {0}. Откройте Настройки → Агенты → Войти на этом компьютере.": "Computer: {0}. Open Settings → Agents → Sign in on this computer.",
     "Войдите в аккаунт на этом компьютере: {0}. После входа задача продолжится сама.": "Sign in on this computer: {0}. The task will continue automatically after sign-in.",
-    "{0} снова работает на этом компьютере": "{0} is working again on this computer"
+    "{0} снова работает на этом компьютере": "{0} is working again on this computer",
+    "Напишите, что нужно сделать": "Tell us what you need",
+    "Репозиторий не обязателен: когда понадобятся файлы, папка для них появится сама.": "A repository is optional. A folder will be created automatically when you need files.",
+    "Что сделать?": "What should I do?",
+    "Можно не выбирать: папка для файлов появится сама. Добавить репозиторий можно и позже.": "Optional. A folder will be created automatically. You can add a repository later.",
+    "Появится при первой задаче, которой нужны файлы": "Created when the first task needs files",
+    "Сохранить в папку": "Save to folder",
+    "Готово: {0}": "Done: {0}",
+    "Не удалось открыть папку проекта. Проверьте путь, права, свободное место и Git, затем повторите.": "Could not open the project folder. Check the path, permissions, free space and Git, then retry.",
+    "Перенесите добавленные файлы из папки проекта или сохраните свои правки и верните прежние версии файлов. Затем повторите сохранение.": "Move added files out of the project folder or back up your edits and restore the original files. Then try saving again.",
+    "Результат в ветке задачи. Сохраните свои изменения, завершите операции Git, откройте main и повторите.": "The result is on the task branch. Save your changes, finish Git operations, switch to main and retry.",
+    "Контроллер пока не обслуживает компьютер. Ничего не запускалось и не удалялось. Откройте обычного агента через «+». Сначала попросите список с размерами и последствиями удаления.": "The controller cannot maintain this computer yet. Nothing was run or deleted. Open a regular agent with + and first ask for a list with sizes and what deletion would remove."
   }
 }

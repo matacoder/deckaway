@@ -171,7 +171,7 @@ function setNewLead(on){
       if(!newLead||newMaking||newChooser!==chooser)return;
       nameNewLead();renderNewGo();
     }});
-    $("n_lead").replaceChildren(el("span","ctl-label",tr("Репозитории")),el("span","ctl-dim ctl-hint",tr("Выберите один или несколько. Добавить можно и позже.")),chooser.node);
+    $("n_lead").replaceChildren(el("span","ctl-label",tr("Репозитории")),el("span","ctl-dim ctl-hint",tr("Можно не выбирать: папка для файлов появится сама. Добавить репозиторий можно и позже.")),chooser.node);
   }
   if(on)nameNewLead();
   renderNewGo();

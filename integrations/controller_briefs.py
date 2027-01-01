@@ -94,11 +94,14 @@ FILES = ('## Files of the owner\nThe owner attached these to the task. Open the 
          'If one cannot be read (its format, a video), say so in the summary and never guess what it shows. Do not add them to the project unless the task asks for it.\n')
 
 
-PLACE = ('You decide in which repository of a project a task is done. Nothing is built now. Do not go by names: look into the folders below for the very screen, words or '
+KINDS = ('Classify each request as "computer" for inspecting or changing the machine itself (Docker cleanup, disk, processes, installed apps), '
+         '"code" for changes to an existing product including Dockerfile, or "files" for standalone documents, notes or scripts. ')
+PLACE = (KINDS + 'For computer return repo 0 without inspecting the machine. For files choose 0 if no relevant repository. '
+         'Choose the personal project folder for code only with evidence the requested product is there. You decide in which repository of a project a task is done. Nothing is built now. Do not go by names: look into the folders below for the very screen, words or '
          'code the task is about. Search first (folder and file names, texts of the interface, routes) and read only what settles it; this must be quick. A repository the owner names '
          'wins over your own guess. Name a repository only when you found the place there, or when it is the only one such work can belong to, also when that one is on another computer. '
          'An unreadable attachment alone is no reason to ask if the words identify the repository. When several fit equally or none does, answer 0 and ask the owner. Only read files: commands are refused here.')
-PLACE_FORM = ('{"summary": "one sentence: what you found and where", "repo": the number of the repository or 0, "fits": [numbers of those that may fit, the likeliest first], '
+PLACE_FORM = ('{"kind": "computer|files|code", "summary": "one sentence: what you found and where", "repo": the number of the repository or 0, "fits": [numbers of those that may fit, the likeliest first], '
               '"question": "" or, with 0, what the owner has to decide, naming what you found; they choose with buttons that carry the names of the repositories"}')
 PLACED = ('journey', 'architecture', 'arch_review', 'build', 'code_review', 'journey_review')  # Stages that may say the task belongs to another repository.
 ELSEWHERE = ('## Is it the right repository?\nThe project has several, listed below by number; the task was given to this one. If what it is about is not here but in another one, or in none of them, '
@@ -107,7 +110,7 @@ ELSEWHERE_FORM = ', "elsewhere": "" or the number of the other repository or "no
 
 
 def places(repos):
-    return '\n'.join(f"- {repo['id']}: {repo['name']}{' (on another computer: no work there yet)' if repo['deck'] else ''}. {repo['note'] or 'No description'}" for repo in repos)
+    return '\n'.join(f"- {repo['id']}: {repo['name']}{' (personal project folder)' if repo.get('own') else ''}{' (on another computer: no work there yet)' if repo['deck'] else ''}. {repo['note'] or 'No description'}" for repo in repos)
 
 
 TOLD = ('## Sent back before\nCode reviews have sent this work back {0} times, for the notes below, and it was changed after each. First check in the code that they are settled: '
@@ -176,6 +179,9 @@ def brief(stage, task, repo, memory, language, reports, notes=(), diff='', shots
     if stage not in ('build', 'mockup', 'samples'):
         asked += ' Only read files: commands are refused here, and the project\'s checks are run by a program.'
     parts = [asked, f"## Task\n{task['title']}\n\n{task['body']}", *changes(task['data']), f"## Repository\n{repo['name']}, in the current folder. {repo['note']}".strip()]
+    if repo.get('own'):
+        parts.append('This is the personal project folder. Work only on the requested files. The program saves them locally. '
+                     'No remote, deployment, setup or project check command is needed. Never operate on the host computer.')
     if task['data'].get('fixed') and stage in PLACED:
         parts.append('The owner chose this repository. The choice is final. Do not propose another repository or reject work over this choice.')
     elif repos:
@@ -212,7 +218,9 @@ def brief(stage, task, repo, memory, language, reports, notes=(), diff='', shots
     return '\n\n'.join(parts)
 
 
-SORTING = ('## New messages and the tasks there are\n'
+SORTING = (KINDS + 'Split mixed requests. Always put computer requests in tasks, never additions, even with no repositories. '
+           'The program explains the limitation itself. Do not promise action or repeat the explanation. Standalone files get a folder automatically. '
+           '## New messages and the tasks there are\n'
            'Act only on the messages marked [new]; the earlier ones are dealt with and only explain them, unless you asked about one yourself and a new message answers that. '
            'The owner often writes one thought as several messages. Compare each new message with the meaning of every open task, not with its words:\n'
            '- It details, corrects or extends what an open task is for: "additions" to that task, never a new task. Several new messages about one thing are one action.\n'
@@ -232,7 +240,7 @@ FORM = ('{"reply": "short, may be empty", "waits": true only when "reply" asks t
         '"local": true only when a new message plainly asks that a local model does this task, "now": true only when the task is queued and the owner wants it at once}], '
         '"answers": [{"task": its number, "text": "the owner\'s answer", "files": [numbers]}], '
         '"separate": [{"task": its number, "addition": the number of the addition, "title": "title of the new task, empty when it is not wanted at all", "retitle": "a new title of the old task when the present one names what is taken out, else empty"}], '
-        '"tasks": [{"title": "the result a person will notice", "body": "what is wanted and why, with the owner\'s own details", '
+        '"tasks": [{"kind": "computer|files|code", "title": "the result a person will notice", "body": "what is wanted and why, with the owner\'s own details", '
         '"after": the number of the open task this one can only follow, else 0, "card": "its number in the tracker of the project when the owner named one, else empty", "files": [numbers of the attached files it needs], '
         '"local": true only when the owner plainly asked, in the conversation or under "Remember", that a local model does it, "queue": true only when the owner said it can wait}], '
         '"unsure": [the same fields as in "tasks", and "task": the number of the open task it may belong to]}')
@@ -282,6 +290,8 @@ RULES = ('## How the program works\n'
 
 
 def released(repo):
+    if repo.get('own'):
+        return 'personal project folder, saved locally only'
     settings = repo.get('settings') or {}
     return 'rolls out by itself' if settings.get('ship') and settings.get('auto') else 'finished work waits for the button "Roll out"' if settings.get('ship') else 'release procedure will be discovered from its documentation, then saved and run automatically'
 

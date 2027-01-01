@@ -47,7 +47,7 @@ CREATE TABLE IF NOT EXISTS facts (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 DEFAULTS = {'hours': [10, 23], 'per_hour': 1, 'together': 2, 'hold': 120, 'checks': '', 'paused': False, 'memory': ''}
 NEWS_KEPT = 7 * 86400
 JSON_FIELDS = ('settings', 'data', 'report', 'notices', 'files', 'local', 'pictures', 'outcome')
-ADDED = (('messages', 'source', ''), ('repos', 'github', ''), ('messages', 'model_text', ''), ('tasks', 'origin', ''), ('messages', 'files', '[]'), ('messages', 'agent', ''), ('messages', 'model', ''), ('messages', 'asks', ''), ('runs', 'local', '{}'), ('runs', 'outcome', '{}'))
+ADDED = (('repos', 'own', ''), ('messages', 'source', ''), ('repos', 'github', ''), ('messages', 'model_text', ''), ('tasks', 'origin', ''), ('messages', 'files', '[]'), ('messages', 'agent', ''), ('messages', 'model', ''), ('messages', 'asks', ''), ('runs', 'local', '{}'), ('runs', 'outcome', '{}'))
 
 
 class Store:
@@ -74,6 +74,7 @@ class Store:
             for table, name, default in ADDED:
                 if name not in {row['name'] for row in db.execute(f'PRAGMA table_info({table})')}:
                     db.execute(f"ALTER TABLE {table} ADD COLUMN {name} TEXT NOT NULL DEFAULT '{default}'")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS project_folder ON repos(project) WHERE own<>''")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS tasks_origin ON tasks(origin) WHERE origin<>''")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS messages_source ON messages(source) WHERE source<>''")
             # `heard`: the last message the conversation's model has dealt with; everything after it is new. Before the

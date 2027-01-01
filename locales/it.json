@@ -2023,6 +2023,17 @@
     "Компьютер: {0}. Проверьте на нём интернет, VPN или прокси.": "Computer: {0}. Controlla la connessione a Internet, la VPN o il proxy.",
     "Компьютер: {0}. Откройте Настройки → Агенты → Войти на этом компьютере.": "Computer: {0}. Apri Impostazioni → Agenti → Accedi su questo computer.",
     "Войдите в аккаунт на этом компьютере: {0}. После входа задача продолжится сама.": "Accedi su questo computer: {0}. L’attività riprenderà automaticamente dopo l’accesso.",
-    "{0} снова работает на этом компьютере": "{0} funziona di nuovo su questo computer"
+    "{0} снова работает на этом компьютере": "{0} funziona di nuovo su questo computer",
+    "Напишите, что нужно сделать": "Scrivi cosa serve",
+    "Репозиторий не обязателен: когда понадобятся файлы, папка для них появится сама.": "Il repository è facoltativo. La cartella verrà creata quando serviranno file.",
+    "Что сделать?": "Cosa devo fare?",
+    "Можно не выбирать: папка для файлов появится сама. Добавить репозиторий можно и позже.": "Facoltativo. La cartella verrà creata automaticamente. Puoi aggiungere un repository in seguito.",
+    "Появится при первой задаче, которой нужны файлы": "Creata quando un’attività richiede file",
+    "Сохранить в папку": "Salva nella cartella",
+    "Готово: {0}": "Fatto: {0}",
+    "Не удалось открыть папку проекта. Проверьте путь, права, свободное место и Git, затем повторите.": "Impossibile aprire la cartella. Verifica percorso, permessi, spazio e Git e riprova.",
+    "Перенесите добавленные файлы из папки проекта или сохраните свои правки и верните прежние версии файлов. Затем повторите сохранение.": "Sposta i file aggiunti fuori dalla cartella del progetto o salva una copia delle modifiche e ripristina gli originali. Poi riprova a salvare.",
+    "Результат в ветке задачи. Сохраните свои изменения, завершите операции Git, откройте main и повторите.": "Il risultato è nel ramo dell’attività. Salva le modifiche, termina le operazioni Git, passa a main e riprova.",
+    "Контроллер пока не обслуживает компьютер. Ничего не запускалось и не удалялось. Откройте обычного агента через «+». Сначала попросите список с размерами и последствиями удаления.": "Il controller non gestisce ancora la manutenzione del computer. Nulla è stato eseguito o eliminato. Apri un agente normale con + e chiedi prima un elenco con dimensioni e conseguenze della rimozione."
   }
 }

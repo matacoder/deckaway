@@ -1,6 +1,8 @@
 function ctlQueue({queue,now:current},data){
   const [from,to]=data.settings.hours,why={paused:tr("Проект на паузе"),hours:tr("Новые задачи начинаются с {0}:00 до {1}:00",[from,to]),pace:tr("Темп: задач в час — {0}",[data.settings.per_hour]),trees:tr("Все рабочие деревья заняты")}[data.waits];
   const offers=(data.proposals||[]).map(ctlOffer);
+  if(data.folders&&!data.repos.some(repo=>!repo.own)&&!queue.length&&!current.length)
+    return [...offers,el("div","ctl-empty",el("b","",tr("Напишите, что нужно сделать")),el("p","",tr("Репозиторий не обязателен: когда понадобятся файлы, папка для них появится сама.")),ctlButton(tr("Добавить репозиторий"),ctlAdd))];
   if(!data.repos.length)return [...offers,el("div","ctl-empty",el("b","",tr("Добавьте репозитории")),el("p","",tr("Контроллер покажет те, что уже есть на этом компьютере, и те, что есть в GitHub.")),el("div","ctl-pair2",ctlFindButton(),ctlButton(tr("Добавить репозиторий"),ctlAdd)))];
   if(!queue.length&&!offers.length)return current.length?[]:[el("div","ctl-empty",el("b","",tr("Сейчас задач нет")),el("p","",tr("Напишите контроллеру, что должно измениться: он сам заведёт задачу и начнёт.")))];
   const rows=queue.map((task,i)=>{
@@ -106,7 +108,7 @@ function ctlDrawQueue(parts,data,repos,opened){
     window.addEventListener("pointercancel",release,true);
   });box.watching=true;
   const countdown=parts.queue.some((t,i)=>t.wait?t.wait.reason==="hold":!i&&!parts.now.length&&!t.held&&t.start_after>now());
-  ctlDraw("ctl_queue",[parts.queue,data.proposals,data.waits,data.settings,repos,parts.now.length,countdown&&Math.floor(now()/10),opened,[...ctlStarting.keys()]],()=>ctlQueue(parts,data));
+  ctlDraw("ctl_queue",[parts.queue,data.folders,data.proposals,data.waits,data.settings,repos,parts.now.length,countdown&&Math.floor(now()/10),opened,[...ctlStarting.keys()]],()=>ctlQueue(parts,data));
 }
 if(typeof module!=="undefined")module.exports={ctlMayStart,ctlReason};
 
