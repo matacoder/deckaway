@@ -310,9 +310,9 @@ class WatchTests(unittest.TestCase):
         self.run_check()
         self.assertEqual([p['title'] for p in self.view()['proposals']][-2:],['20','21'])
 
-    def test_telegram_can_reject_only(self):
+    def test_telegram_can_reject_only_when_truncated(self):
         self.log.write_text('earlier new')
-        with patch.object(controller_watch_model,'classify',return_value=('found',[dict(title='Fix',body='issue')])):
+        with patch.object(controller_watch_model,'classify',return_value=('found',[dict(title='Fix',body='issue'*400)])):
             self.run_check()
         q, = self.engine.questions()
         self.assertEqual(q['actions'],['reject'])

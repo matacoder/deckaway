@@ -36,6 +36,7 @@ from .controller_seen import WAIT, WAIT_LOOKING, Seen
 from .controller_store import Store
 from .controller_view import View
 from .controller_watch import Watch
+from . import controller_watch_requests as watch_requests
 
 EVERY, PLAN_ROUNDS = 3, 2
 REVIEWS = ('code_review', 'design_review', 'journey_review')
@@ -46,14 +47,14 @@ OWNER = 78  # EX_CONFIG from a project's own command: the computer is at fault, 
 REFIT = 75  # EX_TEMPFAIL from the rollout: the branch has moved on and the work no longer fits it.
 REFITS = 3
 class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, Additions, Routing, Limits, Recovery, Outbox):
-    def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time, local=lambda: None, models=list, projects=None):
+    def __init__(self, directory, tmux, usage, language, tr=str, notify=None, clock=time.time, local=lambda: None, models=list, projects=None, vault=None):
         self.store, self.runs = Store(Path(directory) / 'controllers.sqlite3', clock), Runs(Path(directory) / 'controller', tmux)
         self.usage, self.language, self.tr, self.clock = usage, language, tr, clock
         self.local = local  # The local model's state, only shown: agents are chosen by `usage`.
         self.models = models  # () -> the local models that answer now, this computer's first; it asks other computers.
         self.notify = notify or (lambda text, task: None)  # A notification of this computer; Telegram comes for the news itself.
         self.lock, self.thread, self.crowded = threading.RLock(), None, {}
-        self.watch = Watch(self)
+        self.watch = Watch(self, vault)
         self.finds = Finds(self)
         self.projects = projects or (lambda: self.runs.directory / 'projects')
         self.looked_back = False  # Questions of an earlier version are looked through once after a start.
@@ -144,11 +145,14 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
             self.wait_tree(task, repo, wait)
             return
         self.clear_pool(task)
-        stage = 'card' if repo['settings']['card'] else 'journey'
+        stage = 'card' if repo['settings']['card'] and not task['data'].get('needs_fix') else 'journey'
         data = {**task['data'], 'tree': str(place[0]), 'base': place[1], 'stand': bool(repo['settings']['show'])}
         data.pop('pool_wait', None)
         if places.needs_setup(repo, own, place[0]):
-            data['resume'], stage = stage, 'setup'
+            if data.get('needs_fix'):
+                data['setup_after_fix'] = True
+            else:
+                data['resume'], stage = stage, 'setup'
             data['temporary'] = place[0] == own
         if self.store.move(task['id'], ('queued',), 'running', started=self.clock(), stage=stage, data=data):
             self.launch(project, self.store.one('tasks', task['id']))
@@ -159,6 +163,12 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
     # One stage.
     def launch(self, project, task):
         stage, data = task['stage'], task['data']
+        if data.get('needs_fix') and stage not in ('place','journey','architecture','arch_review'):
+            plan = data.get('reports',{}).get('architecture',{})
+            steps = plan.get('plan')
+            steps = steps[:6] if isinstance(steps,list) else [steps or '']
+            question = '\n'.join([str(plan.get('summary','')), *map(str,steps)])[:1300]
+            return self.ask(task,question+'\n'+self.tr('Исправить?'),'fix')
         if data.get('model_wait', 0) > self.clock() and stage == 'build':
             return None
         if stage == 'rollout' and self.rollout_ready(project, task):
@@ -687,6 +697,15 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
                     self.abandon(task)
                     places.park(self.store.one('repos', task['repo']), task['data']['tree'], task['data']['base'], task['id'])
                 self.store.say(task['project'], 'event', self.tr('Отменено: {0}').replace('{0}', task['title']), task['id'])
+            elif what == 'fix' and task['state']=='asks' and task['data'].get('choice')=='fix':
+                data = task['data']
+                if d.get('asked',data['asked']) != data['asked']:
+                    raise ValueError('Состояние задачи уже изменилось')
+                stage = task['stage']
+                if data.pop('setup_after_fix', False):
+                    data['resume'], stage = stage, 'setup'
+                data.update(needs_fix=False, choice='', question='')
+                self.store.move(task['id'], ('asks',), 'running', stage=stage, data=data)
             elif what == 'mark':
                 self.mark(task, d.get('run'), d.get('bad'))
             elif what == 'cloud' and task['state'] == 'asks' and task['data'].get('choice') == 'local':
@@ -703,7 +722,7 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
                 return self.request_start(task, d)
             elif what == 'ship' and task['state'] == 'done':
                 self.ship(task)
-            elif what == 'answer' and task['state'] == 'asks':
+            elif what == 'answer' and task['state'] == 'asks' and task['data'].get('choice') != 'fix':
                 files = self.received(task['project'], d.get('attachments'))
                 self.answered(task, worded(d.get('text'), 4000, 'Ответ', files), files)
             else:
@@ -770,7 +789,7 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
 
         def ask(agent, folder, plain=False):
             section, files = seen.section(agent, folder, plain)
-            return briefs.talk(project, repos, tasks, messages, memory, self.language, states, section), files, bool(seen.files)
+            return briefs.talk(project, repos, tasks, messages, memory, self.language, states, section, watch_requests.summary(self.watch,project['id'])), files, bool(seen.files)
         report, author = self.quick(project['id'], ask, states, seen)
         requests = [item for key in ('tasks', 'unsure', 'additions') if isinstance(report.get(key), list)
                     for item in report[key] if isinstance(item, dict)]
@@ -786,7 +805,8 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
             report['reply'] = ((reply[:max(0, 3998 - len(note))] + '\n\n') if isinstance(reply, str) and reply else '') + note
         # Before anything is done: a stop in the middle may lose a wish, which the owner sees, but never does one twice.
         text = report['reply'].strip()[:4000] if isinstance(report.get('reply'), str) else ''
-        self.store.answered(project['id'], messages[-1]['id'], text, **author, waits=report.get('waits') is True)
+        self.store.answered(project['id'], messages[-1]['id'], text, **author, waits=report.get('waits') is True,
+                            watch=watch_requests.actions(report,messages,project['heard']))
         self.carry_out(project, repos, messages, report, project['heard'])
         search = report.get('find')
         if self.finds.root and (search is True or isinstance(search, str) and search.strip()):
@@ -862,7 +882,7 @@ class Controller(Signin, Rollout, Quality, Queue, View, Prepare, Files, Judge, A
 
     @staticmethod
     def answer_rank(report, opened):
-        return bool(opened), any(report.get(k) for k in ('tasks', 'answers', 'additions', 'unsure')), len(opened)
+        return bool(opened), any(report.get(k) for k in ('tasks', 'answers', 'additions', 'unsure', 'watch')), len(opened)
 
     @staticmethod
     def put(author, ask, deadline, plain=False):

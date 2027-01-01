@@ -150,7 +150,7 @@ class Gateway:
         those with a version that cannot say). One that did not answer is in neither."""
         def fetch(deck):
             mark, news, *talk = cursors.get(deck['id'], ('', 0, -1))
-            status, data = get_json(self.decks(), deck['id'], '/api/controller_waiting?' + urlencode({'mark': mark, 'after': news, 'back': back, **({'talk': talk[0]} if talk else {})}))
+            status, data = get_json(self.decks(), deck['id'], '/api/controller_waiting?' + urlencode({'mark': mark, 'after': news, 'back': back, 'watch_actions': 1, **({'talk': talk[0]} if talk else {})}))
             if status == 404:
                 return None
             if status != 200:
@@ -163,7 +163,7 @@ class Gateway:
                     conversation[key] = [dict(id=int(m['id']), project=str(m['project']), text=str(m['text'])) for m in data.get(key, [])]
             return {**conversation, **({'subscriptions':data['subscriptions']} if 'subscriptions' in data else {}), 'mark': str(data['mark']), 'after': int(data['after']),
                     'questions': [{'name': str(q['name']), 'project': str(q['project']), 'task': str(q['task']), 'text': str(q['text']), 'free': q['free'] is True,
-                                   'actions': [action for action in q['actions'] if action in ('again', 'cloud', 'accept', 'merge', 'new', 'now', 'wait', 'reject')]} for q in data['questions']],
+                                   'actions': [action for action in q['actions'] if action in ('again', 'cloud', 'accept', 'merge', 'new', 'now', 'wait', 'reject', 'approve', 'fix', 'stop')]} for q in data['questions']],
                     'news': [{'id': int(n['id']), 'project': str(n['project']), 'task_id': int(n['task_id']), 'text': str(n['text']), 'can_stop': n['can_stop'] is True,
                               'pictures': int(n['pictures'])} for n in data['news']]}
         asked = [(deck, data) for deck, data, error in each(self.connected(), fetch) if not error]

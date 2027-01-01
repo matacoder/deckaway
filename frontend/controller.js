@@ -438,6 +438,9 @@ function ctlAnswerBox(task,label){
 }
 function ctlQuestion(task){
   const locals=ctlLocals(task).map(found=>ctlLocalLine(found,task));
+  if(task.choice==="fix")return el("div","ctl-question",el("p","ctl-tail",task.question||""),
+    el("div","ctl-choice ctl-pair",ctlButton(tr("Исправить"),()=>ctlSend("controller_act",{id:task.id,do:"fix",asked:task.asked},"Ответ не отправлен"),"ctl-btn pri"),
+      ctlButton(tr("Не исправлять"),()=>ctlSend("controller_act",{id:task.id,do:"stop"},"Не отменено"))));
   if(task.choice==="limit")return ctlLimitQuestion(task,locals);
   if(task.choice==="again")return ctlAgainQuestion(task,locals);
   if(task.choice==="place")return ctlPlaceQuestion(task);
@@ -566,7 +569,24 @@ function ctlBy(message){
   line.title=message.model||"";return line;
 }
 function ctlTalk(data){
-  const rows=data.messages.map(m=>el("div","ctl-msg "+m.who,...(m.text?[el("p","",m.text)]:[]),...(m.files?.length?ctlKept(m):[]),...(/^Found repositories: [1-9]\d*$/.test(m.model_text)?[ctlButton(tr("Посмотреть и подключить"),ctlFindWork,"ctl-link")]:[]),ctlBy(m)));
+  const rows=[];
+  for(let i=0;i<data.messages.length;i++){
+    const m=data.messages[i];
+    if(m.model_text?.startsWith("Watcher: ")){
+      const group=el("div","ctl-msg controller"),notes=new Set();
+      let last=m;
+      while(last){
+        const [line,...more]=last.text.split("\n");
+        group.append(el("div","watch-result",el("b",line.startsWith("✓")?"ok":"wait",line[0]),el("span","",line.slice(2))));
+        for(const note of more)notes.add(note);
+        if(!data.messages[i+1]?.model_text?.startsWith("Watcher: "))break;
+        last=data.messages[++i];
+      }
+      for(const note of notes)group.append(el("p","",note));
+      group.append(ctlButton(tr(data.requests?.some(r=>r.state!=="ready")?"Закончить подключение":"Открыть наблюдателей"),()=>ctlTab("watch"),"ctl-link"),ctlBy(last));
+      rows.push(group);
+    }else rows.push(el("div","ctl-msg "+m.who,...(m.text?[el("p","",m.text)]:[]),...(m.files?.length?ctlKept(m):[]),...(/^Found repositories: [1-9]\d*$/.test(m.model_text)?[ctlButton(tr("Посмотреть и подключить"),ctlFindWork,"ctl-link")]:[]),ctlBy(m)));
+  }
   if(data.finding)rows.push(el("div","ctl-msg controller",el("p","ctl-doing",el("span","spinner"),tr("Ищу репозитории…"))));
   // A computer on an earlier version does not say who thinks.
   if(data.thinking)rows.push(data.thinker?.agent?el("div","ctl-msg controller",ctlThinks(data.thinker)):el("div","ctl-msg controller ctl-dim",tr("Думает…")));

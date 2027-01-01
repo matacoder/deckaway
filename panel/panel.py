@@ -1778,7 +1778,7 @@ def controller_service():
     with _controller_lock:
         if _controller is None:
             from integrations.controller import Controller
-            _controller = Controller(os.path.expanduser('~/.config/cc-panel'), tmux, usage, DEFAULT_LANGUAGE, tr=tray_text, notify=controller_notice, local=local_now, models=controller_models, projects=project_directory.get)
+            _controller = Controller(os.path.expanduser('~/.config/cc-panel'), tmux, usage, DEFAULT_LANGUAGE, tr=tray_text, notify=controller_notice, local=local_now, models=controller_models, projects=project_directory.get, vault=vault_service())
             _controller.finds.root = project_directory.get
             _controller.finds.gh = gh
             _controller.finds.remote = remote_repository
@@ -5351,7 +5351,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.body_pending = False
             else:
                 # Recognising a long piece of speech on a computer without a GPU takes longer than a page answer.
-                slow = {'timeout': 120} if urlsplit(path).path == '/api/transcribe' else {}
+                slow = {'timeout': 120} if urlsplit(path).path in ('/api/transcribe', '/api/controller_watch') else {}
                 # The Questions tab asks every few seconds; a computer that went quiet answers "no" soon.
                 slow = {'timeout': 8} if urlsplit(path).path == '/api/decisions' else slow
                 if urlsplit(path).path == '/api/controller_file':
@@ -5449,7 +5449,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, {"repos": controller_prepare.found(project_directory.get())})
             if route == "/api/controller_waiting":
                 return self.send_json(200, service.waiting(query.get("mark", [""])[0], int(query.get("after", ["0"])[0]), float(query.get("back", ["3600"])[0]),
-                                                         int(query["talk"][0]) if "talk" in query else None))
+                                                         int(query["talk"][0]) if "talk" in query else None, watch_actions=query.get("watch_actions")==["1"]))
             identity = int(query.get("id", [""])[0])
             if route == "/api/controller":
                 return self.send_json(200, service.payload(identity))

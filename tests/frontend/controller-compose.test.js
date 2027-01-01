@@ -307,3 +307,68 @@ test('the session sidebar hosts the same conversation and watcher tabs across la
     expect(input.value).toBe('Draft');
   }finally{w.close()}
 });
+
+test('monitoring waits for an explicit scope and keeps access keys out of browser drafts',async()=>{
+  const w=await project();
+  try{
+    w.eval(`ctl.data={...ctl.data,watchers:[],requests:[
+      {id:1,version:2,state:"needs_scope",kind:"victorialogs",title:"VictoriaLogs",options:[{id:"A",name:"payments"}]},
+      {id:2,version:2,state:"needs_access",kind:"beszel",title:"Beszel",saved:true},
+      {id:3,version:1,state:"needs_access",kind:"victorialogs",error:""}]}`);
+    w.ctlTab('watch');
+    const cards=w.document.querySelectorAll('.watch-access');
+    expect(cards.length).toBe(3);
+    expect(cards[2].querySelector('.ctl-watch-name span em').textContent).toBe('Нужен доступ');
+    expect(cards[0].querySelector('.chk input').type).toBe('checkbox');
+    const confirm=cards[0].querySelector('.pri');
+    expect(confirm.disabled).toBe(true);
+    cards[0].querySelector('input').click();
+    expect(confirm.disabled).toBe(false);
+    const key=cards[1].querySelector('[type=password]');
+    key.value='private-example';
+    key.dispatchEvent(new w.Event('input',{bubbles:true}));
+    expect(JSON.stringify(w.sessionStorage)+JSON.stringify(w.localStorage)).not.toContain(key.value);
+    const url=cards[1].querySelector('[type=url]');
+    url.value='https://example.test';
+    url.dispatchEvent(new w.Event('input'));
+    w.eval('ctl.open.add("watch99");ctlWatch(ctl.data)');
+    const refreshed=w.document.querySelectorAll('.watch-access');
+    expect(refreshed[0].querySelector('input').checked).toBe(true);
+    expect(refreshed[1].querySelector('[type=password]').value).toBe('private-example');
+    expect(refreshed[1].querySelector('[type=url]').value).toBe(url.value);
+    expect(refreshed[1].textContent).toContain('Доступ найден');
+    w.eval('Object.assign(ctl.data.requests[1],{version:3,error:"Ошибка"});ctlWatch(ctl.data)');
+    expect(w.document.querySelectorAll('.watch-access')[1].querySelector('em').textContent).toBe('Ошибка');
+    expect(w.document.querySelector('.watch-access [type=password]').value).toBe('private-example');
+    const send=jest.fn();w.ctlSend=send;confirm.click();
+    expect(send.mock.calls[0][1]).toMatchObject({project:1,do:'access',scope:['A'],version:2});
+    w.eval('ctl.data.requests[1].version=2;ctl.key="other";ctl.signs.clear();$("ctl_watch").replaceChildren();ctlWatch(ctl.data)');
+    expect(w.document.querySelector('.watch-access input').checked).toBe(false);
+    expect(w.document.querySelector('.watch-access [type=password]').value).toBe('');
+    w.eval('ctl.key="1";ctl.signs.clear();$("ctl_watch").replaceChildren();ctlWatch(ctl.data)');
+    expect(w.document.querySelector('.watch-access input').checked).toBe(true);
+    expect(w.document.querySelector('.watch-access [type=url]').value).toBe(url.value);
+    expect(w.document.querySelector('.watch-access [type=password]').value).toBe('private-example');
+    w.watchForm({kind:'beszel',id:8,version:2,name:'DB',period:300});
+    expect(w.document.querySelector('#watch-name').value).toBe('DB');
+    w.document.querySelector('.ctl-periods button').click();
+    w.document.querySelector('.ctl-watch-save .pri').click();
+    expect(send.mock.calls.at(-1)[1]).toMatchObject({do:'settings',period:60,name:'DB'});
+    const fix=w.ctlQuestion({id:9,choice:'fix',question:'Fix?',runs:[]});
+    expect(fix.querySelector('textarea')).toBeNull();
+    expect(fix.querySelectorAll('button')).toHaveLength(2);
+  }finally{w.close()}
+});
+
+test('failed monitoring keeps the last read, schedule and cost together below actions',async()=>{
+  const w=await project();
+  try{
+    const card=w.watchCard({id:42,kind:'bugsink',name:'Payments',source:{url:'https://example.org'},
+      outcome:'failed',error:'Ошибка',complete:1000,count:12,period:3600},{settings:{}});
+    const facts=card.querySelector('.ctl-watch-do + .ctl-watch-facts');
+    expect(facts.children).toHaveLength(3);
+    expect(facts.children[0].textContent).toContain('Прочитано записей: 12');
+    expect(facts.children[1].textContent).toBe('1 час');
+    expect(facts.children[2].textContent).toBe('Без модели · бесплатно');
+  }finally{w.close()}
+});

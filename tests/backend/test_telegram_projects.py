@@ -220,6 +220,7 @@ class ConversationTest(RelayCase):
 class QuestionTest(RelayCase):
     def test_watcher_questions_and_receipts(self):
         for name, action, result in [('proposal.1','reject','Предложение отклонено.'),
+                                     ('proposal.3','approve','Предложение разрешено. Задача в очереди.'),
                                      ('watch.2','again','Повторная проверка запланирована.')]:
             self.waiting[''] = self.computer([asked(name, actions=[action], free=False)])
             self.look()

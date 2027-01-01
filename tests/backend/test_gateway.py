@@ -75,7 +75,7 @@ class GatewayTests(unittest.TestCase):
     def test_an_earlier_version_is_told_from_a_computer_that_did_not_answer(self):
         waiting = {'mark': 'm', 'after': 4, 'news': [{'id': 5, 'project': 'Shop', 'task_id': 7, 'text': 'Rolled out', 'can_stop': False, 'pictures': 1}],
                    'questions': [{'name': 'm.7.1', 'project': 'Shop', 'project_id': 1, 'task': 'Payments', 'task_id': 7, 'text': 'Which?',
-                                  'actions': ['again', 'now', 'wait', 'made up'], 'free': False}]}
+                                  'actions': ['again', 'now', 'wait', 'approve', 'fix', 'stop', 'made up'], 'free': False}]}
         for second, outdated in ((404, {'b' * 24: 'Server'}), (500, {}), (OSError('off'), {})):
             def request(deck, *args, **kwargs):
                 if deck == 'a' * 24:
@@ -87,8 +87,8 @@ class GatewayTests(unittest.TestCase):
             with self.subTest(second=second):
                 found, named = self.gateway.projects({'a' * 24: ('m', 4)}, 60.5)
                 self.assertEqual((set(found), named), ({'a' * 24}, outdated))
-                self.assertEqual(found['a' * 24]['questions'][0]['actions'], ['again', 'now', 'wait'])
-        self.assertIn('/api/controller_waiting?mark=m&after=4&back=60.5', [call.args[2] for call in self.decks.request.call_args_list])
+                self.assertEqual(found['a' * 24]['questions'][0]['actions'], ['again', 'now', 'wait', 'approve', 'fix', 'stop'])
+        self.assertIn('/api/controller_waiting?mark=m&after=4&back=60.5&watch_actions=1', [call.args[2] for call in self.decks.request.call_args_list])
 
     def test_talk_cursor_and_legacy_reply_endpoint(self):
         item = dict(id=9, project='Shop', text='Done')

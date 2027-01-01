@@ -22,6 +22,8 @@ CLOSED = 'Этот вопрос уже закрыт, ответ не перед�
 
 def accepts(task):
     """(buttons, whether the owner's own words are taken), as `ctlQuestion` on the page has it."""
+    if task['data'].get('choice') == 'fix':
+        return ['fix', 'stop'], False
     if task['data'].get('choice') == 'limit':
         return ['now', 'wait'], False
     if task['data'].get('choice') == 'again':
@@ -85,7 +87,7 @@ class Outbox:
                           'text': row['text'], 'actions': [], 'free': True})
         return found
 
-    def waiting(self, mark='', after=0, back=FIRST, talk=None):
+    def waiting(self, mark='', after=0, back=FIRST, talk=None, watch_actions=True):
         """Open questions, and the news after number `after` of the database `mark`; of another one only those of the
         last `back` seconds (how long Telegram has been on), and never more than the last hour's."""
         own = self.store.mark()
@@ -111,6 +113,12 @@ class Outbox:
                     number = int(question['name'].split('.m')[1])
                     if number <= talk:
                         result['open_talk'].append(dict(id=number, project=question['project'], text=question['text']))
+        if not watch_actions:
+            for question in result['questions']:
+                actions = question['actions']
+                if any(a in ('approve','fix','stop') for a in actions):
+                    question['actions'] = [a for a in actions if a not in ('approve','fix','stop')]
+                    question['text'] = self.tr('Откройте вкладку «Работа», чтобы прочитать всё и разрешить задачу.')+'\n'+question['text']
         return result
 
     def take_reply(self, d):
@@ -165,10 +173,10 @@ class Outbox:
                 raise ValueError('Неверный вариант ответа')
             text = clean(d.get('text'), 4000, 'Ответ') if what == 'text' else self.tr('Попробовать ещё раз')
             if found.get('proposal'):
-                return self.watch.act(dict(project=found['project_id'],id=found['proposal'],mark=found['mark'],do='reject'))
+                return self.watch.act(dict(project=found['project_id'],id=found['proposal'],mark=found['mark'],do=what))
             if found.get('watch'):
                 self.store.update('watchers',found['watch'],due=self.clock())
                 return
             if found['task_id'] is None:
                 return self.say({'project': found['project_id'], 'text': text})
-            return self.act({'id': found['task_id'], 'do': what} if what in ('cloud', 'accept', 'merge', 'new', 'now', 'wait') else {'id': found['task_id'], 'do': 'answer', 'text': text})
+            return self.act({'id': found['task_id'], 'do': what} if what in ('fix', 'stop', 'cloud', 'accept', 'merge', 'new', 'now', 'wait') else {'id': found['task_id'], 'do': 'answer', 'text': text})

@@ -49,3 +49,5 @@ Prose for what does not fit JSON:
 - Topic-by-topic rules, the ask-first list, tone, who is who (staff names and roles, no personal data).
 - What the alerts look like and what each needs.
 - For next-task: the queue's priorities, who orders it, what is never taken.
+
+For controller watchers, a source may name an `env` file inside the repository with both the URL and credentials. Use `project` (Bugsink project ID or name), `systems` (Beszel IDs or names) or `containers` (VictoriaLogs container names) to restrict it. Shared machine credentials require owner confirmation. Keep credentials out of the profile.

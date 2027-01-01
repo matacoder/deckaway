@@ -16,7 +16,7 @@ from .controller_files import asked, folders, kept, numbered, request_messages
 from .controller_rules import OPEN, branch, takes
 
 # What belongs to the work done in one repository: a task sent to another begins without it.
-LEFT_BEHIND = ('leaving', 'placement_reason', 'resume_stage', 'replan_after_place', 'checked', 'tree', 'base', 'stand', 'run', 'reports', 'author', 'size', 'ui', 'pages', 'shots', 'notes', 'round', 'plans', 'again', 'redo', 'reviewed',
+LEFT_BEHIND = ('setup_after_fix', 'leaving', 'placement_reason', 'resume_stage', 'replan_after_place', 'checked', 'tree', 'base', 'stand', 'run', 'reports', 'author', 'size', 'ui', 'pages', 'shots', 'notes', 'round', 'plans', 'again', 'redo', 'reviewed',
                'size_of_change', 'card', 'refits', 'tried', 'fails', 'spent', 'limit', 'question', 'choice', 'candidates', 'like', 'worded',
                'fresh', 'aside', 'kept_notes', 'earlier_plan', 'removed',
                'sent', 'left', 'refitted', 'fitting', 'resolving', 'emptied', 'replan', 'stuck', 'writing', 'behind', 'newer', 'stumbles', 'until')

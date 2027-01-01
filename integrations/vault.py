@@ -40,6 +40,10 @@ def check_name(name):
     return name
 
 
+def watch_key(name):
+    return bool(re.fullmatch(r'WATCH_[0-9a-f]{32}', name))
+
+
 class Vault:
     def __init__(self, path=PATH, clock=time.time):
         self.path, self.clock = Path(os.path.expanduser(path)), clock
@@ -54,7 +58,7 @@ class Vault:
         with self.lock:
             data = self._read()
         return [{'name': name, 'updated': entry.get('updated', 0)} for name, entry in sorted(data.items())
-                if isinstance(entry, dict) and isinstance(entry.get('value'), str)]
+                if not watch_key(name) and isinstance(entry, dict) and isinstance(entry.get('value'), str)]
 
     def set(self, name, value):
         check_name(name)
@@ -76,12 +80,12 @@ class Vault:
                 write_json(self.path, data)
         return {'names': self.names()}
 
-    def values(self, names):
+    def values(self, names, *, watcher=False):
         if not isinstance(names, list) or not names or len(names) > 50:
             raise ValueError('names: a list of up to 50')
         with self.lock:
             data = self._read()
-        missing = [name for name in names if not isinstance(data.get(check_name(name)), dict)]
+        missing = [name for name in names if not isinstance(data.get(check_name(name)), dict) or watch_key(name) != watcher]
         if missing:
             raise KeyError(', '.join(missing))
         return {name: data[name]['value'] for name in names}

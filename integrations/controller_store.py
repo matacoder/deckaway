@@ -147,10 +147,13 @@ class Store:
         `asks`: a question to the owner, as the number of the last message its author had read."""
         return self.add('messages', project=project, who=who, text=text, task=task, at=self.clock(), files=list(files), agent=agent, model=model, asks=asks, source=source)
 
-    def answered(self, project, heard, text, agent='', model='', waits=False):
+    def answered(self, project, heard, text, agent='', model='', waits=False, watch=()):
         """A restart must see both the answer and its position, or neither."""
         with self.connect() as db:
             db.execute('UPDATE projects SET heard=? WHERE id=?', (heard, project))
+            for position, action in enumerate(watch):
+                db.execute("INSERT OR IGNORE INTO watch_requests(project,heard,position,data,state) VALUES(?,?,?,?,'pending')",
+                           (project, heard, position, json.dumps(action)))
             if text:
                 db.execute("""INSERT INTO messages(project,who,text,at,agent,model,asks)
                     VALUES(?,'controller',?,?,?,?,?)""", (project, text, self.clock(), agent, model, str(heard) if waits else ''))

@@ -20,7 +20,7 @@ QUESTION_CHARS, NEWS_CHARS = 1500, 3000
 PICTURES, LARGEST, PNG = 10, 10 * 1024 * 1024, b'\x89PNG\r\n\x1a\n'
 QUESTIONS, NEWS = 'project_questions', 'project_news'
 ANSWER, STOP = re.compile(r'p:(\d{1,12}):([0-3])'), re.compile(r'n:(\d{1,12})')
-ACTIONS = {'reject': 'Не брать', 'again': 'Попробовать ещё раз', 'cloud': 'Передать облачному агенту', 'accept': 'Принять как есть', 'merge': 'Дополнить задачу', 'new': 'Новая задача',
+ACTIONS = {'fix': 'Исправить', 'stop': 'Не исправлять', 'approve': 'Разрешить', 'reject': 'Не брать', 'again': 'Попробовать ещё раз', 'cloud': 'Передать облачному агенту', 'accept': 'Принять как есть', 'merge': 'Дополнить задачу', 'new': 'Новая задача',
            'now': 'Сделать сейчас', 'wait': 'Ждать лимитов'}
 
 
@@ -120,7 +120,7 @@ class ProjectRelay(Talk):
         if row:
             how = 'Чтобы ответить, отправьте текст ответом на это сообщение.' if item['free'] else 'Чтобы ответить, нажмите кнопку.'
             text = '\n\n'.join((shortened(item['text'], QUESTION_CHARS), self.where(item['project'], deck, item['task'], talk=not item['task'], watcher=item['name'].startswith(('proposal.', 'watch.'))), self.telegram.translate(how)))
-            buttons = [[{'text': self.telegram.translate(ACTIONS[action]), 'callback_data': f"p:{row['id']}:{i}"}] for i, action in enumerate(item['actions'])]
+            buttons = [[{'text': self.telegram.translate(ACTIONS[action]), 'callback_data': f"p:{row['id']}:{i}"}] for i, action in enumerate(item['actions']) if action in ACTIONS]
             self.send(c, db, QUESTIONS, row, text, buttons)
 
     def tell(self, c, db, deck, mark, item):
@@ -200,9 +200,10 @@ class ProjectRelay(Talk):
         actions = json.loads(row['actions']) if row else []
         if not row or row['message_id'] != message_id or int(match[2]) >= len(actions):
             return self.tapped(c, callback, 'Эта кнопка недоступна', True)
-        said = self.pass_on(c, row, actions[int(match[2])], '')
+        action = actions[int(match[2])]
+        said = self.pass_on(c, row, action, '')
         problem = self.tapped(c, callback, said or 'Ответ передан', bool(said))
-        return problem if said else self.confirm(c, row) or problem
+        return problem if said else self.confirm(c, row, action=action) or problem
 
     def tapped(self, c, callback, text, alert):
         return self.telegram.notify(c['token'], 'answerCallbackQuery', callback_query_id=callback['id'],
@@ -234,9 +235,12 @@ class ProjectRelay(Talk):
     def say(self, c, text, reply_to=None):
         return self.telegram.notify(c['token'], 'sendMessage', chat_id=c['chat_id'], text=text, **({'reply_to_message_id': reply_to} if reply_to else {}))
 
-    def confirm(self, c, row, reply_to=None):
+    def confirm(self, c, row, reply_to=None, *, action=''):
         if row['name'].startswith(('proposal.', 'watch.')):
-            result = 'Предложение отклонено.' if row['name'].startswith('proposal.') else 'Повторная проверка запланирована.'
+            if row['name'].startswith('proposal.'):
+                result = 'Предложение разрешено. Задача в очереди.' if action == 'approve' else 'Предложение отклонено.'
+            else:
+                result = 'Повторная проверка запланирована.'
             where = self.where(row['project'], row['deck'], row['task'], watcher=True)
             return self.say(c, self.telegram.translate(result) + '\n\n' + where, reply_to)
         told = self.worded('Ответ передан задаче «{0}».', row['task']) if row['task'] else self.telegram.translate('Ответ передан в переписку проекта.')

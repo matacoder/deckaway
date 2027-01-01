@@ -2,6 +2,10 @@
 
 Versions follow [semver](https://semver.org). Install a version with `sudo ./update.sh vX.Y.Z` (older than the installed one: `sudo FORCE_DOWNGRADE=1 ./update.sh vX.Y.Z`).
 
+## 3.20.0
+
+- Create project watchers from conversation and investigate Bugsink, Beszel and VictoriaLogs incidents with optional automatic diagnosis and owner approval before fixes.
+
 ## 3.19.1
 
 - The Windows installer also works from an administrator's window: before, the panel could not read its own settings afterwards and did not start.
